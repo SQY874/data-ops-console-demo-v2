@@ -25,7 +25,7 @@
 
 - 任务管理：单个录入、批量导入、查重、审核、正式任务池。
 - 人工排期：按周计划、日期、工位、任务量提前排期。
-- 物料管理：物料主数据、任务物料关系、库存、采购、到货、验收、缺口。
+- 物料管理：单品物料、任务强绑定、轻量可用数量、验收状态、发布冲突门禁。
 - 工单下发：发布前检查、部分发布、生成执行工单。
 - 执行追踪：运营侧查看工位、采集员、完成量、异常。
 - 回传质检：运营侧查看提交批次、质检状态、驳回原因。
@@ -44,7 +44,7 @@
 ```mermaid
 flowchart LR
   A["任务入池"] --> B["人工排期"]
-  B --> C["物料齐套检查"]
+  B --> C["物料可用与冲突检查"]
   C --> D["工单发布"]
   D --> E["执行追踪"]
   E --> F["数据回传与质检"]
@@ -56,7 +56,8 @@ flowchart LR
 
 - 任务是否能做，由任务审核和约束检查决定。
 - 任务何时做、在哪个工位做，由运营人工提前排期决定。
-- 任务能否发布，由物料、SOP、任务状态和排期状态共同决定。
+- 任务能否发布，由任务物料绑定、物料可用数量、SOP、任务状态和排期冲突共同决定。
+- 物料按单品管理，不做物料包；任务换物料必须重新审核。
 - 工单发布后，运营平台只追踪执行状态，不承载完整采集执行工具。
 - 所有异常必须能关联回任务、排期、工单、物料或提交批次。
 
@@ -66,7 +67,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | 任务中心 | 任务管理员 | 任务录入、导入、查重、审核、任务池 | `task-intake` |
 | 人工排期中心 | 任务管理员 | 周计划、工位日历、任务量、优先级 | `schedule-dispatch` |
-| 物料中心 | 物料采购员、任务管理员 | 采购、到货、验收、缺口、发布前检查 | `materials` + `domain.mjs` |
+| 物料中心 | 物料采购员、任务管理员 | 单品物料、任务绑定、验收可用、排期冲突门禁 | `materials` + `domain.mjs` |
 | 工单下发中心 | 任务管理员 | 发布工单、部分发布、生成派工任务 | `workOrders` |
 | 执行追踪中心 | 运营组长、任务管理员 | 查看工位执行、采集员、完成量、异常 | `execution` |
 | 回传质检中心 | 运营组长、质检审核员 | 查看提交批次、质检结果、驳回 | `submissions` / `reviews` |
@@ -516,8 +517,10 @@ stateDiagram-v2
 - 任务是否有可用 SOP。
 - 任务 constraint 是否通过。
 - 任务是否已匹配物料。
+- 任务物料绑定是否已审核通过。
 - 物料是否到货并验收。
-- 库存是否满足本计划需求。
+- 物料可用数量是否满足本计划需求。
+- 同一日期、同一物料、不同工位的占用是否超过可用数量。
 - 当前任务是否被其他开放工单占用。
 - 工位是否存在排期冲突。
 
@@ -643,20 +646,34 @@ stateDiagram-v2
 - 只有 `releasable` 的计划项可以发布。
 - `partially_releasable` 时，只发布满足条件的任务项。
 - 缺物料、缺 SOP、constraint 未通过的任务项保留在计划中。
-- 物料验收完成后，系统重新计算可发布状态。
+- 物料验收完成后，系统重新计算可发布状态和同日工位冲突。
+- 任务换物料后必须重新审核，审核通过前不能发布。
 - 发布后生成 `work_order` 和 `work_order_item`。
 
-#### 6.5.4 物料需求计算
+#### 6.5.4 物料需求与冲突计算
 
-计算口径：
+任务物料绑定口径：
 
 ```text
-物料需求量 = ceil(任务本周目标量 / 100 * 每 100 条任务用量 * 损耗系数)
+单个工位执行任务所需物料数 = task_material_binding.required_quantity
 ```
 
-如果多个任务共享同一物料，需要按计划汇总后统一判断库存和占用量。
+发布前冲突检查口径：
 
-当前代码已有近似逻辑：`materialDemandForPlan(plan, materials, taskMaterialLinks)`。
+```text
+同日同工位物料需求 = max(该日期该工位上所有任务对该物料的 required_quantity)
+同日物料总需求 = sum(该日期所有工位的同日同工位物料需求)
+如果同日物料总需求 > material_availability.available_quantity，则该物料冲突
+```
+
+默认规则：
+
+- 同一日期、同一工位上的多个任务默认顺序执行，所以同一物料取最大需求量，不累加。
+- 同一日期、不同工位上的任务默认可能并行执行，所以同一物料需要按工位累加。
+- 不同日期默认不冲突。
+- 如果后续支持上午、下午或小时级排期，可把“日期”替换成“时间段”后沿用同一公式。
+
+当前代码已有周计划物料需求近似逻辑：`materialDemandForPlan(plan, materials, taskMaterialLinks)`。正式后端需要在此基础上增加按日期、工位维度的冲突检查。
 
 ### 6.6 推荐接口
 
@@ -744,10 +761,21 @@ stateDiagram-v2
   "blocked_items": [
     {
       "task_id": "task-vn-001",
-      "reason": "厨房标准物料包待验收"
+      "reason": "马克杯待验收"
     }
   ],
-  "material_rows": []
+  "material_rows": [],
+  "material_conflicts": [
+    {
+      "material_id": "mat-cup-001",
+      "material_name": "马克杯",
+      "scheduled_date": "2026-05-22",
+      "available_quantity": 1,
+      "required_quantity": 2,
+      "conflict_stations": ["station-01", "station-02"],
+      "reason": "同一日期不同工位占用超过可用数量"
+    }
+  ]
 }
 ```
 
@@ -773,33 +801,378 @@ stateDiagram-v2
 - 更新计划项状态。
 - 写操作日志。
 
-## 7. 前后端分工建议
+## 7. 物料中心设计
 
-### 7.1 前端重点
+### 7.1 业务目标
+
+物料中心不是完整库存系统，而是采集运营平台的发布门禁模块。它解决四个问题：
+
+1. 每个任务需要哪些单品物料。
+2. 任务绑定的物料是否已审核通过。
+3. 物料是否已验收并具备可用数量。
+4. 当前排期是否造成同一物料在不同工位之间冲突。
+
+本期不做重库存能力：不做库位、入库单、出库单、退库、损耗、供应商结算。物料数量只服务于发布判断和工位物料清单展示。
+
+### 7.2 已确认设计原则
+
+- 物料按单品管理，不做物料包。
+- 库存模型轻量化，只关心发布门禁需要的可用数量和验收状态。
+- 任务和物料强绑定，任务换物料必须重新审核。
+- 工位执行任务时需要看到该任务的物料清单。
+- 同一日期、同一物料、不同工位的占用不能超过可用数量。
+- 同一日期、同一工位的多个任务默认顺序执行，可以共用同一物料。
+- 物料需求数量取任务绑定里的 `required_quantity`，因为有些任务需要多个同名单品。
+
+### 7.3 页面能力
+
+#### 7.3.1 单品物料台账
+
+列表字段：
+
+- 物料 ID
+- 物料名称
+- 规格
+- 单位
+- 可用数量
+- 验收状态
+- 物料图片
+- 负责人
+- 备注
+
+筛选能力：
+
+- 按物料名称或 ID 搜索。
+- 按验收状态筛选。
+- 按负责人筛选。
+- 按是否被任务绑定筛选。
+
+本期不需要展示复杂库位和库存流水。后端可以保留操作日志，但前端只展示运营判断需要的信息。
+
+#### 7.3.2 任务物料绑定
+
+任务详情页需要展示物料清单：
+
+- 物料名称
+- 规格
+- 任务所需数量
+- 是否必需
+- 绑定版本
+- 审核状态
+- 图片或示例
+- 注意事项
+
+绑定规则：
+
+- 一个任务可以绑定多个单品物料。
+- 同一个任务可以绑定同一个物料多份，通过 `required_quantity` 表达。
+- 任务审核通过后，当前物料绑定版本视为任务定义的一部分。
+- 新增、删除、替换物料都必须创建新的绑定版本，并把任务置为“需复核”。
+- 绑定复核通过前，该任务不能发布。
+
+#### 7.3.3 物料准备与验收
+
+轻量状态：
+
+- `pending_purchase`：待采购。
+- `purchasing`：采购中。
+- `arrived`：已到货。
+- `accepted`：已验收。
+- `exception`：验收异常。
+- `disabled`：停用。
+
+发布判断只认可 `accepted` 且 `available_quantity > 0` 的物料。
+
+#### 7.3.4 排期物料检查
+
+排期页和发布前检查页需要展示：
+
+- 计划内任务需要的物料。
+- 每个物料的已验收可用数量。
+- 每个日期的工位占用。
+- 冲突日期。
+- 冲突工位。
+- 阻断原因。
+
+示例：
+
+| 日期 | 工位 | 任务 | 物料 | 所需数量 | 判断 |
+| --- | --- | --- | --- | --- | --- |
+| 2026-05-22 | 工位 01 | 任务 A | 马克杯 | 1 | 允许 |
+| 2026-05-22 | 工位 02 | 任务 B | 马克杯 | 1 | 如果马克杯可用数量为 1，则冲突 |
+| 2026-05-22 | 工位 01 | 任务 A + 任务 B | 马克杯 | max(1, 1) | 允许，同工位顺序执行 |
+| 2026-05-22 | 工位 03 | 任务 C | 马克杯 | 3 | 需要至少 3 个马克杯 |
+
+#### 7.3.5 工单物料快照
+
+任务发布到工位后，需要冻结物料快照。快照用于工位侧展示，不随物料主数据后续修改自动变化。
+
+快照字段：
+
+- 任务 ID
+- 工单 ID
+- 工位 ID
+- 物料 ID
+- 物料名称
+- 规格
+- 数量
+- 图片
+- 注意事项
+- 绑定版本
+
+### 7.4 物料状态机
+
+#### 7.4.1 单品物料可用状态
+
+```mermaid
+stateDiagram-v2
+  [*] --> pending_purchase
+  pending_purchase --> purchasing
+  purchasing --> arrived
+  arrived --> accepted
+  arrived --> exception
+  exception --> purchasing
+  accepted --> disabled
+  disabled --> accepted
+```
+
+#### 7.4.2 任务物料绑定状态
+
+```mermaid
+stateDiagram-v2
+  [*] --> draft
+  draft --> pending_review
+  pending_review --> approved
+  pending_review --> rejected
+  approved --> needs_review
+  needs_review --> pending_review
+  rejected --> draft
+```
+
+绑定状态说明：
+
+| 状态 | 中文名 | 说明 |
+| --- | --- | --- |
+| `draft` | 草稿 | 任务创建或编辑中 |
+| `pending_review` | 待审核 | 等待任务管理员确认物料绑定 |
+| `approved` | 已通过 | 可参与发布前检查 |
+| `needs_review` | 需复核 | 任务物料发生变化，需要重新审核 |
+| `rejected` | 已拒绝 | 物料绑定不符合任务要求 |
+
+### 7.5 后端数据模型
+
+#### 7.5.1 `material`
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | string | 物料 ID |
+| `project_id` | string | 项目 ID |
+| `name` | string | 物料名称 |
+| `specification` | text | 规格描述 |
+| `unit` | string | 单位 |
+| `image_url` | string | 物料图片 |
+| `owner` | string | 负责人 |
+| `status` | string | 待采购、采购中、已到货、已验收、异常、停用 |
+| `acceptance_status` | string | 待验收、已验收、验收异常 |
+| `available_quantity` | number | 可用于发布的数量 |
+| `remark` | text | 备注 |
+
+#### 7.5.2 `task_material_binding`
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | string | 绑定 ID |
+| `task_id` | string | 任务 ID |
+| `material_id` | string | 物料 ID |
+| `required_quantity` | number | 单个工位执行该任务需要的物料数量 |
+| `is_required` | boolean | 是否必需 |
+| `binding_version` | number | 绑定版本 |
+| `review_status` | string | 草稿、待审核、已通过、需复核、已拒绝 |
+| `reviewed_by` | string | 审核人 |
+| `reviewed_at` | datetime | 审核时间 |
+| `review_reason` | text | 审核原因 |
+
+#### 7.5.3 `material_schedule_lock`
+
+轻量占用记录，用于发布前检查和已发布工单占用，不承担完整库存流水职责。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | string | 占用 ID |
+| `project_id` | string | 项目 ID |
+| `material_id` | string | 物料 ID |
+| `schedule_date` | date | 排期日期 |
+| `station_id` | string | 工位 ID |
+| `task_id` | string | 任务 ID |
+| `plan_id` | string | 排期计划 ID |
+| `work_order_id` | string | 工单 ID |
+| `quantity` | number | 占用数量 |
+| `source` | string | 排期、工单 |
+| `status` | string | 预计占用、已发布占用、已取消 |
+
+#### 7.5.4 `work_order_material_snapshot`
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | string | 快照 ID |
+| `work_order_id` | string | 工单 ID |
+| `task_id` | string | 任务 ID |
+| `station_id` | string | 工位 ID |
+| `material_id` | string | 物料 ID |
+| `material_name` | string | 发布时物料名称 |
+| `specification` | text | 发布时规格 |
+| `quantity` | number | 发布时数量 |
+| `image_url` | string | 发布时图片 |
+| `binding_version` | number | 任务物料绑定版本 |
+
+### 7.6 物料冲突算法
+
+输入：
+
+- 排期计划。
+- 排期明细。
+- 任务物料绑定。
+- 物料可用数量。
+
+计算步骤：
+
+1. 找到计划内所有未取消的 `schedule_assignment`。
+2. 根据 `task_id` 找到审核通过的 `task_material_binding`。
+3. 按 `scheduled_date + material_id + station_id` 分组。
+4. 每组取该工位当天对该物料的最大 `required_quantity`。
+5. 再按 `scheduled_date + material_id` 汇总所有工位需求。
+6. 如果汇总需求大于 `material.available_quantity`，则产生冲突。
+
+伪代码：
+
+```text
+for each date, material:
+  total_required = 0
+  for each station on date:
+    station_required = max(required_quantity of tasks on this station/date/material)
+    total_required += station_required
+  if total_required > available_quantity:
+    block release
+```
+
+### 7.7 推荐接口
+
+#### 查询物料列表
+
+`GET /api/materials`
+
+请求参数：
+
+| 参数 | 说明 |
+| --- | --- |
+| `project_id` | 项目 ID |
+| `status` | 物料状态 |
+| `keyword` | 名称、ID、规格 |
+| `owner` | 负责人 |
+
+#### 保存任务物料绑定
+
+`PUT /api/tasks/{task_id}/material-bindings`
+
+请求体：
+
+```json
+{
+  "bindings": [
+    {
+      "material_id": "mat-cup-001",
+      "required_quantity": 3,
+      "is_required": true
+    }
+  ],
+  "change_reason": "任务需要 3 个同规格马克杯"
+}
+```
+
+后端行为：
+
+- 创建新的绑定版本。
+- 将任务物料绑定状态置为 `needs_review` 或 `pending_review`。
+- 未发布排期重新计算发布前检查。
+- 已发布工单不自动修改。
+
+#### 审核任务物料绑定
+
+`POST /api/tasks/{task_id}/material-bindings/{binding_version}/review`
+
+请求体：
+
+```json
+{
+  "decision": "approved",
+  "reason": "物料与任务 SOP 匹配"
+}
+```
+
+#### 运行物料冲突检查
+
+`POST /api/schedule-plans/{plan_id}/material-conflict-check`
+
+返回：
+
+```json
+{
+  "status": "blocked",
+  "conflicts": [
+    {
+      "material_id": "mat-cup-001",
+      "material_name": "马克杯",
+      "scheduled_date": "2026-05-22",
+      "available_quantity": 1,
+      "required_quantity": 2,
+      "stations": [
+        {
+          "station_id": "station-01",
+          "required_quantity": 1,
+          "task_ids": ["task-a"]
+        },
+        {
+          "station_id": "station-02",
+          "required_quantity": 1,
+          "task_ids": ["task-b"]
+        }
+      ]
+    }
+  ]
+}
+```
+
+## 8. 前后端分工建议
+
+### 8.1 前端重点
 
 - 任务池表格：筛选、排序、详情抽屉。
 - 单个任务录入表单：必填校验、物料搜索选择。
 - 批量导入页：批次列表、候选任务审核。
 - 周计划编辑器：任务选择、目标量、优先级、产能估算。
 - 工位日历：日期、工位、排期明细拖拽或快捷调整。
-- 发布前检查页：可发布、待物料、缺 SOP、冲突原因。
+- 物料台账：单品物料、可用数量、验收状态、绑定任务。
+- 任务物料清单：绑定版本、所需数量、审核状态。
+- 发布前检查页：可发布、待物料、缺 SOP、同日工位物料冲突原因。
 
-### 7.2 后端重点
+### 8.2 后端重点
 
 - 任务状态流转必须由后端控制。
 - 导入、查重、约束检查需要异步任务或批处理能力。
 - 排期保存、物料需求计算、发布前检查必须幂等。
+- 任务物料绑定变更必须版本化，并触发任务复核。
+- 物料冲突检查必须按日期、工位和任务所需数量计算。
 - 发布工单需要事务保护。
 - 发布后不能直接物理删除排期明细。
+- 发布工单时需要冻结物料快照。
 - 所有关键动作写审计日志。
 
-## 8. 待确认问题
+## 9. 待确认问题
 
 1. 工位是固定 12 个，还是每个项目可配置不同工位数量？
-2. 一个任务跨多个工位时，是否需要限制同一天最大并行工位数？
-3. 任务目标量是“视频条数”“动作次数”还是“有效样本数”？
-4. SOP 是否必须版本化并冻结到工单？
-5. 物料占用是在发布计划时发生，还是保存排期时预占？
+2. 任务目标量是“视频条数”“动作次数”还是“有效样本数”？
+3. SOP 是否必须版本化并冻结到工单？
+4. 物料图片是否作为任务发布的必填项？
+5. 任务物料绑定由谁审核，是任务管理员单独审核，还是需要物料负责人共同确认？
 6. 工单发布后，运营是否允许直接改排期，还是必须走变更单？
 7. 质检驳回后的任务，是回到原计划补采，还是生成新补采任务？
-
