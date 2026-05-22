@@ -1,0 +1,4771 @@
+import {
+  annotationJobs,
+  featureClosures,
+  issues,
+  journeySteps,
+  materials,
+  projects,
+  reviews,
+  roles,
+  schedulePlans,
+  submissions,
+  taskCandidates,
+  taskDispatches,
+  taskImportBatches,
+  taskMaterialLinks,
+  tasks,
+  workOrders,
+} from "../mock/mockData.mjs";
+import {
+  canReleaseWorkOrder,
+  featureClosureComplete,
+  materialDemandForPlan,
+  materialRisk,
+  materialSummary,
+  planReleaseSummary,
+  projectIssues,
+  projectProgress,
+  roleClosureComplete,
+  taskMaterialReady,
+} from "./domain.mjs";
+
+const modules = [
+  { id: "dashboard", name: "运营看板" },
+  { id: "task-intake", name: "任务管理" },
+  { id: "schedule-dispatch", name: "排期与发布" },
+  { id: "execution", name: "现场执行" },
+  { id: "materials", name: "物料准备" },
+  { id: "submissions", name: "数据提交" },
+  { id: "annotation-review", name: "标注与质检" },
+  { id: "issues", name: "问题处理" },
+  { id: "system", name: "团队与规则" },
+];
+
+const roleJourneys = {
+  management: [
+    ["看项目健康", "dashboard", "判断延期风险和产出缺口"],
+    ["看风险来源", "issues", "确认责任角色和关闭结论"],
+    ["查看执行计划", "schedule-dispatch", "查看排期、工单和待处理项"],
+  ],
+  "task-admin": [
+    ["处理任务管理", "task-intake", "批量导入、任务池和工位排期"],
+    ["安排排期", "task-intake", "按工位和日期批量排期"],
+    ["处理任务异常", "issues", "补采、返工、暂停或关闭决策"],
+  ],
+  "ops-lead": [
+    ["接收工单", "execution", "确认今天要做的任务包"],
+    ["分配执行", "execution", "分配工位和采集员并追进度"],
+    ["提交数据", "submissions", "确认批次进入质检"],
+    ["参与标注质检", "annotation-review", "必要时处理标注和审核"],
+    ["上报问题", "issues", "现场卡点回流给任务管理员"],
+  ],
+  collector: [
+    ["查看任务", "execution", "只看任务说明和采集规范"],
+    ["提交数据", "submissions", "移动端或轻量入口提交"],
+    ["上报问题", "issues", "曝光、设备、物料、场景问题"],
+  ],
+  annotator: [
+    ["领取标注", "annotation-review", "查看标注队列和预处理信息"],
+    ["提交标注", "annotation-review", "按规范提交或退回说明"],
+    ["退回问题", "issues", "不可标注时形成问题"],
+  ],
+  reviewer: [
+    ["查看任务回传", "task-intake", "上传回传、质检审核和异常回流"],
+    ["查看待审", "annotation-review", "检查提交批次和标注结果"],
+    ["通过或驳回", "task-intake", "在质检审核页填写原因后处理"],
+    ["回流问题", "issues", "补链、补采、返工进入闭环"],
+  ],
+  material: [
+    ["确认需求", "materials", "看数量、规格、损耗和到位时间"],
+    ["采购验收", "materials", "登记采购、到货和验收"],
+    ["处理物料问题", "issues", "缺口或验收异常回到问题池"],
+  ],
+};
+
+const leadRoleIds = ["ops-lead"];
+const leadModuleAccess = ["schedule-dispatch", "execution", "submissions", "annotation-review", "issues", "task-intake"];
+
+const moduleRoleActions = {
+  dashboard: ["management"],
+  "task-intake": ["task-admin", ...leadRoleIds],
+  "schedule-dispatch": ["task-admin", ...leadRoleIds],
+  execution: [...leadRoleIds, "collector"],
+  materials: ["material"],
+  submissions: ["collector", ...leadRoleIds, "reviewer"],
+  "annotation-review": ["annotator", "reviewer", ...leadRoleIds],
+  issues: ["task-admin", ...leadRoleIds, "collector", "material", "reviewer", "annotator", "management"],
+  system: ["management"],
+};
+
+const roleModuleAccess = {
+  management: modules.map((module) => module.id),
+  "task-admin": ["task-intake", "schedule-dispatch", "issues"],
+  "ops-lead": leadModuleAccess,
+  collector: ["execution", "submissions", "issues"],
+  annotator: ["annotation-review", "issues"],
+  reviewer: ["task-intake", "submissions", "annotation-review", "issues"],
+  material: ["materials", "issues"],
+};
+
+const taskOpsTabs = [
+  { id: "overview", label: "总览", roles: ["management", "task-admin", "ops-lead", "reviewer"] },
+  { id: "pool", label: "任务池", roles: ["management", "task-admin", "ops-lead"] },
+  { id: "import", label: "导入查重", roles: ["task-admin", "ops-lead"] },
+  { id: "task-review", label: "任务审核", roles: ["task-admin"] },
+  { id: "dispatch", label: "下发工单", roles: ["task-admin", "ops-lead"] },
+  { id: "uploads", label: "上传回传", roles: ["ops-lead", "reviewer"] },
+  { id: "quality-review", label: "质检审核", roles: ["ops-lead", "reviewer"] },
+  { id: "exceptions", label: "异常闭环", roles: ["management", "task-admin", "ops-lead", "reviewer"] },
+];
+
+const reviewBacklogSamples = [
+  { id: "review-vn-jar-cover", projectId: "vn-tabletop", title: "湿厕纸包开盖", scene: "家庭 · 卫生间", pendingAnnotation: 1, pendingReview: 643, annotationDone: 1019, annotationTotal: 1227, reviewDone: 375, reviewTotal: 1019 },
+  { id: "review-vn-box", projectId: "vn-tabletop", title: "香皂蓝色纸盒取香皂", scene: "家庭 · 浴室", pendingAnnotation: 116, pendingReview: 436, annotationDone: 749, annotationTotal: 903, reviewDone: 313, reviewTotal: 749 },
+  { id: "review-vn-chopsticks", projectId: "vn-tabletop", title: "筷子排列", scene: "家庭 · 餐桌", pendingAnnotation: 0, pendingReview: 367, annotationDone: 908, annotationTotal: 1110, reviewDone: 540, reviewTotal: 908 },
+  { id: "review-vn-press", projectId: "vn-tabletop", title: "剃须泡沫瓶按压", scene: "家庭 · 洗漱台", pendingAnnotation: 136, pendingReview: 306, annotationDone: 571, annotationTotal: 903, reviewDone: 265, reviewTotal: 571 },
+  { id: "review-vn-pot", projectId: "vn-tabletop", title: "锅盖盖炒锅", scene: "家庭 · 厨房", pendingAnnotation: 4, pendingReview: 281, annotationDone: 489, annotationTotal: 566, reviewDone: 206, reviewTotal: 489 },
+  { id: "review-vn-bottle-cap", projectId: "vn-tabletop", title: "翻开酱油玻璃瓶的瓶盖", scene: "家庭 · 厨房", pendingAnnotation: 548, pendingReview: 219, annotationDone: 374, annotationTotal: 1574, reviewDone: 155, reviewTotal: 374 },
+  { id: "review-vn-battery", projectId: "vn-tabletop", title: "散放电池排列", scene: "家庭 · 桌面", pendingAnnotation: 10, pendingReview: 212, annotationDone: 511, annotationTotal: 574, reviewDone: 299, reviewTotal: 511 },
+  { id: "review-vn-cap-press", projectId: "vn-tabletop", title: "摩丝蓝色按压瓶按压", scene: "家庭 · 洗漱台", pendingAnnotation: 440, pendingReview: 209, annotationDone: 239, annotationTotal: 707, reviewDone: 30, reviewTotal: 239 },
+  { id: "review-vn-paper-plate", projectId: "vn-tabletop", title: "一次性纸盘分类", scene: "家庭 · 厨房", pendingAnnotation: 153, pendingReview: 150, annotationDone: 306, annotationTotal: 658, reviewDone: 149, reviewTotal: 306 },
+  { id: "review-vn-coffee", projectId: "vn-tabletop", title: "容器取速溶咖啡胶囊", scene: "家庭 · 台面", pendingAnnotation: 53, pendingReview: 143, annotationDone: 605, annotationTotal: 735, reviewDone: 462, reviewTotal: 605 },
+];
+
+const collectionBacklogSamples = [
+  { id: "collect-vn-cup-sort", projectId: "vn-tabletop", title: "马克杯按颜色分类", scene: "家庭 · 桌面", quota: 120, done: 48, duration: "18 分钟", device: "iPhone 双机位", difficulty: "标准" },
+  { id: "collect-vn-towel-fold", projectId: "vn-tabletop", title: "毛巾折叠放入收纳盒", scene: "家庭 · 卫生间", quota: 90, done: 12, duration: "15 分钟", device: "iPhone + 顶视相机", difficulty: "简单" },
+  { id: "collect-vn-spoon-box", projectId: "vn-tabletop", title: "勺子放入餐具盒", scene: "家庭 · 厨房", quota: 160, done: 86, duration: "12 分钟", device: "iPhone 双机位", difficulty: "标准" },
+  { id: "collect-vn-bottle-cap", projectId: "vn-tabletop", title: "瓶盖旋开再复位", scene: "家庭 · 台面", quota: 80, done: 9, duration: "20 分钟", device: "iPhone + 手部特写", difficulty: "较难" },
+  { id: "collect-vn-plate-stack", projectId: "vn-tabletop", title: "纸盘堆叠整理", scene: "家庭 · 厨房", quota: 140, done: 104, duration: "10 分钟", device: "iPhone 双机位", difficulty: "简单" },
+  { id: "collect-vn-box-open", projectId: "vn-tabletop", title: "纸盒开合取物", scene: "家庭 · 桌面", quota: 110, done: 37, duration: "16 分钟", device: "iPhone + 深度相机", difficulty: "标准" },
+];
+
+const purchaseBacklogSamples = [
+  { id: "buy-vn-cups", projectId: "vn-tabletop", taskTitle: "马克杯按颜色分类", name: "纯色马克杯套装", specification: "红、蓝、白三色各 24 只，表面哑光无图案", requiredQuantity: 72, unit: "只", lossFactor: 1.15, priority: "高", neededBy: "05-21 上午", owner: "李冉", purchaseLink: "https://example.com/buy/plain-cups" },
+  { id: "buy-vn-towels", projectId: "vn-tabletop", taskTitle: "毛巾折叠放入收纳盒", name: "浅色小方巾", requiredQuantity: 96, unit: "条", lossFactor: 1.2, priority: "高", neededBy: "05-21 下午", owner: "李冉", purchaseLink: "https://example.com/buy/light-towels" },
+  { id: "buy-vn-spoons", projectId: "vn-tabletop", taskTitle: "勺子放入餐具盒", name: "不锈钢短柄勺", specification: "长度 13-15cm，圆头，重量差异小", requiredQuantity: 160, unit: "把", lossFactor: 1.1, priority: "中", neededBy: "05-22 上午", owner: "周怡", purchaseLink: "https://example.com/buy/short-spoons" },
+  { id: "buy-vn-storage-box", projectId: "vn-tabletop", taskTitle: "纸盒开合取物", name: "透明收纳盒", requiredQuantity: 48, unit: "个", lossFactor: 1.15, priority: "高", neededBy: "05-22 中午", owner: "周怡", purchaseLink: "https://example.com/buy/clear-box" },
+  { id: "buy-vn-paper-plates", projectId: "vn-tabletop", taskTitle: "纸盘堆叠整理", name: "一次性白色纸盘", specification: "7 英寸，无花纹，边缘硬度一致", requiredQuantity: 300, unit: "个", lossFactor: 1.25, priority: "中", neededBy: "05-22 下午", owner: "李冉", purchaseLink: "https://example.com/buy/paper-plates" },
+  { id: "buy-vn-bottle-caps", projectId: "vn-tabletop", taskTitle: "瓶盖旋开再复位", name: "可重复旋盖小瓶", specification: "圆柱瓶身，瓶盖颜色统一，旋转阻力稳定", requiredQuantity: 80, unit: "个", lossFactor: 1.2, priority: "高", neededBy: "05-23 上午", owner: "王珂", purchaseLink: "https://example.com/buy/reusable-bottles" },
+  { id: "buy-vn-batteries", projectId: "vn-tabletop", taskTitle: "散放电池排列", name: "5 号电池空壳", requiredQuantity: 180, unit: "节", lossFactor: 1.1, priority: "中", neededBy: "05-23 下午", owner: "王珂", purchaseLink: "https://example.com/buy/battery-shells" },
+  { id: "buy-vn-soap-box", projectId: "vn-tabletop", taskTitle: "香皂蓝色纸盒取香皂", name: "蓝色香皂纸盒", specification: "纸盒可反复开合，内置无香精皂块", requiredQuantity: 120, unit: "套", lossFactor: 1.2, priority: "低", neededBy: "05-24 上午", owner: "周怡", purchaseLink: "https://example.com/buy/soap-boxes" },
+  { id: "buy-vn-chopsticks", projectId: "vn-tabletop", taskTitle: "筷子排列", name: "浅色木筷", specification: "长度 23cm，无漆面反光，粗细一致", requiredQuantity: 240, unit: "双", lossFactor: 1.15, priority: "中", neededBy: "05-24 下午", owner: "李冉", purchaseLink: "https://example.com/buy/chopsticks" },
+  { id: "buy-vn-foam-bottle", projectId: "vn-tabletop", taskTitle: "摩丝蓝色按压瓶按压", name: "蓝色按压空瓶", requiredQuantity: 64, unit: "个", lossFactor: 1.2, priority: "高", neededBy: "05-25 上午", owner: "王珂", purchaseLink: "https://example.com/buy/pump-bottles" },
+];
+
+const purchasedMaterialSamples = [
+  { id: "done-vn-table-mat", projectId: "vn-tabletop", taskTitle: "桌面小物件抓取", name: "浅灰防滑桌垫", quantity: "40 张", checkedAt: "05-20 10:30", status: "已验收", owner: "李冉", purchaseLink: "https://example.com/buy/table-mat" },
+  { id: "done-vn-bowls", projectId: "vn-tabletop", taskTitle: "碗碟整理", name: "白色陶瓷碗", quantity: "90 只", checkedAt: "05-20 11:20", status: "已验收", owner: "周怡", purchaseLink: "https://example.com/buy/bowls" },
+  { id: "done-vn-labels", projectId: "vn-tabletop", taskTitle: "任务物料贴标", name: "工位编号贴纸", quantity: "12 套", checkedAt: "05-20 13:40", status: "已入库", owner: "王珂", purchaseLink: "https://example.com/buy/station-labels" },
+  { id: "done-vn-boxes", projectId: "vn-tabletop", taskTitle: "分组收纳", name: "周转箱", quantity: "24 个", checkedAt: "05-20 15:05", status: "已入库", owner: "李冉", purchaseLink: "https://example.com/buy/turnover-boxes" },
+];
+
+const actionPolicies = {
+  approveTask: { label: "审核任务", roles: ["task-admin"] },
+  decideCandidate: { label: "审核候选任务", roles: ["task-admin"] },
+  submitTaskList: { label: "提交任务清单", roles: leadRoleIds },
+  editSchedule: { label: "编辑排期", roles: ["task-admin"] },
+  publishWorkOrder: { label: "发布工单", roles: ["task-admin"] },
+  releaseDispatches: { label: "生成派工任务", roles: ["task-admin"] },
+  bulkDispatchAction: { label: "批量处理派工任务", roles: ["task-admin"] },
+  confirmWorkOrder: { label: "确认执行工单", roles: leadRoleIds },
+  manageStations: { label: "管理工位和采集员", roles: leadRoleIds },
+  reportIssue: { label: "登记问题", roles: ["task-admin", ...leadRoleIds, "collector", "material", "reviewer", "annotator"] },
+  updatePurchase: { label: "更新采购状态", roles: ["material"] },
+  resolveMaterial: { label: "登记到货验收", roles: ["material"] },
+  claimPurchaseTask: { label: "领取采购任务", roles: ["material"] },
+  claimCollectionTask: { label: "领取采集任务", roles: ["collector", ...leadRoleIds] },
+  configureCollectionTask: { label: "配置采集任务", roles: ["collector", ...leadRoleIds] },
+  startCollectionTask: { label: "开始采集任务", roles: ["collector", ...leadRoleIds] },
+  submitCollection: { label: "提交采集数据", roles: ["collector", ...leadRoleIds] },
+  submitTaskVideoBatch: { label: "提交任务视频批次", roles: leadRoleIds },
+  submitExternalBatch: { label: "登记外部交付", roles: leadRoleIds },
+  startAnnotation: { label: "开始标注", roles: ["annotator", ...leadRoleIds] },
+  startReview: { label: "开始审核", roles: ["reviewer"] },
+  submitAnnotation: { label: "提交标注", roles: ["annotator", ...leadRoleIds] },
+  returnAnnotation: { label: "退回标注问题", roles: ["annotator", ...leadRoleIds] },
+  reviewSubmission: { label: "通过或驳回提交", roles: ["reviewer"] },
+  retryUploadVerify: { label: "重新校验上传", roles: ["reviewer"] },
+  reopenReview: { label: "重开审核", roles: ["reviewer"] },
+  routeIssue: { label: "推进问题", roles: ["task-admin", ...leadRoleIds, "material", "reviewer", "annotator"] },
+  notifyIssueOwner: { label: "发送问题提醒", roles: ["task-admin"] },
+  closeIssue: { label: "关闭问题", roles: ["task-admin"] },
+};
+
+const issueStatusFlow = ["待分派", "处理中", "待补采/返工", "待复核", "已关闭"];
+const issueSources = ["运营登记", "现场问题", "物料未就绪", "上传问题", "质检驳回", "标注退回"];
+const issueSeverities = ["高", "中", "低"];
+const issueOwners = ["任务管理员", "运营组长", "物料采购员", "质检审核员", "标注员", "采集员", "研发/产品", "指定兜底人"];
+
+const lightweightIssueRoutes = {
+  "现场执行问题": {
+    source: "现场执行",
+    owner: "运营组长",
+    route: "小组长 / 运营",
+    severity: "中",
+    nextAction: "小组长先处理现场卡点；影响当天产出时再升级任务管理员。",
+    dueAt: "2 小时内",
+    hint: "工位、设备、现场环境、采集员执行受阻。",
+  },
+  "数据相关问题": {
+    source: "结果回流/统计",
+    owner: "研发/产品",
+    route: "研发 / 产品",
+    severity: "中",
+    nextAction: "研发或产品确认数据回流、统计口径或文件识别问题。",
+    dueAt: "今日内",
+    hint: "回流失败、统计异常、文件识别或数据平台同步问题。",
+  },
+  "物料问题": {
+    source: "物料准备",
+    owner: "物料采购员",
+    route: "物料/采购协同人员",
+    severity: "高",
+    nextAction: "物料采购员补采购、到货、验收或风险说明。",
+    dueAt: "发布前",
+    hint: "关键物料未到、未验收、找不到或规格不符。",
+  },
+  "其他问题": {
+    source: "运营登记",
+    owner: "指定兜底人",
+    route: "指定兜底人",
+    severity: "低",
+    nextAction: "由登记人指定兜底人确认是否升级或关闭。",
+    dueAt: "今日内",
+    hint: "暂不能归类的问题，先轻量登记并提醒责任人。",
+  },
+};
+
+const lightweightIssueCategories = Object.keys(lightweightIssueRoutes);
+const lightweightIssueOwnerOptions = ["运营组长", "物料采购员", "研发/产品", "任务管理员", "指定兜底人"];
+
+const issueSourceTemplates = {
+  运营登记: {
+    source: "运营调度",
+    type: "运营登记",
+    severity: "中",
+    owner: "任务管理员",
+    summary: "运营登记待判断问题",
+    impact: "影响范围待确认，先进入任务管理员排查。",
+    evidence: "补充任务名称/编号、批次号、截图或现场说明。",
+    nextAction: "任务管理员判断是补采、返工、暂停还是关闭。",
+    dueAt: "今日内",
+  },
+  现场问题: {
+    source: "现场执行",
+    type: "现场问题",
+    severity: "中",
+    owner: "运营组长",
+    summary: "现场采集卡点影响继续执行",
+    impact: "影响当前工位、采集员或当天产出。",
+    evidence: "填写工位/采集员、设备状态、现场照片或日志。",
+    nextAction: "运营组长先排查设备和场景；仍影响产出时转任务管理员决策。",
+    dueAt: "2 小时内",
+  },
+  物料未就绪: {
+    source: "物料准备",
+    type: "物料未就绪",
+    severity: "高",
+    owner: "物料采购员",
+    summary: "物料缺口导致工单不能发布",
+    impact: "影响发布前检查和工位排期。",
+    evidence: "填写物料名称、规格、缺口数量、预计到货时间和验收照片。",
+    nextAction: "物料采购员补采购/到货/验收；系统自动刷新发布前检查，任务管理员再发布。",
+    dueAt: "发布前",
+  },
+  上传问题: {
+    source: "数据提交",
+    type: "上传问题",
+    severity: "中",
+    owner: "运营组长",
+    summary: "提交批次链接或文件清单不可用",
+    impact: "影响质检拉取数据和审核进度。",
+    evidence: "填写批次号、网盘链接、提取码、文件数和缺失说明。",
+    nextAction: "运营组长补链或重新提交，质检审核员复核后关闭。",
+    dueAt: "半日内",
+  },
+  质检驳回: {
+    source: "质检审核",
+    type: "质检驳回",
+    severity: "中",
+    owner: "任务管理员",
+    summary: "质检驳回需要补采或返工",
+    impact: "影响批次通过率和项目交付进度。",
+    evidence: "填写审核原因码、抽样样本、缺失文件或质量问题说明。",
+    nextAction: "任务管理员判断补采、返工或暂停；责任人处理后提交复核。",
+    dueAt: "今日内",
+  },
+  标注退回: {
+    source: "标注工作台",
+    type: "标注退回",
+    severity: "低",
+    owner: "任务管理员",
+    summary: "标注不可继续，需要补数据或修正规范",
+    impact: "影响标注队列继续推进。",
+    evidence: "填写标注任务、不可标注片段、预处理错误或规范缺口。",
+    nextAction: "任务管理员补齐数据、修正规范或退回采集端返工。",
+    dueAt: "次日前",
+  },
+};
+
+function issueDraftFromTemplate(type = "运营登记") {
+  const route = lightweightIssueRoutes[type];
+  if (route) {
+    return {
+      relatedId: "manual",
+      source: route.source,
+      type,
+      severity: route.severity,
+      owner: route.owner,
+      summary: "",
+      impact: route.hint,
+      evidence: "",
+      nextAction: route.nextAction,
+      dueAt: route.dueAt,
+    };
+  }
+  const template = issueSourceTemplates[type] ?? issueSourceTemplates["运营登记"];
+  return {
+    relatedId: "manual",
+    source: template.source,
+    type: issueSourceTemplates[type] ? template.type : type,
+    severity: template.severity,
+    owner: template.owner,
+    summary: issueSourceTemplates[type] ? template.summary : `${type}待处理`,
+    impact: template.impact,
+    evidence: template.evidence,
+    nextAction: template.nextAction,
+    dueAt: template.dueAt,
+  };
+}
+
+const state = {
+  projectId: "vn-tabletop",
+  roleId: "task-admin",
+  moduleId: "task-intake",
+  materials: structuredClone(materials),
+  schedulePlans: structuredClone(schedulePlans),
+  issues: structuredClone(issues),
+  submissions: structuredClone(submissions),
+  reviews: structuredClone(reviews),
+  workOrders: structuredClone(workOrders),
+  annotationJobs: structuredClone(annotationJobs),
+  taskImportBatches: structuredClone(taskImportBatches),
+  taskCandidates: structuredClone(taskCandidates),
+  taskDispatches: structuredClone(taskDispatches),
+  taskOpsTab: "overview",
+  taskImportFileName: "",
+  editingTaskId: "",
+  taskStatusDrafts: {},
+  annotationSearch: "",
+  annotationOnlyActive: true,
+  annotationSort: "recommend",
+  annotationMode: "all",
+  favoriteReviewCards: [],
+  reviewRejectDrafts: {},
+  collectorSearch: "",
+  collectorOnlyAvailable: true,
+  collectorSort: "recommend",
+  claimedCollectionTasks: [],
+  configuredCollectionTasks: [],
+  startedCollectionTasks: [],
+  issueDraft: issueDraftFromTemplate(),
+  purchaseTaskStatuses: {},
+  selectedPurchaseId: "",
+  purchaseSort: "date",
+  purchaseDateFilter: "all",
+  materialUploads: Object.fromEntries(materials.map((material) => [material.id, []])),
+  selectedSubmissionTaskId: "",
+  submissionFiles: {},
+  editingScheduleId: "",
+  scheduleDraft: null,
+  fastWeekProjects: [],
+  activityLog: ["已载入演示数据。"],
+};
+
+const app = document.querySelector("#app");
+
+function currentProject() {
+  return projects.find((project) => project.id === state.projectId) ?? projects[0];
+}
+
+function currentModule() {
+  return modules.find((module) => module.id === state.moduleId) ?? modules[0];
+}
+
+function currentRole() {
+  return roles.find((role) => role.id === state.roleId) ?? roles[0];
+}
+
+function taskById(taskId) {
+  return tasks.find((task) => task.id === taskId);
+}
+
+function taskTitle(taskId) {
+  return taskById(taskId)?.title ?? taskId;
+}
+
+function projectTaskMaterialLinks(projectId = state.projectId) {
+  const projectTaskIds = new Set(tasks.filter((task) => task.projectId === projectId).map((task) => task.id));
+  return taskMaterialLinks.filter((link) => projectTaskIds.has(link.taskId));
+}
+
+function accessibleModuleIds(roleId = state.roleId) {
+  return roleModuleAccess[roleId] ?? roleJourneys[roleId]?.map(([, moduleId]) => moduleId) ?? ["dashboard"];
+}
+
+function accessibleModulesForRole(roleId = state.roleId) {
+  const ids = accessibleModuleIds(roleId);
+  return ids.map((id) => modules.find((module) => module.id === id)).filter(Boolean);
+}
+
+function accessibleTaskOpsTabs(roleId = state.roleId) {
+  return taskOpsTabs.filter((tab) => tab.roles.includes(roleId));
+}
+
+function canAccessTaskOpsTab(tabId, roleId = state.roleId) {
+  return accessibleTaskOpsTabs(roleId).some((tab) => tab.id === tabId);
+}
+
+const taskOpsStageOwners = {
+  import: "task-admin",
+  "task-review": "task-admin",
+  pool: "task-admin",
+  dispatch: "task-admin",
+  uploads: "ops-lead",
+  "quality-review": "reviewer",
+  exceptions: "task-admin",
+};
+
+function roleName(roleId) {
+  return roles.find((role) => role.id === roleId)?.name ?? roleId;
+}
+
+function taskOpsJumpAttrs(tabId, preferredRoleId = taskOpsStageOwners[tabId] ?? state.roleId) {
+  const targetRoleId = canAccessTaskOpsTab(tabId) ? state.roleId : preferredRoleId;
+  return [
+    'data-action="jump"',
+    'data-module="task-intake"',
+    `data-task-tab="${escapeAttr(tabId)}"`,
+    targetRoleId !== state.roleId ? `data-role="${escapeAttr(targetRoleId)}"` : "",
+  ].filter(Boolean).join(" ");
+}
+
+function moduleJumpAttrs(moduleId, preferredRoleId = state.roleId) {
+  const targetRoleId = canAccessModule(moduleId) ? state.roleId : preferredRoleId;
+  return [
+    'data-action="jump"',
+    `data-module="${escapeAttr(moduleId)}"`,
+    targetRoleId !== state.roleId ? `data-role="${escapeAttr(targetRoleId)}"` : "",
+  ].filter(Boolean).join(" ");
+}
+
+function isCollectorReviewJump(target) {
+  return state.roleId === "collector"
+    && (
+      target.dataset.role === "reviewer"
+      || target.dataset.module === "annotation-review"
+      || target.dataset.taskTab === "quality-review"
+    );
+}
+
+function taskOpsStageHint(tabId) {
+  const owner = taskOpsStageOwners[tabId];
+  return owner && owner !== state.roleId && !canAccessTaskOpsTab(tabId)
+    ? `交接给${roleName(owner)}`
+    : "当前角色处理";
+}
+
+function ensureTaskOpsTabForRole() {
+  if (!canAccessTaskOpsTab(state.taskOpsTab)) {
+    state.taskOpsTab = accessibleTaskOpsTabs()[0]?.id ?? "overview";
+  }
+}
+
+function canAccessModule(moduleId, roleId = state.roleId) {
+  return accessibleModuleIds(roleId).includes(moduleId);
+}
+
+function defaultModuleForRole(roleId = state.roleId) {
+  const firstJourneyModule = roleJourneys[roleId]?.find(([, moduleId]) => canAccessModule(moduleId, roleId))?.[1];
+  return firstJourneyModule ?? accessibleModuleIds(roleId)[0] ?? "dashboard";
+}
+
+function ensureModuleForRole() {
+  if (!canAccessModule(state.moduleId)) {
+    state.moduleId = defaultModuleForRole();
+  }
+}
+
+function roleNames(roleIds) {
+  return roleIds.map((roleId) => roles.find((role) => role.id === roleId)?.name ?? roleId).join("、");
+}
+
+function canUseAction(permissionId) {
+  const policy = actionPolicies[permissionId];
+  return !policy || policy.roles.includes(state.roleId);
+}
+
+function permissionDeniedMessage(permissionId) {
+  const policy = actionPolicies[permissionId];
+  if (!policy) return "";
+  return `${policy.label}需要 ${roleNames(policy.roles)} 权限。`;
+}
+
+function escapeAttr(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+function selectOptions(options, selectedValue) {
+  return options.map(({ value, label }) => `
+    <option value="${escapeAttr(value)}" ${value === selectedValue ? "selected" : ""}>${escapeHtml(label)}</option>
+  `).join("");
+}
+
+function dataAttrs(attrs = {}) {
+  return Object.entries(attrs)
+    .filter(([, value]) => value !== undefined && value !== null)
+    .map(([key, value]) => `data-${key}="${escapeAttr(value)}"`)
+    .join(" ");
+}
+
+function actionButton({ label, action, permission, className = "", attrs = {}, disabledReason = "" }) {
+  const allowed = !permission || canUseAction(permission);
+  const disabled = !allowed || Boolean(disabledReason);
+  const classes = [className, permission ? "guarded-action" : "", allowed ? "" : "locked-action"].filter(Boolean).join(" ");
+  const disabledTitle = disabledReason || permissionDeniedMessage(permission);
+  const disabledAttrs = disabled ? ` disabled aria-disabled="true" title="${escapeAttr(disabledTitle)}"` : "";
+  const permissionAttr = permission ? ` data-permission="${escapeAttr(permission)}"` : "";
+  const extraAttrs = dataAttrs(attrs);
+  return `<button class="${classes}" data-action="${escapeAttr(action)}"${permissionAttr}${extraAttrs ? ` ${extraAttrs}` : ""}${disabledAttrs}>${label}</button>${disabled && disabledTitle ? `<small class="action-reason">${escapeHtml(disabledTitle)}</small>` : ""}`;
+}
+
+function byProject(items) {
+  return items.filter((item) => item.projectId === state.projectId);
+}
+
+function dispatchesForOrder(orderId) {
+  return state.taskDispatches.filter((dispatch) => dispatch.workOrderId === orderId);
+}
+
+function dispatchById(dispatchId) {
+  return state.taskDispatches.find((dispatch) => dispatch.id === dispatchId);
+}
+
+function collectionActionKey(taskId, dispatchId = "") {
+  return dispatchId || taskId;
+}
+
+function projectContext() {
+  const project = currentProject();
+  const projectTasks = byProject(tasks);
+  const projectMaterials = byProject(state.materials);
+  const projectOrders = byProject(state.workOrders);
+  const projectSchedules = byProject(state.schedulePlans);
+  const projectSubmissions = byProject(state.submissions);
+  const projectAnnotations = byProject(state.annotationJobs);
+  const projectCandidates = byProject(state.taskCandidates);
+  const projectImportBatches = byProject(state.taskImportBatches);
+  const projectDispatches = byProject(state.taskDispatches);
+  const projectTaskLinks = projectTaskMaterialLinks(project.id);
+  const projectReviews = state.reviews.filter((review) => projectTasks.some((task) => task.id === review.taskId));
+  const openIssues = projectIssues(project.id, state.issues);
+  return {
+    project,
+    projectTasks,
+    projectMaterials,
+    projectOrders,
+    projectSchedules,
+    projectSubmissions,
+    projectAnnotations,
+    projectCandidates,
+    projectImportBatches,
+    projectDispatches,
+    projectTaskLinks,
+    projectReviews,
+    openIssues,
+  };
+}
+
+function scheduleDayCount(startDate, endDate) {
+  const start = Date.parse(`${startDate}T00:00:00`);
+  const end = Date.parse(`${endDate}T00:00:00`);
+  if (Number.isNaN(start) || Number.isNaN(end) || end < start) return 0;
+  return Math.round((end - start) / 86400000) + 1;
+}
+
+function parseScheduleQuota(value) {
+  const quota = Number.parseInt(value, 10);
+  return Number.isFinite(quota) && quota > 0 ? quota : 0;
+}
+
+function estimatePlanItemHours(weeklyQuota) {
+  return Math.max(1, Math.round((Number.parseInt(weeklyQuota, 10) || 0) * 0.24));
+}
+
+function normalizeScheduleTaskItem(item) {
+  const task = taskById(item.taskId);
+  const weeklyQuota = Number.parseInt(item.weeklyQuota, 10) || task?.requiredQuota || 1;
+  return {
+    taskId: item.taskId,
+    weeklyQuota,
+    priority: item.priority ?? "中",
+    plannedHours: Number.parseInt(item.plannedHours, 10) || estimatePlanItemHours(weeklyQuota),
+    status: item.status ?? task?.status ?? "可排期",
+  };
+}
+
+function scheduleDraftFromPlan(plan) {
+  return {
+    id: plan.id,
+    title: plan.title,
+    startDate: plan.startDate,
+    endDate: plan.endDate,
+    dailyQuota: String(plan.dailyQuota),
+    executor: plan.executor,
+    taskItems: (plan.taskItems ?? []).map(normalizeScheduleTaskItem),
+  };
+}
+
+function estimateScheduleDraft(draft) {
+  const dayCount = scheduleDayCount(draft.startDate, draft.endDate);
+  const dailyQuota = parseScheduleQuota(draft.dailyQuota);
+  const taskItems = (draft.taskItems ?? []).map(normalizeScheduleTaskItem);
+  const selectedQuota = taskItems.reduce((sum, item) => sum + item.weeklyQuota, 0);
+  const capacityQuota = dayCount * dailyQuota;
+  const plannedQuota = selectedQuota || capacityQuota;
+  const plannedHours = taskItems.length
+    ? taskItems.reduce((sum, item) => sum + estimatePlanItemHours(item.weeklyQuota), 0)
+    : Math.round(plannedQuota * 0.24);
+  return {
+    dayCount,
+    dailyQuota,
+    capacityQuota,
+    plannedQuota,
+    plannedHours,
+    selectedTaskCount: taskItems.length,
+    capacityRemaining: capacityQuota - plannedQuota,
+  };
+}
+
+function displayScheduleStatus(plan, projectMaterials) {
+  const summary = planReleaseSummary(plan, projectMaterials, taskMaterialLinks);
+  if (summary.totalTaskCount && summary.blockedTaskCount && summary.readyTaskCount) return "部分可发布";
+  if (summary.blockedTaskCount > 0) return "物料未就绪";
+  return plan.status === "物料未就绪" ? "待发布" : plan.status;
+}
+
+function schedulePlanById(planId) {
+  return state.schedulePlans.find((plan) => plan.id === planId);
+}
+
+function primarySchedulePlan(ctx) {
+  return ctx.projectSchedules.find((plan) => plan.id === state.editingScheduleId) ?? ctx.projectSchedules[0] ?? null;
+}
+
+function schedulePlanDemandRows(plan, projectMaterials) {
+  if (!plan) return [];
+  return materialDemandForPlan(plan, projectMaterials, taskMaterialLinks);
+}
+
+function releaseSummaryForPlan(plan, projectMaterials) {
+  return planReleaseSummary(plan, projectMaterials, taskMaterialLinks);
+}
+
+function isProjectFastEnough(projectId) {
+  if (state.fastWeekProjects.includes(projectId)) return true;
+  const orders = state.workOrders.filter((order) => order.projectId === projectId);
+  const planned = orders.reduce((sum, order) => sum + order.plannedQuota, 0);
+  const completed = orders.reduce((sum, order) => sum + order.completedQuota, 0);
+  return planned > 0 && completed / planned >= 0.8;
+}
+
+function schedulableTasksForProject(projectId) {
+  return tasks
+    .filter((task) => task.projectId === projectId && !["质检审核中", "已提交"].includes(task.status))
+    .sort((a, b) => {
+      const statusWeight = (task) => task.status === "下周候补" ? 2 : task.status === "可排期" || task.status === "已排期" ? 1 : 0;
+      return statusWeight(b) - statusWeight(a) || a.title.localeCompare(b.title, "zh-Hans-CN");
+    });
+}
+
+function draftTaskItem(draft, taskId) {
+  return (draft.taskItems ?? []).find((item) => item.taskId === taskId);
+}
+
+function openScheduleEditor(id) {
+  const plan = state.schedulePlans.find((item) => item.id === id);
+  if (!plan) return;
+  state.editingScheduleId = id;
+  state.scheduleDraft = scheduleDraftFromPlan(plan);
+  log(`已打开排期编辑：${plan.title}`);
+}
+
+function cancelScheduleEditor() {
+  state.editingScheduleId = "";
+  state.scheduleDraft = null;
+  log("已取消排期编辑。");
+}
+
+function saveSchedulePlan(id) {
+  const plan = state.schedulePlans.find((item) => item.id === id);
+  const draft = state.scheduleDraft?.id === id ? state.scheduleDraft : null;
+  if (!plan || !draft) return;
+
+  const title = draft.title.trim();
+  const executor = draft.executor.trim();
+  const estimate = estimateScheduleDraft(draft);
+  if (!title || !draft.startDate || !draft.endDate || !executor) {
+    log("计划名称、日期和执行对象都要填写。");
+    return;
+  }
+  if (!estimate.dayCount) {
+    log("结束日期不能早于开始日期。");
+    return;
+  }
+  if (!estimate.dailyQuota) {
+    log("日计划量要大于 0。");
+    return;
+  }
+  if (!estimate.selectedTaskCount) {
+    log("每周计划至少要选择一个任务包。");
+    return;
+  }
+
+  const projectMaterials = state.materials.filter((item) => item.projectId === plan.projectId);
+  const taskItems = draft.taskItems.map(normalizeScheduleTaskItem);
+  Object.assign(plan, {
+    title,
+    startDate: draft.startDate,
+    endDate: draft.endDate,
+    dailyQuota: estimate.dailyQuota,
+    plannedQuota: estimate.plannedQuota,
+    plannedHours: estimate.plannedHours,
+    executor,
+    taskItems,
+    status: displayScheduleStatus(plan, projectMaterials),
+  });
+  syncReleaseReadinessForProject(plan.projectId);
+  state.editingScheduleId = "";
+  state.scheduleDraft = null;
+  log(`已保存排期计划：${plan.title}，已按 ${taskItems.length} 个任务包生成物料需求。`);
+}
+
+function badgeClass(value) {
+  if (["已关闭", "已验收", "已确认", "已入库", "链接可用", "可发布", "通过", "已提交", "可用", "已发布", "已下发", "可提前", "已提入本周"].includes(value)) return "badge success";
+  if (["物料未就绪", "质检不通过", "驳回", "不可发布", "退回", "有问题", "待补采/返工"].includes(value)) return "badge danger";
+  if (["待处理", "待分派", "处理中", "待复核", "质检中", "质检审核中", "审核中", "待采购", "采购中", "待验收", "标注中", "待标注", "采集中", "待提交", "待拖入视频", "部分可发布", "下周候补", "待物料"].includes(value)) return "badge warning";
+  return "badge";
+}
+
+function render() {
+  ensureModuleForRole();
+  const ctx = projectContext();
+  app.innerHTML = `
+    <div class="app-shell">
+      ${renderSidebar()}
+      <main>
+        ${renderHeader(ctx)}
+        ${renderRoleJourney()}
+        ${renderActivityLog()}
+        ${renderModule(ctx)}
+        ${renderJourneyLibrary()}
+      </main>
+    </div>
+  `;
+}
+
+function renderActivityLog() {
+  return `
+    <section class="activity-log" aria-label="操作反馈">
+      <strong>操作反馈</strong>
+      <div>${state.activityLog.slice(0, 3).map((item) => `<span>${escapeHtml(item)}</span>`).join("")}</div>
+    </section>
+  `;
+}
+
+function renderSidebar() {
+  const availableModules = accessibleModulesForRole(state.roleId);
+  return `
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">ψ</div>
+        <div>
+          <h1>数据采集运营台</h1>
+          <p>采集运营工作台</p>
+        </div>
+      </div>
+      <div class="side-label">当前角色可用功能</div>
+      <nav class="module-nav" aria-label="系统功能模块">
+        ${availableModules.map((module) => `
+          <button class="${module.id === state.moduleId ? "active" : ""}" data-action="select-module" data-id="${module.id}">
+            <strong>${module.name}</strong>
+          </button>
+        `).join("")}
+      </nav>
+    </aside>
+  `;
+}
+
+function renderHeader(ctx) {
+  const module = currentModule();
+  return `
+    <header class="command-header">
+      <div>
+        <h2>${module.name}</h2>
+      </div>
+      <label class="control-field">
+        项目
+        <select data-action="select-project">
+          ${projects.map((project) => `<option value="${project.id}" ${project.id === state.projectId ? "selected" : ""}>${project.name}</option>`).join("")}
+        </select>
+      </label>
+      <label class="control-field">
+        角色视角
+        <select data-action="select-role-view">
+          ${roles.map((role) => `<option value="${role.id}" ${role.id === state.roleId ? "selected" : ""}>${role.name}</option>`).join("")}
+        </select>
+      </label>
+      <div class="header-metric">
+        <span>完成</span>
+        <strong>${projectProgress(ctx.project)}%</strong>
+      </div>
+    </header>
+  `;
+}
+
+function renderRoleJourney() {
+  const role = currentRole();
+  const steps = roleJourneys[role.id] ?? [];
+  return `
+    <section class="journey-router" aria-label="当前角色流程">
+      <div class="journey-copy">
+        <span>当前视角</span>
+        <strong>${role.name}</strong>
+        <small>${role.doneWhen}</small>
+      </div>
+      <div class="journey-steps">
+        ${steps.map(([label, moduleId, description], index) => `
+          <button class="${moduleId === state.moduleId ? "active" : ""}" data-action="select-module" data-id="${moduleId}">
+            <b>${index + 1}</b>
+            <span>${label}</span>
+            <small>${description}</small>
+          </button>
+        `).join("")}
+      </div>
+    </section>
+  `;
+}
+
+function renderModule(ctx) {
+  return `
+    <section class="module-page">
+      <div class="module-main">
+        <div class="module-intro">
+          <h3>${moduleWorkTitle()}</h3>
+        </div>
+        ${renderModuleBody(ctx)}
+      </div>
+    </section>
+  `;
+}
+
+function moduleWorkTitle() {
+  if (state.moduleId === "task-intake") return "任务管理";
+  if (state.moduleId === "annotation-review") {
+    return {
+      all: "任务标注",
+      annotation: "待标注",
+      review: "审核看板",
+      issues: "问题回流",
+    }[state.annotationMode] ?? "标注与质检";
+  }
+  if (state.moduleId === "submissions" && state.roleId === "collector") return "提交回执";
+  return currentModule().name;
+}
+
+function renderModuleBody(ctx) {
+  if (state.moduleId === "dashboard") return renderDashboard(ctx);
+  if (state.moduleId === "task-intake") return renderTaskIntake(ctx);
+  if (state.moduleId === "schedule-dispatch") return renderScheduleDispatch(ctx);
+  if (state.moduleId === "execution") return renderExecution(ctx);
+  if (state.moduleId === "materials") return renderMaterials(ctx);
+  if (state.moduleId === "submissions") return renderSubmissions(ctx);
+  if (state.moduleId === "annotation-review") return renderAnnotationReview(ctx);
+  if (state.moduleId === "issues") return renderIssues(ctx);
+  if (state.moduleId === "system") return renderSystem(ctx);
+  return "";
+}
+
+function renderDashboard() {
+  const blocked = state.materials.filter((item) => materialRisk(item) === "blocked").length;
+  const openIssueCount = state.issues.filter((issue) => issue.status !== "已关闭").length;
+  return `
+    <div class="kpi-grid">
+      ${metricCard("总需求", projects.reduce((sum, item) => sum + item.target, 0), "跨项目目标量")}
+      ${metricCard("已采集", projects.reduce((sum, item) => sum + item.collected, 0), "进入生产统计")}
+      ${metricCard("待审核", projects.reduce((sum, item) => sum + item.pendingReview, 0), "需要质检处理")}
+      ${metricCard("物料未就绪", blocked, "影响工单发布", blocked ? "attention" : "")}
+      ${metricCard("开放问题", openIssueCount, "关闭前必须有结论", openIssueCount ? "attention" : "")}
+    </div>
+    <div class="content-grid two">
+      <article class="panel-card">
+        <h3>项目健康</h3>
+        ${projects.map((project) => `
+          <div class="project-row">
+            <div>
+              <strong>${project.name}</strong>
+              <small>${project.kind === "station" ? "工位和物料型" : "外采场景型"} · 日产 ${project.dailyOutput}</small>
+            </div>
+            <div class="progress-cell">
+              ${progressBar(projectProgress(project))}
+              <span>${projectProgress(project)}%</span>
+            </div>
+            <button class="secondary" data-action="jump" data-project="${project.id}" data-module="schedule-dispatch">查看排期</button>
+          </div>
+        `).join("")}
+      </article>
+      <article class="panel-card">
+        <h3>待处理风险</h3>
+        ${riskRow("物料未就绪", blocked, "material", "materials", "物料采购员处理采购、到货和验收")}
+        ${riskRow("待审核积压", projects.filter((project) => project.pendingReview > 100).length, "reviewer", "annotation-review", "质检审核员处理提交和驳回")}
+        ${riskRow("开放问题", openIssueCount, "task-admin", "issues", "任务管理员做补采、返工、暂停或关闭")}
+      </article>
+    </div>
+  `;
+}
+
+function taskImportStageCounts(ctx) {
+  return {
+    extracted: ctx.projectCandidates.filter((candidate) => candidate.extractionStatus !== "失败").length,
+    failed: ctx.projectCandidates.filter((candidate) => candidate.extractionStatus === "失败" || candidate.validationErrors.length).length,
+    review: ctx.projectCandidates.filter((candidate) => candidate.status === "pending" && candidate.decisionBand !== "不能做").length,
+    blocked: ctx.projectCandidates.filter((candidate) => candidate.decisionBand === "不能做" || candidate.status === "duplicate").length,
+  };
+}
+
+function decisionBadgeLabel(value) {
+  return value === "能做" ? "可用" : value === "不能做" ? "不可发布" : "待处理";
+}
+
+function candidateDecision(candidate) {
+  if (candidate.decisionBand) return candidate.decisionBand;
+  if (candidate.extractionStatus === "失败" || candidate.validationErrors.length) return "不能做";
+  if (candidate.duplicateRisk === "高" || candidate.similarity >= 90) return "不能做";
+  if (candidate.duplicateRisk === "中" || (candidate.constraintScore ?? 0) < 75) return "需人工审核";
+  return "能做";
+}
+
+function candidateCanEnterReview(candidate) {
+  return candidate.extractionStatus !== "失败"
+    && !candidate.validationErrors.length
+    && candidateDecision(candidate) !== "不能做";
+}
+
+function hasTaskMaterialMatch(task) {
+  if (task.materialMatchStatus === "未匹配") return false;
+  return taskMaterialLinks.some((link) => link.taskId === task.id);
+}
+
+function taskReadinessCheck(task, projectMaterials) {
+  if (!hasTaskMaterialMatch(task)) {
+    return { readiness: "不可采集", reason: "未匹配物料" };
+  }
+  if ((task.constraintStatus ?? "通过") !== "通过") {
+    return { readiness: "不可采集", reason: task.constraintStatus ?? "constraint 未通过" };
+  }
+  const plan = { projectId: task.projectId, taskItems: [defaultScheduleTaskItem(task)] };
+  const demandRows = materialDemandForPlan(plan, projectMaterials, taskMaterialLinks);
+  const blockedRow = demandRows.find((row) => row.shortageQuantity > 0 || materialRisk(row.material) === "blocked");
+  if (blockedRow) {
+    const status = materialRisk(blockedRow.material) === "blocked" ? blockedRow.material.acceptanceStatus : `缺口 ${blockedRow.shortageQuantity}${blockedRow.unit}`;
+    return { readiness: "不可采集", reason: `${blockedRow.name}${status ? `：${status}` : ""}` };
+  }
+  return { readiness: "可采集", reason: "constraint 和物料可用性均通过" };
+}
+
+function refreshTaskReadiness(task, projectMaterials) {
+  const check = taskReadinessCheck(task, projectMaterials);
+  task.collectionReadiness = check.readiness;
+  task.readinessReason = check.reason;
+  return check;
+}
+
+function projectWorkstations() {
+  return Array.from({ length: 12 }, (_, index) => `工位 ${String(index + 1).padStart(2, "0")}`);
+}
+
+function scheduleDates(ctx) {
+  const plan = primarySchedulePlan(ctx);
+  const start = Date.parse(`${plan?.startDate ?? "2026-05-22"}T00:00:00`);
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(start + index * 86400000);
+    return date.toISOString().slice(0, 10);
+  });
+}
+
+function taskStationNumber(task) {
+  const match = task.assignedStation?.match(/\d+/);
+  return match ? Number.parseInt(match[0], 10) : 999;
+}
+
+function scheduledTasksForCell(ctx, station, date) {
+  return ctx.projectTasks
+    .filter((task) => task.assignedStation === station && task.scheduledDate === date)
+    .sort((a, b) => a.title.localeCompare(b.title, "zh-Hans-CN"));
+}
+
+function renderTaskManagementImport(ctx) {
+  const counts = taskImportStageCounts(ctx);
+  return `
+    <article class="task-management-section import-workbench" aria-labelledby="task-import-title">
+      <div class="task-section-head">
+        <div>
+          <span class="section-kicker">Section 1</span>
+          <h3 id="task-import-title">批量导入</h3>
+          <p>上传 Excel 后自动抽取任务字段，先预览抽取结果，再进入查重、项目 constraint 和物料匹配。</p>
+        </div>
+        <label class="excel-upload-control">
+          <input type="file" accept=".xlsx,.xls,.csv" data-action="task-import-input" />
+          <span>上传 Excel</span>
+        </label>
+      </div>
+      <div class="task-management-kpis">
+        ${metricCard("抽取成功", counts.extracted, state.taskImportFileName || "最近批次")}
+        ${metricCard("抽取失败", counts.failed, "必要字段缺失", counts.failed ? "attention" : "")}
+        ${metricCard("待人工审核", counts.review, "查重或 constraint 需确认", counts.review ? "attention" : "")}
+        ${metricCard("不能做", counts.blocked, "失败、重复或约束不通过", counts.blocked ? "attention" : "")}
+      </div>
+      <div class="import-layout">
+        <div class="import-batch-list">
+          <div class="task-subhead">
+            <strong>最近导入批次</strong>
+            <small>${state.taskImportFileName ? `当前上传：${escapeHtml(state.taskImportFileName)}` : "当前使用演示批次"}</small>
+          </div>
+          ${ctx.projectImportBatches.map((batch) => `
+            <div class="compact-card">
+              <span class="${badgeClass(batch.status)}">${escapeHtml(batch.status)}</span>
+              <strong>${escapeHtml(importBatchLabel(batch))}</strong>
+              <small>${escapeHtml(batch.source)} · ${escapeHtml(batch.submittedBy)} · ${escapeHtml(batch.receivedAt)}</small>
+              <dl class="compact-dl">
+                <div><dt>总数</dt><dd>${batch.total}</dd></div>
+                <div><dt>候选</dt><dd>${batch.candidateCount}</dd></div>
+                <div><dt>重复</dt><dd>${batch.duplicateCount}</dd></div>
+                <div><dt>失败</dt><dd>${batch.errorCount}</dd></div>
+              </dl>
+            </div>
+          `).join("") || empty("当前项目暂无导入批次")}
+        </div>
+        <div class="extraction-preview-table" role="table" aria-label="抽取预览">
+          <div class="task-subhead">
+            <strong>抽取预览</strong>
+            <small>必要字段缺失视为抽取失败；人工修正后才能进入审核。</small>
+          </div>
+          <div class="extraction-preview-head" role="row">
+            <span>抽取</span>
+            <span>任务内容</span>
+            <span>查重</span>
+            <span>Constraint / Score</span>
+            <span>物料</span>
+            <span>审核</span>
+          </div>
+          ${ctx.projectCandidates.map((candidate) => renderExtractionPreviewRow(candidate)).join("") || empty("暂无抽取结果")}
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+function renderExtractionPreviewRow(candidate) {
+  const extractionFailed = candidate.extractionStatus === "失败" || candidate.validationErrors.length > 0;
+  const decision = candidateDecision(candidate);
+  const reviewDisabled = extractionFailed
+    ? "必要字段缺失，先人工修正。"
+    : decision === "不能做"
+      ? "查重或项目 constraint 判定不能做。"
+      : "";
+  return `
+    <div class="extraction-preview-row ${extractionFailed ? "failed" : ""}" role="row">
+      <span class="${badgeClass(extractionFailed ? "不可发布" : "可用")}">${extractionFailed ? "失败" : "成功"}</span>
+      <div class="task-row-main">
+        <strong>${escapeHtml(candidate.title)}</strong>
+        <small>${escapeHtml(candidate.externalTaskId || "无外部编号")} · ${escapeHtml(candidate.sceneL1 || "待补充")} / ${escapeHtml(candidate.sceneL2 || "待补充")} · 需求 ${candidate.requiredQuota || "待补充"}</small>
+        <small>${candidate.validationErrors.length ? candidate.validationErrors.map(escapeHtml).join("、") : escapeHtml(candidate.requiredFieldStatus ?? "必要字段通过")}</small>
+      </div>
+      <div>
+        <span class="${badgeClass(candidate.duplicateRisk === "高" ? "不可发布" : candidate.duplicateRisk === "中" ? "待处理" : "可用")}">${escapeHtml(candidate.duplicateRisk)}风险</span>
+        <small>${candidate.similarity}%${candidate.matchedTaskId ? ` · ${escapeHtml(matchedTaskLabel(candidate.matchedTaskId))}` : ""}</small>
+      </div>
+      <div>
+        <span class="${badgeClass(decisionBadgeLabel(decision))}">${escapeHtml(decision)}</span>
+        <small>${escapeHtml(candidate.constraintStatus ?? "未运行")} · ${candidate.constraintScore ?? 0}</small>
+      </div>
+      <div>
+        <span class="${badgeClass(candidate.materialMatchStatus === "已匹配" ? "可用" : "不可发布")}">${escapeHtml(candidate.materialMatchStatus ?? "未匹配")}</span>
+        <small>${candidate.materialMatchStatus === "已匹配" ? "可进入物料可用性检查" : "入池前保持不可采集"}</small>
+      </div>
+      <div class="row-actions">
+        ${actionButton({ label: extractionFailed ? "人工修正" : "确认", action: "confirm-candidate-extraction", permission: "decideCandidate", className: "secondary", attrs: { id: candidate.id } })}
+        ${actionButton({ label: "通过入池", action: "decide-candidate", permission: "decideCandidate", attrs: { id: candidate.id, decision: "approved" }, disabledReason: reviewDisabled })}
+        ${actionButton({ label: "拒绝", action: "decide-candidate", permission: "decideCandidate", className: "danger-action", attrs: { id: candidate.id, decision: decision === "不能做" ? "rejected" : "needs_fix" } })}
+      </div>
+    </div>
+  `;
+}
+
+function renderTaskPoolSection(ctx) {
+  return `
+    <article class="task-management-section" aria-labelledby="task-pool-title">
+      <div class="task-section-head">
+        <div>
+          <span class="section-kicker">Section 2</span>
+          <h3 id="task-pool-title">任务池</h3>
+          <p>审核通过后进入任务池；保存状态前重新运行 constraint check 和物料 availability check。</p>
+        </div>
+        <div class="action-row">
+          ${actionButton({ label: "刷新状态", action: "refresh-task-pool", permission: "editSchedule", className: "secondary" })}
+        </div>
+      </div>
+      <div class="task-pool-table" role="table" aria-label="任务池">
+        <div class="task-pool-head" role="row">
+          <span>采集状态</span>
+          <span>任务</span>
+          <span>Constraint</span>
+          <span>物料匹配</span>
+          <span>任务状态</span>
+          <span>操作</span>
+        </div>
+        ${ctx.projectTasks.map((task) => renderTaskPoolRow(task, ctx.projectMaterials)).join("") || empty("当前项目暂无正式任务")}
+      </div>
+    </article>
+  `;
+}
+
+function renderTaskPoolRow(task, projectMaterials) {
+  const check = taskReadinessCheck(task, projectMaterials);
+  const editing = state.editingTaskId === task.id;
+  const statusDraft = state.taskStatusDrafts[task.id] ?? task.status;
+  const materialStatus = hasTaskMaterialMatch(task) ? "已匹配" : "未匹配";
+  return `
+    <div class="task-pool-row ${check.readiness === "不可采集" ? "blocked" : ""}" role="row">
+      <span class="${badgeClass(check.readiness === "可采集" ? "可用" : "不可发布")}">${check.readiness}</span>
+      <div class="task-row-main">
+        <strong>${escapeHtml(task.title)}</strong>
+        <small>${escapeHtml(taskSourceLabel(task))} · ${escapeHtml(task.sceneL1)} / ${escapeHtml(task.sceneL2)} · ${escapeHtml(task.action)} · 需求 ${task.requiredQuota}</small>
+        <small>${escapeHtml(check.reason)}</small>
+      </div>
+      <div>
+        <span class="${badgeClass((task.constraintStatus ?? "通过") === "通过" ? "可用" : "待处理")}">${escapeHtml(task.constraintStatus ?? "通过")}</span>
+        <small>Score ${task.constraintScore ?? 80} · ${escapeHtml(task.decisionBand ?? "能做")}</small>
+      </div>
+      <div>
+        <span class="${badgeClass(materialStatus === "已匹配" ? "可用" : "不可发布")}">${materialStatus}</span>
+        <small>${escapeHtml(scheduleTaskMaterialNames(task.id, projectMaterials))}</small>
+      </div>
+      <div>
+        ${editing
+          ? `<select data-action="task-status-draft" data-id="${escapeAttr(task.id)}">${selectOptions(["可排期", "已排期", "待物料", "下周候补", "暂停"].map((status) => ({ value: status, label: status })), statusDraft)}</select>`
+          : `<span class="${badgeClass(task.status)}">${escapeHtml(task.status)}</span>`}
+      </div>
+      <div class="row-actions">
+        ${editing
+          ? `${actionButton({ label: "保存", action: "save-task-status", permission: "editSchedule", attrs: { id: task.id } })}<button class="secondary" data-action="cancel-task-status-edit" data-id="${escapeAttr(task.id)}">取消</button>`
+          : actionButton({ label: "编辑状态", action: "edit-task-status", permission: "editSchedule", className: "secondary", attrs: { id: task.id } })}
+      </div>
+    </div>
+  `;
+}
+
+function renderTaskScheduleSection(ctx) {
+  const dates = scheduleDates(ctx);
+  const stations = projectWorkstations();
+  const readyCount = ctx.projectTasks.filter((task) => taskReadinessCheck(task, ctx.projectMaterials).readiness === "可采集").length;
+  return `
+    <article class="task-management-section schedule-calendar-section" aria-labelledby="task-schedule-title">
+      <div class="task-section-head">
+        <div>
+          <span class="section-kicker">Section 3</span>
+          <h3 id="task-schedule-title">排期</h3>
+          <p>按工位和日期批量排期；同一天同一工位可放多个任务，任务块可直接拖动到其他日期或工位。</p>
+        </div>
+        <div class="action-row">
+          ${actionButton({ label: "批量排期", action: "batch-schedule-ready-tasks", permission: "editSchedule" })}
+          <span class="handoff-note">${readyCount} 个可采集任务可排入工位</span>
+        </div>
+      </div>
+      <div class="schedule-calendar-wrap" aria-label="工位日历">
+        <div class="station-calendar-grid" style="--station-count: ${stations.length}">
+          <div class="station-calendar-corner">日期 / 工位</div>
+          ${stations.map((station) => `<div class="station-calendar-head">${escapeHtml(station)}</div>`).join("")}
+          ${dates.map((date) => `
+            <div class="station-date-cell">${escapeHtml(date.slice(5))}</div>
+            ${stations.map((station) => renderScheduleCalendarCell(ctx, station, date)).join("")}
+          `).join("")}
+        </div>
+      </div>
+      <div class="unscheduled-task-strip">
+        <div class="task-subhead">
+          <strong>不可排入日历的任务</strong>
+          <small>未匹配物料、constraint 未通过或物料不可用时保持不可采集。</small>
+        </div>
+        ${ctx.projectTasks
+          .filter((task) => taskReadinessCheck(task, ctx.projectMaterials).readiness !== "可采集")
+          .map((task) => {
+            const check = taskReadinessCheck(task, ctx.projectMaterials);
+            return `<span>${escapeHtml(task.title)} · ${escapeHtml(check.reason)}</span>`;
+          }).join("") || empty("当前没有阻塞任务")}
+      </div>
+    </article>
+  `;
+}
+
+function renderScheduleCalendarCell(ctx, station, date) {
+  const cellTasks = scheduledTasksForCell(ctx, station, date);
+  return `
+    <div class="station-calendar-cell" data-schedule-drop="true" data-station="${escapeAttr(station)}" data-date="${escapeAttr(date)}">
+      ${cellTasks.map((task) => `
+        <div class="scheduled-task-pill" draggable="true" data-schedule-task-id="${escapeAttr(task.id)}" title="拖动到其他日期或工位">
+          <strong>${escapeHtml(task.title)}</strong>
+          <small>${escapeHtml(task.status)} · ${task.requiredQuota}</small>
+          <div class="calendar-adjust-actions" aria-label="局部调整">
+            <button class="icon-action" title="前一天" data-action="move-scheduled-task" data-id="${escapeAttr(task.id)}" data-move="prev-day">&lt;</button>
+            <button class="icon-action" title="后一天" data-action="move-scheduled-task" data-id="${escapeAttr(task.id)}" data-move="next-day">&gt;</button>
+            <button class="icon-action" title="换到上一工位" data-action="move-scheduled-task" data-id="${escapeAttr(task.id)}" data-move="prev-station">^</button>
+            <button class="icon-action" title="换到下一工位" data-action="move-scheduled-task" data-id="${escapeAttr(task.id)}" data-move="next-station">v</button>
+          </div>
+        </div>
+      `).join("")}
+    </div>
+  `;
+}
+
+function renderTaskIntake(ctx) {
+  return `
+    <section class="task-management-workbench">
+      ${renderTaskManagementImport(ctx)}
+      ${renderTaskPoolSection(ctx)}
+      ${renderTaskScheduleSection(ctx)}
+    </section>
+  `;
+}
+
+function renderTaskOpsBody(ctx) {
+  if (state.taskOpsTab === "overview") return renderTaskOpsOverview(ctx);
+  if (state.taskOpsTab === "pool") return renderTaskOpsPool(ctx);
+  if (state.taskOpsTab === "import") return renderTaskOpsImport(ctx);
+  if (state.taskOpsTab === "task-review") return renderTaskOpsReview(ctx);
+  if (state.taskOpsTab === "dispatch") return renderTaskOpsDispatch(ctx);
+  if (state.taskOpsTab === "uploads") return renderTaskOpsUploads(ctx);
+  if (state.taskOpsTab === "quality-review") return renderTaskOpsQuality(ctx);
+  if (state.taskOpsTab === "exceptions") return renderTaskOpsExceptions(ctx);
+  return "";
+}
+
+function taskOpsCounts(ctx) {
+  return {
+    formalTasks: ctx.projectTasks.length,
+    candidates: ctx.projectCandidates.length,
+    pendingCandidates: ctx.projectCandidates.filter((item) => item.status === "pending").length,
+    duplicateCandidates: ctx.projectCandidates.filter((item) => item.duplicateRisk === "高" || item.status === "duplicate").length,
+    dispatches: ctx.projectDispatches.length,
+    uploads: ctx.projectSubmissions.length,
+    pendingReviews: ctx.projectReviews.filter((review) => ["审核中", "待处理", "驳回"].includes(review.status)).length,
+    openIssues: ctx.openIssues.length,
+  };
+}
+
+function renderTaskOpsOverview(ctx) {
+  const counts = taskOpsCounts(ctx);
+  const pipeline = [
+    { label: "导入查重", count: counts.candidates, tab: "import" },
+    { label: "任务审核", count: counts.pendingCandidates, tab: "task-review" },
+    { label: "正式任务", count: counts.formalTasks, tab: "pool" },
+    { label: "下发工单", count: counts.dispatches, tab: "dispatch" },
+    { label: "上传回传", count: counts.uploads, tab: "uploads" },
+    { label: "质检审核", count: counts.pendingReviews, tab: "quality-review" },
+    { label: "异常闭环", count: counts.openIssues, tab: "exceptions" },
+  ];
+  return `
+    <div class="task-ops-kpis">
+      ${metricCard("正式任务", counts.formalTasks, "已进入任务池")}
+      ${metricCard("待审核候选", counts.pendingCandidates, "需要任务管理员决策", counts.pendingCandidates ? "attention" : "")}
+      ${metricCard("重复风险", counts.duplicateCandidates, "导入查重命中", counts.duplicateCandidates ? "attention" : "")}
+      ${metricCard("待质检", counts.pendingReviews, "上传和审核队列")}
+      ${metricCard("开放异常", counts.openIssues, "需闭环处理", counts.openIssues ? "attention" : "")}
+    </div>
+    <article class="panel-card task-ops-flow-panel">
+      <h3>任务运营流转</h3>
+      <div class="task-ops-flow">
+        ${pipeline.map(({ label, count, tab }, index) => `
+          <button class="${state.taskOpsTab === tab ? "active" : "secondary"}" ${taskOpsJumpAttrs(tab)}>
+            <b>${index + 1}</b>
+            <span>${label}<small>${taskOpsStageHint(tab)}</small></span>
+            <strong>${count}</strong>
+          </button>
+        `).join("")}
+      </div>
+    </article>
+    <div class="content-grid two">
+      <article class="panel-card">
+        <h3>任务管理员待审核</h3>
+        ${ctx.projectCandidates.filter((item) => item.status === "pending").slice(0, 3).map((candidate) => renderCandidateMini(candidate)).join("") || empty("任务管理员当前没有待审核候选任务")}
+      </article>
+      <article class="panel-card">
+        <h3>异常来源</h3>
+        ${ctx.openIssues.slice(0, 3).map((issue) => `
+          <div class="work-card">
+            <span class="${badgeClass(issueStatusDisplay(issue.status))}">${issueStatusDisplay(issue.status)}</span>
+            <strong>${escapeHtml(issue.summary)}</strong>
+            <small>${escapeHtml(issue.source)} · ${escapeHtml(issue.owner)} · ${relatedEntityLabel(issue.relatedId)}</small>
+          </div>
+        `).join("") || empty("当前项目没有开放异常")}
+      </article>
+    </div>
+  `;
+}
+
+function renderCandidateMini(candidate) {
+  return `
+    <div class="work-card">
+      <span class="${badgeClass(candidate.status === "pending" ? "待处理" : candidateStatusLabel(candidate.status))}">${candidateStatusLabel(candidate.status)}</span>
+      <strong>${escapeHtml(candidate.title)}</strong>
+      <small>${escapeHtml(candidateSourceLabel(candidate))} · ${escapeHtml(candidate.sceneL1)} - ${escapeHtml(candidate.sceneL2 || "待补充")} · 相似度 ${candidate.similarity}%</small>
+    </div>
+  `;
+}
+
+function candidateStatusLabel(status) {
+  return {
+    pending: "待审核",
+    approved: "已批准",
+    rejected: "已拒绝",
+    duplicate: "重复任务",
+    needs_fix: "需修正",
+  }[status] ?? status;
+}
+
+function renderTaskOpsPool(ctx) {
+  return `
+    <div class="content-grid two">
+      <article class="panel-card">
+        <h3>正式任务池</h3>
+        ${ctx.projectTasks.map((task) => `
+          <div class="work-card">
+            <span class="${badgeClass(task.status)}">${task.status}</span>
+            <strong>${escapeHtml(task.title)}</strong>
+            <small>${escapeHtml(taskSourceLabel(task))} · ${escapeHtml(task.sceneL1)} - ${escapeHtml(task.sceneL2)} · 需求 ${task.requiredQuota}</small>
+            <div class="action-row">
+              ${actionButton({ label: "设为可排期", action: "approve-task", permission: "approveTask", attrs: { id: task.id } })}
+              <button class="secondary" data-action="jump" data-module="schedule-dispatch">去排期</button>
+            </div>
+          </div>
+        `).join("") || empty("当前项目暂无正式任务")}
+      </article>
+      <article class="panel-card">
+        <h3>候选任务池</h3>
+        ${ctx.projectCandidates.map((candidate) => renderCandidateMini(candidate)).join("") || empty("当前项目暂无候选任务")}
+        <div class="form-mock">
+          <label>提交方<input value="${state.roleId === "ops-lead" ? "运营组长" : "产品/运营/供应商"}" readonly /></label>
+          <label>外部任务编号<input value="供应商任务示例" readonly /></label>
+          <label>入池状态<input value="字段校验、查重和候选审核后才能发布" readonly /></label>
+          ${actionButton({ label: "提交任务清单", action: "mock-log", permission: "submitTaskList", attrs: { message: "已提交外部任务申请，等待任务管理员审核" } })}
+        </div>
+      </article>
+    </div>
+  `;
+}
+
+function renderTaskOpsImport(ctx) {
+  return `
+    <div class="content-grid two">
+      <article class="panel-card">
+        <h3>导入批次</h3>
+        ${ctx.projectImportBatches.map((batch) => `
+          <div class="work-card">
+            <span class="${badgeClass(batch.status)}">${batch.status}</span>
+            <strong>${escapeHtml(importBatchLabel(batch))}</strong>
+            <small>${escapeHtml(batch.source)} · ${escapeHtml(batch.submittedBy)} · ${batch.receivedAt}</small>
+            <dl class="compact-dl">
+              <div><dt>总数</dt><dd>${batch.total}</dd></div>
+              <div><dt>候选</dt><dd>${batch.candidateCount}</dd></div>
+              <div><dt>重复</dt><dd>${batch.duplicateCount}</dd></div>
+              <div><dt>错误</dt><dd>${batch.errorCount}</dd></div>
+            </dl>
+            <button class="secondary" ${taskOpsJumpAttrs("task-review", "task-admin")}>查看候选审核</button>
+          </div>
+        `).join("") || empty("当前项目暂无导入批次")}
+      </article>
+      <article class="panel-card">
+        <h3>查重与校验结果</h3>
+        ${ctx.projectCandidates.map((candidate) => `
+          <div class="dedupe-row risk-${candidate.duplicateRisk}">
+            <div>
+              <span class="${badgeClass(candidate.duplicateRisk === "高" ? "不可发布" : candidate.duplicateRisk === "中" ? "待处理" : "可用")}">${candidate.duplicateRisk}风险</span>
+              <strong>${escapeHtml(candidate.title)}</strong>
+              <small>${escapeHtml(candidateSourceLabel(candidate))} · 相似度 ${candidate.similarity}%${candidate.matchedTaskId ? ` · ${escapeHtml(matchedTaskLabel(candidate.matchedTaskId))}` : ""}</small>
+            </div>
+            <small>${candidate.validationErrors.length ? candidate.validationErrors.map(escapeHtml).join("、") : "字段校验通过"}</small>
+          </div>
+        `).join("") || empty("暂无查重结果")}
+      </article>
+    </div>
+  `;
+}
+
+function renderTaskOpsReview(ctx) {
+  return `
+    <div class="task-review-list">
+      ${ctx.projectCandidates.map((candidate) => `
+        <article class="review-candidate-card">
+          <div>
+            <span class="${badgeClass(candidate.status === "approved" ? "通过" : candidate.status === "duplicate" || candidate.status === "rejected" ? "驳回" : "待处理")}">${candidateStatusLabel(candidate.status)}</span>
+            <strong>${escapeHtml(candidate.title)}</strong>
+            <small>${escapeHtml(candidateSourceLabel(candidate))} · ${escapeHtml(candidate.sceneL1)} - ${escapeHtml(candidate.sceneL2 || "待补充")} · 需求 ${candidate.requiredQuota || "待补充"}</small>
+          </div>
+          <dl class="compact-dl">
+            <div><dt>导入批次</dt><dd>${escapeHtml(candidateImportLabel(candidate))}</dd></div>
+            <div><dt>重复风险</dt><dd>${candidate.duplicateRisk}</dd></div>
+            <div><dt>相似度</dt><dd>${candidate.similarity}%</dd></div>
+            <div><dt>校验错误</dt><dd>${candidate.validationErrors.length}</dd></div>
+          </dl>
+          <div class="candidate-errors">
+            ${candidate.validationErrors.length ? candidate.validationErrors.map((error) => `<span>${escapeHtml(error)}</span>`).join("") : "<span>字段校验通过</span>"}
+          </div>
+          <div class="action-row">
+            ${actionButton({ label: "批准入池", action: "decide-candidate", permission: "decideCandidate", attrs: { id: candidate.id, decision: "approved" }, disabledReason: candidate.validationErrors.length ? "校验错误修正后才能批准。" : "" })}
+            ${actionButton({ label: "标记重复", action: "decide-candidate", permission: "decideCandidate", className: "secondary", attrs: { id: candidate.id, decision: "duplicate" } })}
+            ${actionButton({ label: "退回修正", action: "decide-candidate", permission: "decideCandidate", className: "secondary", attrs: { id: candidate.id, decision: "needs_fix" } })}
+            ${actionButton({ label: "拒绝", action: "decide-candidate", permission: "decideCandidate", className: "danger-action", attrs: { id: candidate.id, decision: "rejected" } })}
+          </div>
+        </article>
+      `).join("") || empty("当前项目没有候选任务")}
+    </div>
+  `;
+}
+
+function renderTaskOpsDispatch(ctx) {
+  return `
+    <div class="content-grid two">
+      <article class="panel-card">
+        <h3>工单下发</h3>
+        ${ctx.projectOrders.map((order) => {
+          const canRelease = canReleaseWorkOrder(order, ctx.projectMaterials, taskMaterialLinks, ctx.projectSchedules);
+          const dispatchCount = dispatchesForOrder(order.id).length;
+          return `
+          <div class="work-card">
+            <span class="${badgeClass(order.status)}">${order.status}</span>
+            <strong>${escapeHtml(order.title)}</strong>
+            <small>${escapeHtml(order.target)} · 计划 ${order.plannedQuota} · 完成 ${order.completedQuota} · 派工 ${dispatchCount}</small>
+            <div class="action-row">
+              ${actionButton({ label: order.status === "待发布" ? "发布工单" : "更新发布状态", action: "publish-work-order", permission: "publishWorkOrder", attrs: { id: order.id }, disabledReason: canRelease ? "" : "发布前检查未通过，先处理物料或阻塞项。" })}
+              ${actionButton({ label: "生成派工任务", action: "release-dispatches", permission: "releaseDispatches", className: "secondary", attrs: { id: order.id }, disabledReason: canRelease ? "" : "发布前检查未通过，派工任务暂不生成。" })}
+              ${dispatchCount ? `<button class="secondary" data-action="jump" data-role="ops-lead" data-module="execution">进入现场执行</button>` : ""}
+            </div>
+          </div>
+        `;
+        }).join("") || empty("当前项目没有工单")}
+      </article>
+      <article class="panel-card">
+        <h3>派工任务进度</h3>
+        <div class="action-row">
+          ${actionButton({ label: "批量重派异常", action: "bulk-dispatch-action", permission: "bulkDispatchAction", attrs: { kind: "requeue" } })}
+          ${actionButton({ label: "批量取消待生成", action: "bulk-dispatch-action", permission: "bulkDispatchAction", className: "secondary", attrs: { kind: "cancel" } })}
+        </div>
+        ${ctx.projectDispatches.map((dispatch, index) => `
+          <div class="dispatch-row">
+            <div>
+              <span class="${badgeClass(dispatch.status === "异常" ? "驳回" : dispatch.status === "执行中" ? "采集中" : "待处理")}">${escapeHtml(dispatch.status)}</span>
+              <strong>${escapeHtml(formatDispatchTitle(dispatch, index))}</strong>
+              <small>${escapeHtml(relatedEntityLabel(dispatch.taskId))} · ${escapeHtml(dispatch.team)} · ${escapeHtml(dispatch.assignee)}</small>
+            </div>
+            <div class="progress-cell">
+              ${progressBar(Math.round((dispatch.completedQuota / Math.max(dispatch.targetQuota, 1)) * 100))}
+              <span>${dispatch.completedQuota}/${dispatch.targetQuota}</span>
+            </div>
+            <button class="secondary" data-action="jump" data-role="collector" data-module="execution">查看领取入口</button>
+          </div>
+        `).join("") || empty("当前项目没有派工任务")}
+      </article>
+    </div>
+  `;
+}
+
+function selectedSubmissionTask(ctx) {
+  const fallbackTask = ctx.projectTasks[0];
+  if (!fallbackTask) {
+    state.selectedSubmissionTaskId = "";
+    return null;
+  }
+  const selectedTask = ctx.projectTasks.find((task) => task.id === state.selectedSubmissionTaskId) ?? fallbackTask;
+  if (state.selectedSubmissionTaskId !== selectedTask.id) state.selectedSubmissionTaskId = selectedTask.id;
+  return selectedTask;
+}
+
+function submissionUploadKey(taskId, projectId = state.projectId) {
+  return `${projectId}:${taskId}`;
+}
+
+function submissionFilesForTask(taskId) {
+  return state.submissionFiles[submissionUploadKey(taskId)] ?? [];
+}
+
+function submissionTaskStats(ctx, task) {
+  const taskSubmissions = ctx.projectSubmissions.filter((submission) => submission.taskId === task.id);
+  const latestSubmission = taskSubmissions[0];
+  const pendingReviews = ctx.projectReviews.filter((review) => review.taskId === task.id && ["审核中", "待处理", "驳回"].includes(review.status));
+  return {
+    batchCount: taskSubmissions.length,
+    submittedFiles: taskSubmissions.reduce((sum, submission) => sum + submission.fileCount, 0),
+    pendingReviews: pendingReviews.length,
+    latestStatus: latestSubmission?.status ?? task.status,
+  };
+}
+
+function formatFileSize(bytes = 0) {
+  if (!bytes) return "大小未知";
+  if (bytes < 1024 * 1024) return `${Math.max(Math.round(bytes / 1024), 1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(bytes >= 10 * 1024 * 1024 ? 0 : 1)} MB`;
+}
+
+function renderSubmissionTaskOption(ctx, task, selectedTaskId) {
+  const stats = submissionTaskStats(ctx, task);
+  const pendingFiles = submissionFilesForTask(task.id);
+  const selected = task.id === selectedTaskId;
+  return `
+    <button class="submission-task-item ${selected ? "active" : ""}" data-action="select-submission-task" data-id="${escapeAttr(task.id)}">
+      <div>
+        <span class="${badgeClass(stats.latestStatus)}">${escapeHtml(stats.latestStatus)}</span>
+        <strong>${escapeHtml(task.title)}</strong>
+        <small>${escapeHtml(task.sceneL1)} · ${escapeHtml(task.sceneL2)} · 需求 ${task.requiredQuota}</small>
+      </div>
+      <small>${pendingFiles.length ? `待提交 ${pendingFiles.length} 个视频` : `已提交 ${stats.submittedFiles} 文件 · ${stats.pendingReviews} 待审`}</small>
+    </button>
+  `;
+}
+
+function renderSubmissionUploadWorkbench(ctx) {
+  const selectedTask = selectedSubmissionTask(ctx);
+  if (!selectedTask) {
+    return `
+      <article class="panel-card submission-upload-panel">
+        <h3>按项目-任务提交</h3>
+        ${empty("当前项目还没有可提交的任务")}
+      </article>
+    `;
+  }
+  const selectedFiles = submissionFilesForTask(selectedTask.id);
+  const selectedStats = submissionTaskStats(ctx, selectedTask);
+  const totalSize = selectedFiles.reduce((sum, file) => sum + file.size, 0);
+  const canSubmit = selectedFiles.length > 0;
+  return `
+    <article class="panel-card submission-upload-panel">
+      <div class="submission-panel-head">
+        <div>
+          <h3>按项目-任务提交</h3>
+          <small>${escapeHtml(ctx.project.name)} · 运营组长校验后提交到质检</small>
+        </div>
+        <span class="${badgeClass(canSubmit ? "待处理" : "采集中")}">${canSubmit ? "待提交" : "待拖入视频"}</span>
+      </div>
+      <div class="submission-workspace">
+        <div class="submission-task-list" aria-label="项目任务提交列表">
+          ${ctx.projectTasks.map((task) => renderSubmissionTaskOption(ctx, task, selectedTask.id)).join("")}
+        </div>
+        <div class="submission-detail-card">
+          <div>
+            <span class="${badgeClass(selectedStats.latestStatus)}">${escapeHtml(selectedStats.latestStatus)}</span>
+            <strong>${escapeHtml(selectedTask.title)}</strong>
+            <small>任务名称/编号：${escapeHtml(selectedTask.externalTaskId || selectedTask.id)} · ${escapeHtml(selectedTask.action)}</small>
+          </div>
+          <dl class="compact-dl submission-meta">
+            <div><dt>项目</dt><dd>${escapeHtml(ctx.project.name)}</dd></div>
+            <div><dt>已提交</dt><dd>${selectedStats.batchCount} 批</dd></div>
+            <div><dt>文件</dt><dd>${selectedStats.submittedFiles}</dd></div>
+            <div><dt>待审</dt><dd>${selectedStats.pendingReviews}</dd></div>
+          </dl>
+          <div class="submission-checks" aria-label="提交前校验">
+            <span class="done">项目已选择</span>
+            <span class="done">任务已选择</span>
+            <span class="${selectedFiles.length ? "done" : ""}">视频文件</span>
+            <span class="${selectedFiles.length ? "done" : ""}">可入质检</span>
+          </div>
+          <label class="upload-dropzone submission-dropzone" data-dropzone="submission-video" data-task-id="${escapeAttr(selectedTask.id)}">
+            <input type="file" accept="video/*,.mp4,.mov,.mkv,.m4v,.avi,.webm" multiple data-action="submission-video-input" data-task-id="${escapeAttr(selectedTask.id)}" />
+            <span>${selectedFiles.length ? "继续拖拽视频或点击添加" : "拖拽视频到这里，或点击选择文件"}</span>
+            <small>${selectedFiles.length ? `${selectedFiles.length} 个视频 · ${formatFileSize(totalSize)}` : "支持 MP4、MOV、MKV、M4V、AVI、WEBM"}</small>
+          </label>
+          ${selectedFiles.length ? `
+            <div class="submission-file-list">
+              ${selectedFiles.map((file) => `
+                <span>
+                  <b>${escapeHtml(file.name)}</b>
+                  <small>${escapeHtml(file.type)} · ${formatFileSize(file.size)}</small>
+                </span>
+              `).join("")}
+            </div>
+          ` : ""}
+          <div class="action-row">
+            ${actionButton({
+              label: "提交到质检",
+              action: "submit-task-video-batch",
+              permission: "submitTaskVideoBatch",
+              attrs: { "task-id": selectedTask.id },
+              disabledReason: canSubmit ? "" : "先拖入本任务的视频文件。",
+            })}
+            ${currentProject().kind === "field"
+              ? actionButton({ label: "登记外部链接", action: "submit-external-batch", permission: "submitExternalBatch", className: "secondary" })
+              : ""}
+            <button class="secondary" ${moduleJumpAttrs("annotation-review", "reviewer")}>查看质检队列</button>
+          </div>
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+function renderSubmissionStatusPanel(ctx) {
+  const title = state.roleId === "collector" ? "我的提交回执" : "批次回传状态";
+  const hint = state.roleId === "collector"
+    ? "采集员只查看自己已提交批次的回执和补传状态，提交动作在采集任务卡内完成。"
+    : "质检审核员只查看批次、文件状态和审核入口，不处理上传动作。";
+  const reviewStatusAction = state.roleId === "collector"
+    ? `<small class="handoff-note">已流转给质检审核员，采集员不进入质检页。</small>`
+    : `<button class="secondary" ${moduleJumpAttrs("annotation-review", "reviewer")}>查看审核状态</button>`;
+  return `
+    <article class="panel-card submission-upload-panel">
+      <div class="submission-panel-head">
+        <div>
+          <h3>${title}</h3>
+          <small>${hint}</small>
+        </div>
+        <span class="${badgeClass(ctx.projectSubmissions.length ? "质检中" : "待提交")}">${ctx.projectSubmissions.length} 批</span>
+      </div>
+      ${ctx.projectSubmissions.map((submission) => `
+        <div class="work-card">
+          <span class="${badgeClass(submission.status)}">${escapeHtml(submission.status)}</span>
+          <strong>${escapeHtml(submissionBatchLabel(submission))}</strong>
+          <small>${escapeHtml(relatedEntityLabel(submission.taskId))} · ${escapeHtml(submission.method)} · ${submission.fileCount} 文件 · 预计 ${submission.expectedHours} 小时</small>
+          <div class="action-row">
+            ${reviewStatusAction}
+          </div>
+        </div>
+      `).join("") || empty("当前项目还没有提交批次")}
+    </article>
+  `;
+}
+
+function renderTaskOpsUploads(ctx) {
+  return `
+    <div class="submission-page">
+      ${state.roleId === "ops-lead" ? renderSubmissionUploadWorkbench(ctx) : renderSubmissionStatusPanel(ctx)}
+      <div class="content-grid two">
+      <article class="panel-card">
+        <h3>上传回传</h3>
+        ${ctx.projectSubmissions.map((submission) => `
+          <div class="work-card">
+            <span class="${badgeClass(submission.status)}">${submission.status}</span>
+            <strong>${escapeHtml(submissionBatchLabel(submission))}</strong>
+            <small>${escapeHtml(relatedEntityLabel(submission.taskId))} · ${escapeHtml(submission.method)} · ${submission.fileCount} 文件 · 预计 ${submission.expectedHours} 小时</small>
+            ${submission.link ? `<small>${escapeHtml(submission.link)} · 提取码 ${escapeHtml(submission.accessCode)}</small>` : ""}
+            <div class="action-row">
+              ${actionButton({ label: "重新校验", action: "retry-upload-verify", permission: "retryUploadVerify", attrs: { id: submission.id } })}
+              <button class="secondary" ${taskOpsJumpAttrs("quality-review", "reviewer")}>进入质检审核</button>
+            </div>
+          </div>
+        `).join("") || empty("当前项目还没有上传批次")}
+      </article>
+      <article class="panel-card">
+        <h3>回传校验队列</h3>
+        ${ctx.projectSubmissions.map((submission) => `
+          <div class="work-card">
+            <span class="${badgeClass(submission.status === "质检不通过" ? "驳回" : "审核中")}">${submission.status === "质检不通过" ? "校验异常" : "等待质检"}</span>
+            <strong>${escapeHtml(submissionBatchLabel(submission))}</strong>
+            <small>文件数 ${submission.fileCount} · 状态会同步到质检审核和异常闭环</small>
+          </div>
+        `).join("") || empty("暂无校验队列")}
+      </article>
+      </div>
+    </div>
+  `;
+}
+
+function renderTaskOpsQuality(ctx) {
+  return `
+    <div class="quality-review-list">
+      ${ctx.projectReviews.map((review) => {
+        const submission = state.submissions.find((item) => item.id === review.submissionId);
+        const rejectReason = state.reviewRejectDrafts[review.id] ?? "";
+        return `
+          <article class="review-candidate-card">
+            <div>
+              <span class="${badgeClass(review.status)}">${escapeHtml(review.status)}</span>
+              <strong>${escapeHtml(reviewRecordLabel(review))}</strong>
+              <small>${escapeHtml(review.reviewer)} · ${escapeHtml(review.decision || "待决策")} · ${escapeHtml(relatedEntityLabel(review.taskId))}</small>
+            </div>
+            <div class="candidate-errors">
+              <span>${review.reason ? escapeHtml(review.reason) : "抽样中，驳回时必须填写原因"}</span>
+            </div>
+            <label class="review-reason-field compact">
+              驳回原因
+              <textarea data-action="review-reason-input" data-id="${escapeAttr(review.id)}" placeholder="驳回前填写原因、样本或证据">${escapeHtml(rejectReason)}</textarea>
+            </label>
+            <div class="action-row">
+              ${actionButton({ label: "通过", action: "approve-review", permission: "reviewSubmission", attrs: { id: review.id } })}
+              ${actionButton({ label: "驳回并回流", action: "reject-review", permission: "reviewSubmission", className: "danger-action", attrs: { id: review.id }, disabledReason: rejectReason.trim() ? "" : "驳回前必须填写原因。" })}
+              ${actionButton({ label: "重开审核", action: "reopen-review", permission: "reopenReview", className: "secondary", attrs: { id: review.id } })}
+              <button class="secondary" ${taskOpsJumpAttrs("exceptions", "task-admin")}>看异常</button>
+            </div>
+          </article>
+        `;
+      }).join("") || empty("当前项目没有质检记录")}
+    </div>
+  `;
+}
+
+function renderTaskOpsExceptions(ctx) {
+  return `
+    <div class="issue-workspace task-ops-issues">
+      <div class="issue-kpis">
+        ${issueStatusFlow.map((status) => `
+          <div>
+            <span>${status}</span>
+            <strong>${state.issues.filter((issue) => issue.projectId === ctx.project.id && issueStatusDisplay(issue.status) === status).length}</strong>
+          </div>
+        `).join("")}
+      </div>
+      ${renderIssueIntake(ctx)}
+      <article class="panel-card issue-list-panel">
+        <div class="issue-panel-head">
+          <div>
+            <h3>任务异常池</h3>
+            <small>导入、下发、上传、质检、标注都回到这里处理。</small>
+          </div>
+          <span class="${badgeClass(ctx.openIssues.length ? "待分派" : "已关闭")}">${ctx.openIssues.length} 个开放</span>
+        </div>
+        ${ctx.openIssues.map((issue) => issueRow(issue)).join("") || empty("当前项目没有开放异常")}
+      </article>
+    </div>
+  `;
+}
+
+function defaultScheduleTaskItem(task) {
+  return {
+    taskId: task.id,
+    weeklyQuota: task.requiredQuota || 1,
+    priority: task.status === "下周候补" ? "中" : "高",
+    plannedHours: estimatePlanItemHours(task.requiredQuota || 1),
+    status: task.status,
+  };
+}
+
+function scheduleTaskReadinessLabel(taskId, plan, projectMaterials) {
+  return taskMaterialReady(taskId, plan, projectMaterials, taskMaterialLinks) ? "可发布" : "待物料";
+}
+
+function scheduleTaskMaterialNames(taskId, projectMaterials) {
+  const materialIds = taskMaterialLinks.filter((link) => link.taskId === taskId).map((link) => link.materialId);
+  return materialIds
+    .map((materialId) => projectMaterials.find((material) => material.id === materialId)?.name ?? materialId)
+    .join("、") || "无需物料";
+}
+
+function renderScheduleTaskPickerRow(task, draft, projectMaterials) {
+  const selected = Boolean(draftTaskItem(draft, task.id));
+  const item = draftTaskItem(draft, task.id) ?? defaultScheduleTaskItem(task);
+  const hypotheticalPlan = {
+    ...draft,
+    taskItems: selected ? draft.taskItems : [...(draft.taskItems ?? []), item],
+  };
+  const readiness = scheduleTaskReadinessLabel(task.id, hypotheticalPlan, projectMaterials);
+  return `
+    <div class="schedule-task-row ${selected ? "selected" : ""}">
+      <label class="schedule-task-check">
+        <input type="checkbox" data-action="schedule-task-toggle" data-task-id="${escapeAttr(task.id)}" ${selected ? "checked" : ""} />
+        <span>
+          <strong>${escapeHtml(task.title)}</strong>
+          <small>${escapeHtml(task.sceneL1)} · ${escapeHtml(task.sceneL2)} · ${escapeHtml(task.action)} · 物料 ${escapeHtml(scheduleTaskMaterialNames(task.id, projectMaterials))}</small>
+        </span>
+      </label>
+      <span class="${badgeClass(readiness)}">${readiness}</span>
+      <input class="schedule-task-quota-input" type="number" min="1" aria-label="本周目标：${escapeAttr(task.title)}" data-action="schedule-task-quota" data-task-id="${escapeAttr(task.id)}" value="${escapeAttr(item.weeklyQuota)}" ${selected ? "" : "disabled"} />
+      <select class="schedule-task-priority-select" aria-label="优先级：${escapeAttr(task.title)}" data-action="schedule-task-priority" data-task-id="${escapeAttr(task.id)}" ${selected ? "" : "disabled"}>
+        ${selectOptions(["高", "中", "低"].map((priority) => ({ value: priority, label: priority })), item.priority)}
+      </select>
+    </div>
+  `;
+}
+
+function renderScheduleEditor(plan, ctx) {
+  const draft = state.scheduleDraft?.id === plan.id ? state.scheduleDraft : scheduleDraftFromPlan(plan);
+  const estimate = estimateScheduleDraft(draft);
+  const projectMaterials = ctx.projectMaterials;
+  const selectedPlan = { ...plan, ...draft, taskItems: draft.taskItems };
+  const release = releaseSummaryForPlan(selectedPlan, projectMaterials);
+  return `
+    <div class="schedule-editor">
+      <label>计划名称<input data-action="schedule-draft-input" data-field="title" value="${escapeAttr(draft.title)}" /></label>
+      <div class="schedule-editor-grid">
+        <label>开始日期<input type="date" data-action="schedule-draft-input" data-field="startDate" value="${escapeAttr(draft.startDate)}" /></label>
+        <label>结束日期<input type="date" data-action="schedule-draft-input" data-field="endDate" value="${escapeAttr(draft.endDate)}" /></label>
+        <label>日可用产能<input type="number" min="1" data-action="schedule-draft-input" data-field="dailyQuota" value="${escapeAttr(draft.dailyQuota)}" /></label>
+      </div>
+      <label>默认执行对象<input data-action="schedule-draft-input" data-field="executor" value="${escapeAttr(draft.executor)}" /></label>
+      <div class="schedule-task-picker">
+        <div class="schedule-section-head">
+          <strong>任务包选择</strong>
+          <small>先选本周 task，再由发布工单生成团队、工位和采集员派工。</small>
+        </div>
+        <div class="schedule-task-picker-table" role="table" aria-label="任务包选择">
+          <div class="schedule-task-picker-head" role="row">
+            <span>任务</span>
+            <span>状态</span>
+            <span>本周</span>
+            <span>优先级</span>
+          </div>
+          ${schedulableTasksForProject(plan.projectId).map((task) => renderScheduleTaskPickerRow(task, draft, projectMaterials)).join("")}
+        </div>
+      </div>
+      <div class="schedule-estimate" aria-label="排期估算">
+        <span><b>${estimate.dayCount || "-"}</b>天</span>
+        <span><b>${estimate.plannedQuota || "-"}</b>任务量</span>
+        <span><b>${estimate.plannedHours || "-"}</b>预计小时</span>
+        <span><b>${estimate.capacityRemaining}</b>产能余量</span>
+        <span><b>${release.readyTaskCount}/${release.totalTaskCount}</b>可发布</span>
+      </div>
+      <div class="action-row">
+        ${actionButton({ label: "保存计划", action: "save-schedule-plan", permission: "editSchedule", attrs: { id: plan.id } })}
+        <button class="secondary" data-action="cancel-schedule-edit" data-id="${escapeAttr(plan.id)}">取消</button>
+      </div>
+    </div>
+  `;
+}
+
+function schedulePlanTaskRows(plan, projectMaterials) {
+  return (plan.taskItems ?? [])
+    .map((item) => {
+      const task = taskById(item.taskId);
+      const weeklyQuota = Number.parseInt(item.weeklyQuota, 10) || 0;
+      const plannedHours = Number.parseInt(item.plannedHours, 10) || estimatePlanItemHours(weeklyQuota);
+      const readiness = scheduleTaskReadinessLabel(item.taskId, plan, projectMaterials);
+      return { item, task, weeklyQuota, plannedHours, readiness };
+    })
+    .sort((a, b) => {
+      const readinessWeight = (row) => row.readiness === "待物料" ? 1 : 0;
+      return readinessWeight(b) - readinessWeight(a)
+        || priorityWeight(b.item.priority) - priorityWeight(a.item.priority)
+        || b.weeklyQuota - a.weeklyQuota
+        || (a.task?.title ?? a.item.taskId).localeCompare(b.task?.title ?? b.item.taskId, "zh-Hans-CN");
+    });
+}
+
+function renderSchedulePlanMetrics(plan, release, taskRows) {
+  const plannedHours = plan.plannedHours ?? taskRows.reduce((sum, row) => sum + row.plannedHours, 0);
+  const highPriorityCount = taskRows.filter((row) => row.item.priority === "高").length;
+  return `
+    <div class="schedule-plan-metrics" aria-label="周计划概览">
+      <div><span>Task</span><strong>${release.totalTaskCount}</strong></div>
+      <div><span>可发布</span><strong>${release.readyTaskCount}</strong></div>
+      <div><span>高优先级</span><strong>${highPriorityCount}</strong></div>
+      <div><span>工时</span><strong>${plannedHours}</strong>${plan.capacityHours ? `<small>产能 ${plan.capacityHours}</small>` : ""}</div>
+    </div>
+  `;
+}
+
+function renderSchedulePlanTaskTable(plan, projectMaterials, taskRows = schedulePlanTaskRows(plan, projectMaterials)) {
+  if (!taskRows.length) return empty("当前计划还没有任务包");
+  return `
+    <div class="plan-task-table" role="table" aria-label="周计划任务明细">
+      <div class="plan-task-head" role="row">
+        <span>状态</span>
+        <span>任务</span>
+        <span>优先级</span>
+        <span>本周量</span>
+        <span>工时</span>
+      </div>
+      ${taskRows.map(({ item, task, weeklyQuota, plannedHours, readiness }) => {
+        const title = task?.title ?? item.taskId;
+        const detail = task
+          ? `${task.sceneL1} · ${task.sceneL2} · ${task.action} · 物料 ${scheduleTaskMaterialNames(task.id, projectMaterials)}`
+          : item.taskId;
+        return `
+          <div class="plan-task-row priority-${escapeAttr(item.priority)}" role="row">
+            <span class="${badgeClass(readiness)}">${readiness}</span>
+            <div class="plan-task-name">
+              <strong title="${escapeAttr(title)}">${escapeHtml(title)}</strong>
+              <small title="${escapeAttr(detail)}">${escapeHtml(detail)}</small>
+            </div>
+            <span class="plan-task-priority">${escapeHtml(item.priority)}</span>
+            <b class="plan-task-quota">${weeklyQuota}</b>
+            <span class="plan-task-hours">${plannedHours}h</span>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
+function renderSchedulePlanCard(plan, ctx) {
+  const editing = state.editingScheduleId === plan.id && canUseAction("editSchedule");
+  const status = displayScheduleStatus(plan, ctx.projectMaterials);
+  const release = releaseSummaryForPlan(plan, ctx.projectMaterials);
+  const taskRows = schedulePlanTaskRows(plan, ctx.projectMaterials);
+  return `
+    <div class="work-card schedule-card ${editing ? "editing" : ""}">
+      <div class="schedule-card-head">
+        <span class="${badgeClass(status)}">${status}</span>
+        <strong>${escapeHtml(plan.title)}</strong>
+        <small>${escapeHtml(plan.startDate)} 至 ${escapeHtml(plan.endDate)} · 计划 ${plan.plannedQuota} · ${escapeHtml(plan.executor)}</small>
+      </div>
+      ${renderSchedulePlanMetrics(plan, release, taskRows)}
+      ${renderSchedulePlanTaskTable(plan, ctx.projectMaterials, taskRows)}
+      ${editing
+        ? renderScheduleEditor(plan, ctx)
+        : actionButton({ label: "编辑计划", action: "edit-schedule-plan", permission: "editSchedule", className: "secondary", attrs: { id: plan.id } })}
+    </div>
+  `;
+}
+
+function renderMaterialDemandRows(plan, projectMaterials) {
+  const rows = schedulePlanDemandRows(plan, projectMaterials).sort((a, b) => {
+    const blockedWeight = (row) => row.shortageQuantity > 0 || materialRisk(row.material) === "blocked" ? 1 : 0;
+    return blockedWeight(b) - blockedWeight(a)
+      || b.shortageQuantity - a.shortageQuantity
+      || b.requiredQuantity - a.requiredQuantity
+      || a.name.localeCompare(b.name, "zh-Hans-CN");
+  });
+  if (!rows.length) return empty("当前计划还没有物料需求");
+  return `
+    <div class="material-demand-list material-demand-table" role="table" aria-label="发布前物料明细">
+      <div class="material-demand-head" role="row">
+        <span>状态</span>
+        <span>物料</span>
+        <span>需求</span>
+        <span>库存</span>
+        <span>占用</span>
+      </div>
+      ${rows.map((row) => {
+        const blocked = row.shortageQuantity > 0 || materialRisk(row.material) === "blocked";
+        const statusLabel = row.shortageQuantity ? `缺口 ${row.shortageQuantity}${row.unit}` : materialRisk(row.material) === "blocked" ? "待验收" : "已占用";
+        const allocationText = row.allocations.map((allocation) => `${taskTitle(allocation.taskId)} ${allocation.requiredQuantity}${row.unit}`).join("、");
+        const allocationPreview = row.allocations.length > 2
+          ? `${row.allocations.slice(0, 2).map((allocation) => `${taskTitle(allocation.taskId)} ${allocation.requiredQuantity}${row.unit}`).join("、")} 等 ${row.allocations.length} 个 task`
+          : allocationText;
+        return `
+          <div class="material-demand-row ${blocked ? "blocked" : ""}" role="row">
+            <span class="${badgeClass(blocked ? "物料未就绪" : "可发布")}">${statusLabel}</span>
+            <div class="material-demand-name">
+              <strong title="${escapeAttr(row.name)}">${escapeHtml(row.name)}</strong>
+              <small title="${escapeAttr(allocationText)}">${escapeHtml(allocationPreview)}</small>
+            </div>
+            <b>${row.requiredQuantity}${escapeHtml(row.unit)}</b>
+            <span>${row.availableQuantity}${escapeHtml(row.unit)}</span>
+            <span>${row.reservedQuantity}${escapeHtml(row.unit)}</span>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
+function renderGateMetrics(release) {
+  return `
+    <div class="gate-metrics" aria-label="发布前检查概览">
+      <div><span>可发布</span><strong>${release.readyTaskCount}/${release.totalTaskCount || 0}</strong></div>
+      <div><span>待物料</span><strong>${release.blockedTaskCount}</strong></div>
+      <div><span>缺口项</span><strong>${release.shortageCount}</strong></div>
+    </div>
+  `;
+}
+
+function renderMaterialGate(ctx) {
+  const plan = primarySchedulePlan(ctx);
+  const release = releaseSummaryForPlan(plan, ctx.projectMaterials);
+  const blockedRows = release.materialRows.filter((row) => row.shortageQuantity > 0 || materialRisk(row.material) === "blocked");
+  const blockedNames = blockedRows.map((row) => row.name).slice(0, 2).join("、");
+  if (plan && release.totalTaskCount && !release.blockedTaskCount) {
+    return `
+      <div class="gate-card">
+        <div class="gate-card-head">
+          <span class="${badgeClass("可发布")}">可发布</span>
+          <strong>准备条件已通过，可由任务管理员发布</strong>
+          <small>${release.readyTaskCount}/${release.totalTaskCount} 个任务可发布，系统根据库存、占用和验收状态自动放行，物料采购员无需再回排期确认。</small>
+        </div>
+        ${renderGateMetrics(release)}
+        <div class="gate-note">下一步只看右侧工单是否发布；物料模块继续保留采购和验收留痕。</div>
+        ${renderMaterialDemandRows(plan, ctx.projectMaterials)}
+      </div>
+    `;
+  }
+  if (plan && release.readyTaskCount > 0) {
+    return `
+      <div class="gate-card partial">
+        <div class="gate-card-head">
+          <span class="${badgeClass("部分可发布")}">部分可发布</span>
+          <strong>部分任务可发布，缺口异步采购</strong>
+          <small>${release.readyTaskCount}/${release.totalTaskCount} 个任务已齐套；${release.blockedTaskCount} 个任务等待物料${blockedNames ? `：${escapeHtml(blockedNames)}` : ""}。</small>
+        </div>
+        ${renderGateMetrics(release)}
+        <div class="gate-note">齐套 task 可以先生成工单；缺物料 task 留在计划中，验收后自动刷新。</div>
+        ${renderMaterialDemandRows(plan, ctx.projectMaterials)}
+      </div>
+    `;
+  }
+  return `
+    <div class="gate-card blocked">
+      <div class="gate-card-head">
+        <span class="${badgeClass("物料未就绪")}">暂停发布</span>
+        <strong>物料未齐套，系统暂停发布</strong>
+        <small>${release.readyTaskCount}/${release.totalTaskCount || ctx.projectMaterials.length} 个任务可发布${blockedNames ? `；待处理：${escapeHtml(blockedNames)}` : ""}。</small>
+      </div>
+      ${renderGateMetrics(release)}
+      ${canAccessModule("materials")
+        ? `<button data-action="jump" data-module="materials">查看物料准备</button>`
+        : actionButton({ label: "登记物料问题", action: "create-issue", permission: "reportIssue", className: "secondary", attrs: { type: "物料未就绪" } })}
+      ${plan ? renderMaterialDemandRows(plan, ctx.projectMaterials) : ""}
+    </div>
+  `;
+}
+
+function renderAdvanceTaskPanel(ctx) {
+  const plan = primarySchedulePlan(ctx);
+  if (!plan) return empty("还没有可提前提单的周计划");
+  const selectedTaskIds = new Set((plan.taskItems ?? []).map((item) => item.taskId));
+  const fastEnough = isProjectFastEnough(ctx.project.id);
+  const candidates = schedulableTasksForProject(ctx.project.id)
+    .filter((task) => task.status === "下周候补" && !selectedTaskIds.has(task.id))
+    .map((task) => {
+      const candidatePlan = { ...plan, taskItems: [...(plan.taskItems ?? []), defaultScheduleTaskItem(task)] };
+      const ready = taskMaterialReady(task.id, candidatePlan, ctx.projectMaterials, taskMaterialLinks);
+      return { task, ready };
+    })
+    .sort((a, b) => Number(b.ready) - Number(a.ready) || b.task.requiredQuota - a.task.requiredQuota);
+
+  return `
+    <div class="advance-task-panel">
+      <div class="schedule-section-head">
+        <strong>下周候补 / 可提前任务</strong>
+        <small>${fastEnough ? "本周进度快，可把 ready 的下周任务提上来。" : "先确认本周进度快，再提下周任务。"}</small>
+      </div>
+      <div class="action-row">
+        ${actionButton({ label: "标记本周已提前完成", action: "complete-week-ahead", permission: "editSchedule", className: "secondary" })}
+      </div>
+      ${candidates.map(({ task, ready }) => `
+        <div class="advance-task-card">
+          <div>
+            <span class="${badgeClass(ready ? "可提前" : "待物料")}">${ready ? "可提前" : "待物料"}</span>
+            <strong>${escapeHtml(task.title)}</strong>
+            <small>${escapeHtml(task.sceneL1)} · ${escapeHtml(task.sceneL2)} · 需求 ${task.requiredQuota} · 物料：${escapeHtml(scheduleTaskMaterialNames(task.id, ctx.projectMaterials))}</small>
+          </div>
+          ${actionButton({
+            label: "提到本周",
+            action: "advance-next-week-task",
+            permission: "editSchedule",
+            attrs: { id: task.id, "plan-id": plan.id },
+            disabledReason: !fastEnough ? "本周完成较快后才能提前提单。" : !ready ? "物料未齐套，不能提前提单。" : "",
+          })}
+        </div>
+      `).join("") || empty("当前没有未进入本周的下周候补任务")}
+    </div>
+  `;
+}
+
+function renderScheduleDispatch(ctx) {
+  return `
+    <div class="flow-lanes">
+      <article class="lane schedule-plan-lane">
+        <span class="lane-index">1</span>
+        <h3>每周任务计划</h3>
+        ${ctx.projectSchedules.map((plan) => renderSchedulePlanCard(plan, ctx)).join("") || empty("还没有排期")}
+      </article>
+      <article class="lane">
+        <span class="lane-index">2</span>
+        <h3>发布前检查</h3>
+        ${renderMaterialGate(ctx)}
+      </article>
+      <article class="lane">
+        <span class="lane-index">3</span>
+        <h3>工单发布</h3>
+        ${ctx.projectOrders.map((order) => {
+          const canRelease = canReleaseWorkOrder(order, ctx.projectMaterials, taskMaterialLinks, state.schedulePlans);
+          const dispatchCount = dispatchesForOrder(order.id).length;
+          return `
+          <div class="work-card">
+            <span class="${badgeClass(canRelease ? "可发布" : "不可发布")}">${canRelease ? "可发布" : "不可发布"}</span>
+            <strong>${order.title}</strong>
+            <small>${order.target} · ${order.taskIds?.length ?? 0} 个任务 · 计划 ${order.plannedQuota} · 完成 ${order.completedQuota} · 派工 ${dispatchCount}</small>
+            <div class="action-row">
+              ${actionButton({ label: order.status === "待发布" ? "发布工单" : "更新发布状态", action: "publish-work-order", permission: "publishWorkOrder", attrs: { id: order.id }, disabledReason: canRelease ? "" : "发布前检查未通过，先处理物料或阻塞项。" })}
+              ${actionButton({ label: "生成派工任务", action: "release-dispatches", permission: "releaseDispatches", className: "secondary", attrs: { id: order.id }, disabledReason: canRelease ? "" : "发布前检查未通过，派工任务暂不生成。" })}
+            </div>
+          </div>
+        `;
+        }).join("") || empty("还没有工单")}
+      </article>
+      <article class="lane">
+        <span class="lane-index">4</span>
+        <h3>提前提单</h3>
+        ${renderAdvanceTaskPanel(ctx)}
+      </article>
+    </div>
+  `;
+}
+
+function renderExecution(ctx) {
+  if (state.roleId === "collector") return renderCollectorTaskBoard(ctx);
+  return `
+    <div class="content-grid two">
+      <article class="panel-card">
+        <h3>团队工单与进度</h3>
+        ${ctx.projectOrders.map((order) => `
+          <div class="work-card">
+            <span class="${badgeClass(order.status)}">${order.status}</span>
+            <strong>${order.title}</strong>
+            <small>${order.target} · 计划 ${order.plannedQuota} · 已完成 ${order.completedQuota}</small>
+            ${progressBar(Math.round((order.completedQuota / Math.max(order.plannedQuota, 1)) * 100))}
+            <div class="action-row">
+              ${actionButton({ label: "运营组长确认", action: "confirm-work-order", permission: "confirmWorkOrder", attrs: { id: order.id } })}
+              <button class="secondary" data-action="jump" data-module="submissions">查看提交入口</button>
+            </div>
+          </div>
+        `).join("") || empty("当前项目没有执行工单")}
+      </article>
+      ${renderExecutionDispatchBoard(ctx)}
+    </div>
+  `;
+}
+
+function renderExecutionDispatchBoard(ctx) {
+  const activeDispatches = ctx.projectDispatches.filter((dispatch) => !["待生成", "已取消", "已过期"].includes(dispatch.status));
+  if (!activeDispatches.length) {
+    return `
+      <article class="panel-card">
+        <h3>工位与采集员</h3>
+        <div class="station-grid">
+          ${Array.from({ length: 8 }, (_, index) => `
+            ${actionButton({
+              label: `
+                <strong>${currentProject().kind === "station" ? `工位 ${String(index + 1).padStart(2, "0")}` : `采集员 ${index + 1}`}</strong>
+                <small>待分配</small>
+              `,
+              action: "mock-log",
+              permission: "manageStations",
+              className: "station",
+              attrs: { message: `已打开工位 ${index + 1} 详情` },
+            })}
+          `).join("")}
+        </div>
+        ${actionButton({ label: "上报现场问题", action: "create-issue", permission: "reportIssue", attrs: { type: "现场问题" } })}
+      </article>
+    `;
+  }
+  return `
+    <article class="panel-card">
+      <h3>派工接收与采集员</h3>
+      ${activeDispatches.map((dispatch, index) => `
+        <div class="dispatch-row">
+          <div>
+            <span class="${badgeClass(dispatch.status)}">${escapeHtml(dispatch.status)}</span>
+            <strong>${escapeHtml(formatDispatchTitle(dispatch, index))}</strong>
+            <small>${escapeHtml(dispatch.team)} · ${escapeHtml(dispatch.assignee)} · ${escapeHtml(dispatch.device)}</small>
+          </div>
+          <div class="progress-cell">
+            ${progressBar(Math.round((dispatch.completedQuota / Math.max(dispatch.targetQuota, 1)) * 100))}
+            <span>${dispatch.completedQuota}/${dispatch.targetQuota}</span>
+          </div>
+          <button class="secondary" data-action="jump" data-role="collector" data-module="execution">查看领取入口</button>
+        </div>
+      `).join("")}
+      ${actionButton({ label: "上报现场问题", action: "create-issue", permission: "reportIssue", attrs: { type: "现场问题" } })}
+    </article>
+  `;
+}
+
+function buildCollectionCards(ctx) {
+  const activeDispatches = ctx.projectDispatches.filter((dispatch) => !["待生成", "已取消", "已过期"].includes(dispatch.status));
+  const dispatchCards = activeDispatches.map((dispatch, index) => {
+    const task = taskById(dispatch.taskId);
+    const key = collectionActionKey(dispatch.taskId, dispatch.id);
+    const submitted = dispatch.status === "已提交";
+    const claimed = state.claimedCollectionTasks.includes(key) || ["执行中", "已提交"].includes(dispatch.status);
+    const configured = state.configuredCollectionTasks.includes(key) || submitted;
+    const started = state.startedCollectionTasks.includes(key) || ["执行中", "已提交"].includes(dispatch.status);
+    return {
+      id: key,
+      taskId: dispatch.taskId,
+      dispatchId: dispatch.id,
+      title: task?.title ?? dispatch.taskId,
+      subtitle: `${task?.sceneL1 ?? "采集"} · ${task?.sceneL2 ?? dispatch.team} · ${dispatch.assignee}`,
+      quota: dispatch.targetQuota,
+      done: Math.min(dispatch.completedQuota, dispatch.targetQuota),
+      duration: currentProject().kind === "station" ? "12-18 分钟" : "30-45 分钟",
+      device: dispatch.device,
+      difficulty: index % 3 === 0 ? "标准" : "简单",
+      status: submitted ? "已提交" : dispatch.status,
+      claimed,
+      configured,
+      started,
+      available: ["待领取", "执行中", "异常"].includes(dispatch.status) && !submitted,
+      recommended: dispatch.status === "待领取" || index < 2,
+      source: `派工任务 · ${dispatch.team}`,
+    };
+  });
+  return dispatchCards;
+}
+
+function visibleCollectionCards(ctx) {
+  const query = state.collectorSearch.trim().toLowerCase();
+  let cards = buildCollectionCards(ctx);
+  if (state.collectorOnlyAvailable) cards = cards.filter((card) => card.available || card.claimed);
+  if (query) {
+    cards = cards.filter((card) => `${card.title} ${card.subtitle} ${card.status} ${card.source}`.toLowerCase().includes(query));
+  }
+  return cards.sort((a, b) => {
+    if (state.collectorSort === "progress") return (b.done / Math.max(b.quota, 1)) - (a.done / Math.max(a.quota, 1));
+    if (state.collectorSort === "quota") return b.quota - a.quota;
+    if (state.collectorSort === "default") return a.title.localeCompare(b.title, "zh-Hans-CN");
+    const score = (card) => (card.claimed ? 10000 : 0) + (card.configured ? 3000 : 0) + (card.recommended ? 1000 : 0) + (card.quota - card.done);
+    return score(b) - score(a);
+  });
+}
+
+function renderCollectorTaskBoard(ctx) {
+  const cards = visibleCollectionCards(ctx);
+  const sorts = [
+    ["recommend", "推荐领取"],
+    ["quota", "需求量优先"],
+    ["progress", "进度优先"],
+    ["default", "默认"],
+  ];
+  return `
+    <section class="collector-board">
+      <div class="collector-toolbar">
+        <label class="review-search collector-search">
+          <input data-action="collector-search" value="${escapeAttr(state.collectorSearch)}" placeholder="搜索采集任务 / 场景 / 状态" />
+          <span>⌕</span>
+        </label>
+        <button class="toggle-chip ${state.collectorOnlyAvailable ? "active" : ""}" data-action="toggle-collector-available">
+          仅看可领取
+        </button>
+        <div class="sort-chips">
+          ${sorts.map(([id, label]) => `
+            <button class="${state.collectorSort === id ? "active" : "secondary"}" data-action="set-collector-sort" data-id="${id}">${label}</button>
+          `).join("")}
+        </div>
+      </div>
+      <div class="collector-card-grid">
+        ${cards.map((card) => renderCollectorTaskCard(card)).join("") || empty("没有符合筛选条件的采集任务")}
+      </div>
+    </section>
+  `;
+}
+
+function renderCollectorTaskCard(card) {
+  const progress = Math.round((card.done / Math.max(card.quota, 1)) * 100);
+  const actionAttrs = { id: card.taskId ?? card.id, title: card.title, "dispatch-id": card.dispatchId };
+  return `
+    <article class="collector-task-card ${card.claimed ? "claimed" : ""}">
+      <div class="collector-card-head">
+        <div>
+          <span class="${badgeClass(card.status)}">${card.status}</span>
+          <strong>${card.title}</strong>
+          <small>${card.subtitle}</small>
+        </div>
+        <small>${card.source}</small>
+      </div>
+      <dl class="collector-config">
+        <div><dt>设备</dt><dd>${card.device}</dd></div>
+        <div><dt>时长</dt><dd>${card.duration}</dd></div>
+        <div><dt>难度</dt><dd>${card.difficulty}</dd></div>
+      </dl>
+      <div class="review-progress-row collector-progress">
+        <span>完成量</span>
+        ${progressBar(progress)}
+        <b>${card.done}/${card.quota}</b>
+      </div>
+      <div class="collector-steps">
+        <span class="${card.claimed ? "done" : ""}">领取</span>
+        <span class="${card.configured ? "done" : ""}">配置</span>
+        <span class="${card.started ? "done" : ""}">采集</span>
+        <span>提交</span>
+      </div>
+      <div class="collector-card-actions">
+        ${actionButton({
+          label: card.claimed ? "已领取" : "领取任务",
+          action: "claim-collection-task",
+          permission: "claimCollectionTask",
+          attrs: actionAttrs,
+          disabledReason: card.claimed ? "已领取该任务。" : !card.available ? "前置条件未完成，暂时不能领取。" : "",
+        })}
+        ${actionButton({
+          label: card.configured ? "已配置" : "配置采集",
+          action: "configure-collection-task",
+          permission: "configureCollectionTask",
+          className: "secondary",
+          attrs: actionAttrs,
+          disabledReason: !card.claimed ? "先领取任务后再配置。" : "",
+        })}
+        ${actionButton({
+          label: "开始采集",
+          action: "start-collection-task",
+          permission: "startCollectionTask",
+          attrs: actionAttrs,
+          disabledReason: !card.configured ? "先完成采集配置。" : "",
+        })}
+        ${actionButton({
+          label: "提交批次",
+          action: "submit-collection-task",
+          permission: "submitCollection",
+          className: "secondary",
+          attrs: actionAttrs,
+          disabledReason: !card.configured ? "先完成采集配置。" : !card.started ? "先开始采集并完成本任务检查后再提交批次。" : "",
+        })}
+      </div>
+    </article>
+  `;
+}
+
+function materialTaskTitle(material) {
+  const taskIds = material.taskIds?.length ? material.taskIds : [material.taskId].filter(Boolean);
+  return taskIds.map(taskTitle).join("、") || "项目通用物料";
+}
+
+function priorityWeight(priority) {
+  return { 高: 3, 中: 2, 低: 1 }[priority] ?? 0;
+}
+
+function formatPurchaseQuantity(item) {
+  const unit = item.unit ?? "件";
+  if (Number.isFinite(item.shortageQuantity) && Number.isFinite(item.availableQuantity)) {
+    return `需 ${item.requiredQuantity}${unit} / 库存 ${item.availableQuantity}${unit}`;
+  }
+  return `${item.requiredQuantity}${unit}`;
+}
+
+function purchaseDone(item) {
+  if (item.shortageQuantity > 0) return false;
+  return ["已到货", "已验收", "已确认", "已入库", "链接可用"].includes(item.status) || ["已验收", "已确认"].includes(item.acceptanceStatus);
+}
+
+function buildPurchaseQueue(ctx) {
+  const plan = primarySchedulePlan(ctx);
+  const demandRows = schedulePlanDemandRows(plan, ctx.projectMaterials);
+  const demandMap = new Map(demandRows.map((row) => [row.materialId, row]));
+  const materialRows = ctx.projectMaterials.map((material) => {
+    const clear = materialRisk(material) === "clear";
+    const demand = demandMap.get(material.id);
+    const shortage = demand?.shortageQuantity ?? 0;
+    return {
+      id: material.id,
+      projectId: material.projectId,
+      taskTitle: demand?.allocations.length
+        ? demand.allocations.map((allocation) => taskTitle(allocation.taskId)).join("、")
+        : materialTaskTitle(material),
+      name: material.name,
+      specification: material.specification,
+      requiredQuantity: demand?.requiredQuantity ?? material.requiredQuantity,
+      availableQuantity: demand?.availableQuantity ?? material.stockQuantity ?? material.requiredQuantity,
+      reservedQuantity: demand?.reservedQuantity ?? material.reservedQuantity ?? 0,
+      shortageQuantity: shortage,
+      unit: material.unit ?? (material.projectId === "gopro" ? "项" : "件"),
+      lossFactor: material.lossFactor,
+      priority: shortage || !clear ? "高" : "低",
+      neededBy: shortage || !clear ? "发布前" : "已满足",
+      owner: material.owner,
+      status: material.purchaseStatus,
+      acceptanceStatus: material.acceptanceStatus,
+      purchaseLink: material.purchaseLink,
+      source: demand ? "周计划需求" : "项目物料",
+      reuseRule: material.reuseRule,
+      realMaterial: true,
+    };
+  });
+
+  const pushedRows = purchaseBacklogSamples
+    .filter((item) => item.projectId === ctx.project.id)
+    .map((item) => ({
+      ...item,
+      status: state.purchaseTaskStatuses[item.id] ?? "待采购",
+      acceptanceStatus: "待到货",
+      source: "系统推送",
+      realMaterial: false,
+    }));
+
+  return [...materialRows, ...pushedRows].sort((a, b) => {
+    const statusScore = (item) => (item.status === "待采购" ? 2 : item.status === "采购中" ? 1 : 0);
+    return (b.shortageQuantity > 0) - (a.shortageQuantity > 0)
+      || statusScore(b) - statusScore(a)
+      || priorityWeight(b.priority) - priorityWeight(a.priority)
+      || a.neededBy.localeCompare(b.neededBy, "zh-Hans-CN");
+  });
+}
+
+function sortPurchaseItems(items) {
+  return [...items].sort((a, b) => {
+    if (state.purchaseSort === "priority") return priorityWeight(b.priority) - priorityWeight(a.priority) || a.neededBy.localeCompare(b.neededBy, "zh-Hans-CN");
+    if (state.purchaseSort === "owner") return a.owner.localeCompare(b.owner, "zh-Hans-CN") || a.neededBy.localeCompare(b.neededBy, "zh-Hans-CN");
+    return a.neededBy.localeCompare(b.neededBy, "zh-Hans-CN") || priorityWeight(b.priority) - priorityWeight(a.priority);
+  });
+}
+
+function purchaseDateOptions(items) {
+  return [...new Set(items.map((item) => item.neededBy.split(" ")[0]).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, "zh-Hans-CN"))
+    .map((date) => ({ value: date, label: date }));
+}
+
+function buildPurchasedExamples(ctx) {
+  const demandMap = new Map(schedulePlanDemandRows(primarySchedulePlan(ctx), ctx.projectMaterials).map((row) => [row.materialId, row]));
+  const acceptedMaterials = ctx.projectMaterials
+    .filter((material) => materialRisk(material) === "clear")
+    .map((material) => ({
+      id: material.id,
+      materialId: material.id,
+      taskTitle: materialTaskTitle(material),
+      name: material.name,
+      quantity: formatPurchaseQuantity({
+        ...material,
+        ...(demandMap.get(material.id) ?? {}),
+        unit: material.unit,
+      }),
+      checkedAt: "当前项目",
+      status: material.acceptanceStatus,
+      owner: material.owner,
+      purchaseLink: material.purchaseLink,
+      source: "项目物料",
+    }));
+
+  const completedPushedRows = purchaseBacklogSamples
+    .filter((item) => item.projectId === ctx.project.id && purchaseDone({ ...item, status: state.purchaseTaskStatuses[item.id] }))
+    .map((item) => ({
+      id: item.id,
+      materialId: item.id,
+      taskTitle: item.taskTitle,
+      name: item.name,
+      quantity: formatPurchaseQuantity(item),
+      checkedAt: "刚刚验收",
+      status: state.purchaseTaskStatuses[item.id],
+      owner: item.owner,
+      purchaseLink: item.purchaseLink,
+      source: "系统推送",
+    }));
+
+  const examples = purchasedMaterialSamples
+    .filter((item) => item.projectId === ctx.project.id)
+    .map((item) => ({
+      ...item,
+      materialId: item.id,
+      source: "历史采购",
+    }));
+  return [...acceptedMaterials, ...completedPushedRows, ...examples];
+}
+
+function renderPurchaseRow(item) {
+  const specification = item.specification?.trim();
+  const action = item.realMaterial
+    ? actionButton({
+      label: item.status === "采购中" ? "已接单" : "接单采购",
+      action: "mark-purchase",
+      permission: "updatePurchase",
+      className: "secondary",
+      attrs: { id: item.id },
+      disabledReason: purchaseDone(item) ? "该物料已经完成采购或验收。" : item.status === "采购中" ? "已加入采购中。" : "",
+    })
+    : actionButton({
+      label: item.status === "采购中" ? "已接单" : "接单处理",
+      action: "claim-purchase-task",
+      permission: "claimPurchaseTask",
+      className: "secondary",
+      attrs: { id: item.id, title: item.name },
+      disabledReason: item.status === "采购中" ? "已加入采购中。" : "",
+    });
+
+  return `
+    <div class="purchase-row priority-${item.priority}" role="row">
+      <div class="purchase-main" role="cell">
+        <span class="${badgeClass(item.status)}">${item.status}</span>
+        <strong>${item.name}</strong>
+        <small>${item.taskTitle} · ${item.source}</small>
+      </div>
+      <div class="purchase-spec" role="cell">
+        <span>规格（可选）</span>
+        <b class="${specification ? "" : "optional-value"}">${specification || "待商品确认后补充"}</b>
+      </div>
+      <div role="cell"><span>数量</span><b>${formatPurchaseQuantity(item)}</b></div>
+      <div role="cell"><span>${item.shortageQuantity ? "缺口" : "占用"}</span><b>${item.shortageQuantity ? `${item.shortageQuantity}${item.unit ?? "件"}` : `${item.reservedQuantity ?? item.requiredQuantity}${item.unit ?? "件"}`}</b></div>
+      <div role="cell"><span>到位</span><b>${item.neededBy}</b></div>
+      <div role="cell"><span>负责人</span><b>${item.owner}</b></div>
+      <div class="purchase-action" role="cell">${action}</div>
+      ${item.purchaseLink ? `<a class="purchase-inline-link" href="${escapeAttr(item.purchaseLink)}" target="_blank" rel="noreferrer">打开采购链接</a>` : ""}
+      ${item.reuseRule ? `<small class="reuse-rule">复用规则：${escapeHtml(item.reuseRule)}</small>` : ""}
+    </div>
+  `;
+}
+
+function renderProcessingPurchaseItem(item) {
+  const selected = selectedPurchaseItemId() === item.id;
+  const uploaded = state.materialUploads[item.id] ?? [];
+  return `
+    <button class="processing-purchase-item ${selected ? "active" : ""}" data-action="select-purchase" data-id="${escapeAttr(item.id)}">
+      <span class="${badgeClass(item.status)}">${escapeHtml(item.status)}</span>
+      <strong>${escapeHtml(item.name)}</strong>
+      <small>${escapeHtml(item.taskTitle)} · ${escapeHtml(item.neededBy)} · ${escapeHtml(item.owner)}</small>
+      <small>${uploaded.length ? `已上传 ${uploaded.length} 张到货照片` : "待上传到货照片"}</small>
+    </button>
+  `;
+}
+
+function selectedPurchaseItemId() {
+  return state.selectedPurchaseId;
+}
+
+function renderArrivalUpload(selectedItem) {
+  if (!selectedItem) return empty("先在左侧选择一条采购中的任务，再上传到货照片。");
+  const uploaded = state.materialUploads[selectedItem.id] ?? [];
+  return `
+    <div class="arrival-detail-card">
+      <div>
+        <span class="${badgeClass(selectedItem.status)}">${escapeHtml(selectedItem.status)}</span>
+        <strong>${escapeHtml(selectedItem.name)}</strong>
+        <small>${escapeHtml(selectedItem.taskTitle)} · ${escapeHtml(selectedItem.neededBy)} · ${escapeHtml(selectedItem.owner)}</small>
+      </div>
+      <dl class="compact-dl">
+        <div><dt>数量</dt><dd>${formatPurchaseQuantity(selectedItem)}</dd></div>
+        <div><dt>损耗</dt><dd>${selectedItem.lossFactor}x</dd></div>
+        <div><dt>来源</dt><dd>${escapeHtml(selectedItem.source)}</dd></div>
+        <div><dt>物料</dt><dd>${escapeHtml(selectedItem.id)}</dd></div>
+      </dl>
+      ${selectedItem.purchaseLink ? `<a class="purchase-inline-link detail" href="${escapeAttr(selectedItem.purchaseLink)}" target="_blank" rel="noreferrer">打开采购链接</a>` : ""}
+      <label class="upload-dropzone" data-dropzone="material-photo" data-id="${escapeAttr(selectedItem.id)}">
+        <input type="file" accept="image/*" multiple data-action="material-photo-input" data-id="${escapeAttr(selectedItem.id)}" />
+        <span>${uploaded.length ? "继续上传到货照片" : "拖拽图片或点击上传到货照片"}</span>
+      </label>
+      ${uploaded.length ? `
+        <div class="uploaded-files">
+          ${uploaded.map((file) => `<span>${escapeHtml(file.name)}</span>`).join("")}
+        </div>
+      ` : ""}
+      ${actionButton({
+        label: "登记到货并验收",
+        action: "resolve-material",
+        permission: "resolveMaterial",
+        attrs: { id: selectedItem.id },
+        disabledReason: uploaded.length === 0 ? "先上传到货照片" : "",
+      })}
+    </div>
+  `;
+}
+
+function renderPurchasedExample(item) {
+  return `
+    <div class="purchased-item">
+      <div>
+        <span class="${badgeClass(item.status)}">${item.status}</span>
+        <strong>${escapeHtml(item.name)}</strong>
+        <small>${escapeHtml(item.taskTitle)} · ${escapeHtml(item.source ?? "已采购")}</small>
+      </div>
+      <dl>
+        <div><dt>数量</dt><dd>${escapeHtml(item.quantity)}</dd></div>
+        <div><dt>验收</dt><dd>${escapeHtml(item.checkedAt)}</dd></div>
+        <div><dt>物料</dt><dd>${escapeHtml(item.materialId)}</dd></div>
+      </dl>
+      <div class="purchase-trace-row">
+        <a href="${escapeAttr(item.purchaseLink ?? "#")}" target="_blank" rel="noreferrer">采购链接</a>
+        ${actionButton({ label: "二次采购", action: "repurchase-material", permission: "claimPurchaseTask", className: "secondary", attrs: { id: item.id, title: item.name } })}
+      </div>
+    </div>
+  `;
+}
+
+function renderMaterials(ctx) {
+  const purchaseQueue = buildPurchaseQueue(ctx);
+  const pendingQueue = purchaseQueue.filter((item) => !purchaseDone(item) && item.status !== "采购中");
+  const allProcessing = purchaseQueue.filter((item) => item.status === "采购中");
+  const dateOptions = purchaseDateOptions(allProcessing);
+  const processingQueue = sortPurchaseItems(allProcessing)
+    .filter((item) => state.purchaseDateFilter === "all" || item.neededBy.startsWith(state.purchaseDateFilter));
+  if ((!state.selectedPurchaseId || !processingQueue.some((item) => item.id === state.selectedPurchaseId)) && processingQueue.length) {
+    state.selectedPurchaseId = processingQueue[0].id;
+  }
+  const selectedProcessing = processingQueue.find((item) => item.id === state.selectedPurchaseId);
+  const purchasedExamples = buildPurchasedExamples(ctx);
+  const pendingCount = pendingQueue.length;
+  const processingCount = allProcessing.length;
+  const urgentCount = pendingQueue.filter((item) => item.priority === "高").length;
+  return `
+    <div class="material-workspace">
+      <article class="panel-card material-task-panel">
+        <div class="material-panel-head">
+          <div>
+            <h3>待采购</h3>
+            <small>接单后进入采购中，后续在验收区统一上传到货照片。</small>
+          </div>
+          <div class="material-counts" aria-label="采购概览">
+            <span><b>${pendingCount}</b>待采购</span>
+            <span><b>${processingCount}</b>采购中</span>
+            <span><b>${urgentCount}</b>高优先级</span>
+          </div>
+        </div>
+        <div class="purchase-table" role="table" aria-label="待采购任务">
+          <div class="purchase-row purchase-head" role="row">
+            <span>物料 / 任务</span>
+            <span>规格（可选）</span>
+            <span>数量</span>
+            <span>占用/缺口</span>
+            <span>到位</span>
+            <span>负责人</span>
+            <span>处理</span>
+          </div>
+          ${pendingQueue.map((item) => renderPurchaseRow(item)).join("") || empty("当前项目没有待采购任务")}
+        </div>
+      </article>
+      <article class="panel-card material-processing-panel">
+        <div class="material-panel-head">
+          <div>
+            <h3>采购中验收</h3>
+            <small>先选中采购中的任务，再上传到货照片并登记验收。</small>
+          </div>
+          <span class="${badgeClass(processingCount ? "采购中" : "已验收")}">${processingCount} 条</span>
+        </div>
+        <div class="purchase-filter-row">
+          <label>排序
+            <select data-action="set-purchase-sort">
+              ${selectOptions([
+                { value: "date", label: "按到位日期" },
+                { value: "priority", label: "按优先级" },
+                { value: "owner", label: "按负责人" },
+              ], state.purchaseSort)}
+            </select>
+          </label>
+          <label>到位日期
+            <select data-action="set-purchase-date-filter">
+              ${selectOptions([{ value: "all", label: "全部日期" }, ...dateOptions], state.purchaseDateFilter)}
+            </select>
+          </label>
+        </div>
+        <div class="processing-purchase-layout">
+          <div class="processing-purchase-list">
+            ${processingQueue.map((item) => renderProcessingPurchaseItem(item)).join("") || empty("没有采购中的任务")}
+          </div>
+          ${renderArrivalUpload(selectedProcessing)}
+        </div>
+      </article>
+      <article class="panel-card purchased-panel">
+        <div class="material-panel-head">
+          <div>
+            <h3>已采购</h3>
+            <small>保留任务、物料和链接，方便二次采购或溯源。</small>
+          </div>
+          <span class="${badgeClass("已验收")}">${purchasedExamples.length} 条</span>
+        </div>
+        <div class="purchased-list">
+          ${purchasedExamples.map((item) => renderPurchasedExample(item)).join("") || empty("还没有已采购记录")}
+        </div>
+      </article>
+    </div>
+  `;
+}
+
+function renderSubmissions(ctx) {
+  return `
+    <div class="submission-page">
+      ${state.roleId === "ops-lead" ? renderSubmissionUploadWorkbench(ctx) : renderSubmissionStatusPanel(ctx)}
+      <div class="content-grid two">
+      <article class="panel-card">
+        <h3>提交批次</h3>
+        ${ctx.projectSubmissions.map((submission) => `
+          <div class="work-card">
+            <span class="${badgeClass(submission.status)}">${submission.status}</span>
+            <strong>${escapeHtml(submissionBatchLabel(submission))}</strong>
+            <small>${escapeHtml(relatedEntityLabel(submission.taskId))} · ${escapeHtml(submission.method)} · ${submission.fileCount} 文件 · 预计 ${submission.expectedHours} 小时</small>
+            ${submission.link ? `<small>${escapeHtml(submission.link)} · 提取码 ${escapeHtml(submission.accessCode)}</small>` : ""}
+            ${state.roleId === "collector"
+              ? `<small class="handoff-note">质检由质检审核员处理，采集员只看回执状态。</small>`
+              : `<button class="secondary" ${moduleJumpAttrs("annotation-review", "reviewer")}>进入质检</button>`}
+          </div>
+        `).join("") || empty("当前项目还没有提交批次")}
+      </article>
+      <article class="panel-card">
+        <h3>采集提交与外部交付</h3>
+        ${ctx.projectSubmissions.map((submission) => `
+          <div class="work-card">
+            <span class="${badgeClass(submission.status === "质检不通过" ? "驳回" : "审核中")}">${submission.status === "质检不通过" ? "需处理" : "已入质检"}</span>
+            <strong>${escapeHtml(relatedEntityLabel(submission.taskId))}</strong>
+            <small>${escapeHtml(submissionBatchLabel(submission))} · ${escapeHtml(submission.submitter)} · ${escapeHtml(submission.method)}</small>
+          </div>
+        `).join("") || empty("按任务提交后会在这里形成质检记录")}
+        <div class="action-row">
+          ${currentProject().kind === "field" && state.roleId === "ops-lead"
+            ? actionButton({ label: "登记外部链接", action: "submit-external-batch", permission: "submitExternalBatch", className: "secondary" })
+            : ""}
+          ${state.roleId === "collector"
+            ? `<small class="handoff-note">采集员提交后等待回执，不进入质检处理页。</small>`
+            : `<button class="secondary" ${moduleJumpAttrs("annotation-review", "reviewer")}>查看质检</button>`}
+        </div>
+      </article>
+      </div>
+    </div>
+  `;
+}
+
+function buildAnnotationReviewCards(ctx) {
+  const taskCards = ctx.projectTasks.map((task, index) => {
+    const job = ctx.projectAnnotations.find((item) => item.taskId === task.id);
+    const taskSubmissions = ctx.projectSubmissions.filter((item) => item.taskId === task.id);
+    const taskReviews = ctx.projectReviews.filter((item) => item.taskId === task.id);
+    const annotationTotal = Math.max(task.requiredQuota * (ctx.project.kind === "station" ? 4 : 3), 1);
+    const annotationDone = job
+      ? job.status === "已提交"
+        ? annotationTotal
+        : job.status === "待标注"
+          ? Math.round(annotationTotal * 0.18)
+          : Math.round(annotationTotal * 0.62)
+      : Math.round(annotationTotal * (task.status === "已排期" ? 0.42 : 0.12));
+    const submittedUnits = taskSubmissions.reduce((sum, submission) => sum + submission.fileCount * 8, 0);
+    const reviewTotal = Math.max(submittedUnits, Math.round(annotationDone * 0.82), Math.round(annotationTotal * 0.32), 1);
+    const hasRejectedReview = taskReviews.some((review) => review.status === "驳回");
+    const hasPassedReview = taskReviews.some((review) => review.status === "通过");
+    const reviewDone = hasPassedReview
+      ? reviewTotal
+      : hasRejectedReview
+        ? Math.round(reviewTotal * 0.72)
+        : taskSubmissions.length
+          ? Math.round(reviewTotal * 0.46)
+          : Math.round(reviewTotal * 0.18);
+    const issue = ctx.openIssues.find((item) => item.relatedId === task.id || taskReviews.some((review) => review.id === item.relatedId));
+    return {
+      id: task.id,
+      jobId: job?.id ?? "",
+      reviewId: taskReviews[0]?.id ?? "",
+      title: task.title,
+      subtitle: `${task.sceneL1} · ${task.sceneL2} · ${task.source}`,
+      info: job?.guideline ?? "按任务说明完成标注和审核抽样。",
+      pendingAnnotation: Math.max(annotationTotal - annotationDone, 0),
+      pendingReview: Math.max(reviewTotal - reviewDone, 0),
+      annotationDone,
+      annotationTotal,
+      reviewDone,
+      reviewTotal,
+      status: issue ? "有问题" : task.status,
+      issue,
+      recommended: index < 2 || taskSubmissions.length > 0 || hasRejectedReview,
+    };
+  });
+
+  const sampleCards = reviewBacklogSamples
+    .filter((sample) => sample.projectId === ctx.project.id)
+    .map((sample, index) => ({
+      id: sample.id,
+      jobId: "",
+      reviewId: "",
+      title: sample.title,
+      subtitle: `${sample.scene} · 样例任务`,
+      info: "按任务说明进入标注和审核抽样。",
+      pendingAnnotation: sample.pendingAnnotation,
+      pendingReview: sample.pendingReview,
+      annotationDone: sample.annotationDone,
+      annotationTotal: sample.annotationTotal,
+      reviewDone: sample.reviewDone,
+      reviewTotal: sample.reviewTotal,
+      status: sample.pendingAnnotation > 0 ? "待标注" : "待审核",
+      issue: null,
+      recommended: index < 4,
+    }));
+
+  const submissionOnlyCards = ctx.projectSubmissions
+    .filter((submission) => !ctx.projectTasks.some((task) => task.id === submission.taskId))
+    .map((submission) => {
+      const review = ctx.projectReviews.find((item) => item.submissionId === submission.id);
+      const reviewTotal = Math.max(submission.fileCount * 8, 1);
+      const reviewDone = review?.status === "通过" ? reviewTotal : Math.round(reviewTotal * 0.4);
+      return {
+        id: submission.id,
+        jobId: "",
+        reviewId: review?.id ?? "",
+        title: submissionBatchLabel(submission),
+        subtitle: `${submission.method} · ${submission.fileCount} 文件`,
+        info: "外部交付批次进入质检审核。",
+        pendingAnnotation: 0,
+        pendingReview: Math.max(reviewTotal - reviewDone, 0),
+        annotationDone: reviewTotal,
+        annotationTotal: reviewTotal,
+        reviewDone,
+        reviewTotal,
+        status: submission.status,
+        issue: ctx.openIssues.find((item) => item.relatedId === submission.id || item.relatedId === review?.id),
+        recommended: true,
+      };
+    });
+
+  return [...sampleCards, ...taskCards, ...submissionOnlyCards];
+}
+
+function visibleAnnotationReviewCards(ctx) {
+  const query = state.annotationSearch.trim().toLowerCase();
+  const favoriteIds = new Set(state.favoriteReviewCards);
+  let cards = buildAnnotationReviewCards(ctx);
+  if (state.annotationMode === "annotation") cards = cards.filter((card) => card.pendingAnnotation > 0);
+  if (state.annotationMode === "review") cards = cards.filter((card) => card.pendingReview > 0);
+  if (state.annotationMode === "issues") cards = cards.filter((card) => card.issue);
+  if (state.annotationOnlyActive) cards = cards.filter((card) => card.pendingAnnotation + card.pendingReview > 0 || card.issue);
+  if (query) {
+    cards = cards.filter((card) => `${card.title} ${card.subtitle} ${card.status}`.toLowerCase().includes(query));
+  }
+  const score = (card) => (favoriteIds.has(card.id) ? 100000 : 0) + card.pendingReview * 2 + card.pendingAnnotation + (card.recommended ? 500 : 0);
+  return cards.sort((a, b) => {
+    if (state.annotationSort === "review") return b.pendingReview - a.pendingReview;
+    if (state.annotationSort === "annotation") return b.pendingAnnotation - a.pendingAnnotation;
+    if (state.annotationSort === "default") return a.title.localeCompare(b.title, "zh-Hans-CN");
+    return score(b) - score(a);
+  });
+}
+
+function renderAnnotationReview(ctx) {
+  const cards = visibleAnnotationReviewCards(ctx);
+  const modes = [
+    ["all", "任务标注"],
+    ["review", "审核看板"],
+    ["issues", "问题回流"],
+  ];
+  const sorts = [
+    ["recommend", "综合推荐"],
+    ["review", "待审核优先"],
+    ["annotation", "待标注优先"],
+    ["default", "默认"],
+  ];
+  return `
+    <section class="review-board">
+      <div class="review-tabs">
+        ${modes.map(([id, label]) => `
+          <button class="${state.annotationMode === id ? "active" : "secondary"}" data-action="set-review-mode" data-id="${id}">${label}</button>
+        `).join("")}
+      </div>
+      <div class="review-toolbar">
+        <label class="review-search">
+          <input data-action="annotation-search" value="${escapeAttr(state.annotationSearch)}" placeholder="搜索任务名称 / 编码 / 场景" />
+          <span>⌕</span>
+        </label>
+        <button class="toggle-chip ${state.annotationOnlyActive ? "active" : ""}" data-action="toggle-review-active">
+          仅显示待处理任务
+        </button>
+        <div class="sort-chips">
+          ${sorts.map(([id, label]) => `
+            <button class="${state.annotationSort === id ? "active" : "secondary"}" data-action="set-review-sort" data-id="${id}">${label}</button>
+          `).join("")}
+        </div>
+      </div>
+      <div class="review-card-grid">
+        ${cards.map((card) => renderReviewTaskCard(card)).join("") || empty("没有符合筛选条件的标注或审核任务")}
+      </div>
+    </section>
+  `;
+}
+
+function renderReviewTaskCard(card) {
+  const favorite = state.favoriteReviewCards.includes(card.id);
+  const hasAnnotationJob = Boolean(card.jobId);
+  const hasReviewRecord = Boolean(card.reviewId);
+  const rejectReason = card.reviewId ? state.reviewRejectDrafts[card.reviewId] ?? "" : "";
+  const annotationActions = state.roleId === "annotator" || state.roleId === "ops-lead"
+    ? [
+        hasAnnotationJob || card.pendingAnnotation > 0 ? actionButton({
+          label: "开始标注",
+          action: "start-annotation-card",
+          permission: "startAnnotation",
+          className: "secondary",
+          attrs: { id: card.id, title: card.title },
+          disabledReason: card.pendingAnnotation <= 0 ? "当前没有待标注数据。" : "",
+        }) : "",
+        hasAnnotationJob ? actionButton({
+          label: "提交标注",
+          action: "submit-annotation",
+          permission: "submitAnnotation",
+          attrs: { id: card.jobId },
+          disabledReason: card.pendingAnnotation <= 0 ? "当前没有待提交标注。" : "",
+        }) : "",
+        hasAnnotationJob ? actionButton({
+          label: "退回问题",
+          action: "return-annotation",
+          permission: "returnAnnotation",
+          className: "secondary",
+          attrs: { id: card.jobId },
+        }) : "",
+      ].join("")
+    : "";
+  const reviewActions = state.roleId === "reviewer" && hasReviewRecord
+    ? [
+        actionButton({
+          label: "开始审核",
+          action: "start-review-card",
+          permission: "startReview",
+          className: "secondary",
+          attrs: { id: card.id, title: card.title },
+          disabledReason: card.pendingReview <= 0 ? "当前没有待审核数据。" : "",
+        }),
+        actionButton({
+          label: "通过质检",
+          action: "approve-review",
+          permission: "reviewSubmission",
+          attrs: { id: card.reviewId },
+        }),
+        actionButton({
+          label: "驳回并回流",
+          action: "reject-review",
+          permission: "reviewSubmission",
+          className: "danger-action",
+          attrs: { id: card.reviewId },
+          disabledReason: !rejectReason.trim() ? "驳回前必须填写原因。" : "",
+        }),
+      ].join("")
+    : "";
+  const actionLayout = state.roleId === "reviewer" ? "three" : hasAnnotationJob ? "three" : "single";
+  const actions = `${annotationActions}${reviewActions}`;
+  return `
+    <article class="review-task-card ${card.issue ? "has-issue" : ""}">
+      <div class="review-card-head">
+        <div>
+          <strong>${card.title}</strong>
+          <small>${card.subtitle}</small>
+        </div>
+        <div class="review-card-icons">
+          <button class="icon-button" data-action="mock-log" data-message="已打开 ${escapeAttr(card.title)} 的数据看板" title="数据看板">▥</button>
+          <button class="icon-button ${favorite ? "active" : ""}" data-action="toggle-review-favorite" data-id="${escapeAttr(card.id)}" title="收藏">${favorite ? "★" : "☆"}</button>
+        </div>
+      </div>
+      <div class="review-card-status">
+        <span class="${badgeClass(card.status)}">${card.status}</span>
+        <small>${card.info}</small>
+      </div>
+      <div class="review-metrics">
+        <div><span>待标注</span><strong>${card.pendingAnnotation}</strong></div>
+        <div><span>待审核</span><strong>${card.pendingReview}</strong></div>
+      </div>
+      <div class="review-progress-row">
+        <span>标注量</span>
+        ${progressBar(Math.round((card.annotationDone / Math.max(card.annotationTotal, 1)) * 100))}
+        <b>${card.annotationDone}/${card.annotationTotal}</b>
+      </div>
+      <div class="review-progress-row">
+        <span>审核量</span>
+        ${progressBar(Math.round((card.reviewDone / Math.max(card.reviewTotal, 1)) * 100))}
+        <b>${card.reviewDone}/${card.reviewTotal}</b>
+      </div>
+      ${state.roleId === "reviewer" && hasReviewRecord ? `
+        <label class="review-reason-field">
+          驳回原因
+          <textarea data-action="review-reason-input" data-id="${escapeAttr(card.reviewId)}" placeholder="驳回前填写原因、样本或证据">${escapeHtml(rejectReason)}</textarea>
+        </label>
+      ` : ""}
+      ${actions ? `<div class="review-card-actions ${actionLayout}">
+        ${annotationActions}
+        ${reviewActions}
+      </div>` : ""}
+    </article>
+  `;
+}
+
+function issueRelatedOptions(ctx) {
+  return [
+    { value: "manual", label: "手工登记 / 暂不关联" },
+    { value: ctx.project.id, label: `项目：${ctx.project.name}` },
+    ...ctx.projectTasks.map((task) => ({ value: task.id, label: `任务：${task.title}` })),
+    ...ctx.projectMaterials.map((material) => ({ value: material.id, label: `物料：${material.name}` })),
+    ...ctx.projectOrders.map((order) => ({ value: order.id, label: `工单：${order.title}` })),
+    ...ctx.projectSubmissions.map((submission) => ({ value: submission.id, label: `批次：${submissionBatchLabel(submission)}` })),
+    ...ctx.projectAnnotations.map((job) => ({ value: job.id, label: `标注：${job.title}` })),
+    ...ctx.projectReviews.map((review) => ({ value: review.id, label: reviewRecordLabel(review) })),
+  ];
+}
+
+function issueStatusDisplay(status) {
+  return status === "待处理" ? "待分派" : status;
+}
+
+function issueStatusIndex(status) {
+  const index = issueStatusFlow.indexOf(issueStatusDisplay(status));
+  return index >= 0 ? index : 0;
+}
+
+const roleIssueOwners = {
+  "task-admin": ["任务管理员", "运营组长", "物料采购员", "质检审核员", "标注员", "采集员"],
+  "ops-lead": ["运营组长", "采集员"],
+  collector: ["采集员"],
+  material: ["物料采购员"],
+  reviewer: ["质检审核员"],
+  annotator: ["标注员"],
+  management: [],
+};
+
+function canRouteIssueForCurrentRole(issue) {
+  return roleIssueOwners[state.roleId]?.includes(issue.owner) ?? false;
+}
+
+function issueRouteBlocker(issue) {
+  if (canRouteIssueForCurrentRole(issue)) return "";
+  if (state.roleId === "management") return "管理层只查看和督办，不直接推进一线问题。";
+  return `${currentRole().name}只能推进自己负责的问题；当前责任人是${issue.owner}。`;
+}
+
+function relatedEntityLabel(relatedId) {
+  if (!relatedId || relatedId === "manual") return "手工登记";
+  const project = projects.find((item) => item.id === relatedId);
+  if (project) return `项目：${project.name}`;
+  const task = tasks.find((item) => item.id === relatedId);
+  if (task) return `任务：${task.title}`;
+  const material = state.materials.find((item) => item.id === relatedId);
+  if (material) return `物料：${material.name}`;
+  const order = state.workOrders.find((item) => item.id === relatedId);
+  if (order) return `工单：${order.title}`;
+  const submission = state.submissions.find((item) => item.id === relatedId);
+  if (submission) return `批次：${submissionBatchLabel(submission)}`;
+  const job = state.annotationJobs.find((item) => item.id === relatedId);
+  if (job) return `标注：${job.title}`;
+  const review = state.reviews.find((item) => item.id === relatedId);
+  if (review) return reviewRecordLabel(review);
+  return relatedId;
+}
+
+function taskSourceLabel(task) {
+  return task.externalTaskId ? "来源：外部任务清单" : `来源：${task.source}`;
+}
+
+function candidateSourceLabel(candidate) {
+  return candidate.externalTaskId ? "来源：外部任务清单" : "来源：内部录入";
+}
+
+function importBatchLabel(batch) {
+  return `${batch.source}（${batch.receivedAt}）`;
+}
+
+function candidateImportLabel(candidate) {
+  const batch = taskImportBatches.find((item) => item.id === candidate.batchId);
+  return batch ? importBatchLabel(batch) : "导入批次";
+}
+
+function matchedTaskLabel(taskId) {
+  const task = tasks.find((item) => item.id === taskId);
+  return task ? `疑似重复：${task.title}` : "疑似重复：已有任务";
+}
+
+function submissionBatchLabel(submission) {
+  const project = projects.find((item) => item.id === submission.projectId);
+  const projectName = project?.name ?? "项目";
+  if (submission.batchId.startsWith("external-")) return `${projectName}网盘批次（刚登记）`;
+  if (submission.batchId.startsWith("collect-")) return `${projectName}采集批次（刚提交）`;
+  const dateMatch = submission.batchId.match(/(\d{4})(\d{2})(\d{2})(?:-([a-z0-9]+))?$/i);
+  if (!dateMatch) return `${projectName}提交批次`;
+  const [, , month, day, suffix] = dateMatch;
+  return `${projectName}批次 ${month}-${day}${suffix ? ` ${suffix.toUpperCase()}` : ""}`;
+}
+
+function reviewRecordLabel(review) {
+  const submission = state.submissions.find((item) => item.id === review.submissionId);
+  if (submission) return `质检：${submissionBatchLabel(submission)}`;
+  const task = tasks.find((item) => item.id === review.taskId);
+  return task ? `质检：${task.title}` : "质检记录";
+}
+
+function formatDispatchTitle(dispatch, index) {
+  const task = tasks.find((item) => item.id === dispatch.taskId);
+  const taskTitle = task ? task.title : `第 ${index + 1} 个任务`;
+  return `派工任务：${taskTitle}`;
+}
+
+function renderIssueIntake(ctx) {
+  const draft = state.issueDraft;
+  const sourceOptions = issueSources.map((source) => ({ value: issueSourceTemplates[source].source, label: issueSourceTemplates[source].source }));
+  const typeOptions = issueSources.map((type) => ({ value: type, label: type }));
+  const severityOptions = issueSeverities.map((severity) => ({ value: severity, label: severity }));
+  const ownerOptions = issueOwners.map((owner) => ({ value: owner, label: owner }));
+  return `
+    <article class="panel-card issue-intake-panel">
+      <div class="issue-panel-head">
+        <div>
+          <h3>问题登记</h3>
+          <small>先把来源、关联对象、影响和证据写清楚，再进入问题池分派。</small>
+        </div>
+        <span class="${badgeClass("待分派")}">登记后待分派</span>
+      </div>
+      <div class="issue-form-grid">
+        <label>来源环节
+          <select data-action="issue-draft-input" data-field="source">${selectOptions(sourceOptions, draft.source)}</select>
+        </label>
+        <label>关联对象
+          <select data-action="issue-draft-input" data-field="relatedId">${selectOptions(issueRelatedOptions(ctx), draft.relatedId)}</select>
+        </label>
+        <label>问题类型
+          <select data-action="issue-draft-input" data-field="type">${selectOptions(typeOptions, draft.type)}</select>
+        </label>
+        <label>严重等级
+          <select data-action="issue-draft-input" data-field="severity">${selectOptions(severityOptions, draft.severity)}</select>
+        </label>
+        <label>负责人
+          <select data-action="issue-draft-input" data-field="owner">${selectOptions(ownerOptions, draft.owner)}</select>
+        </label>
+        <label>截止时间
+          <input data-action="issue-draft-input" data-field="dueAt" value="${escapeAttr(draft.dueAt)}" />
+        </label>
+        <label class="wide">问题摘要
+          <input data-action="issue-draft-input" data-field="summary" value="${escapeAttr(draft.summary)}" />
+        </label>
+        <label class="wide">影响范围
+          <input data-action="issue-draft-input" data-field="impact" value="${escapeAttr(draft.impact)}" />
+        </label>
+        <label class="wide">证据/定位
+          <input data-action="issue-draft-input" data-field="evidence" value="${escapeAttr(draft.evidence)}" />
+        </label>
+        <label class="wide">下一步处理
+          <textarea data-action="issue-draft-input" data-field="nextAction">${escapeHtml(draft.nextAction)}</textarea>
+        </label>
+      </div>
+      <div class="action-row">
+        ${actionButton({
+          label: "登记到问题池",
+          action: "create-issue-from-draft",
+          permission: "reportIssue",
+          disabledReason: draft.summary.trim() ? "" : "先填写问题摘要。",
+        })}
+        <button class="secondary" data-action="reset-issue-draft">清空重填</button>
+      </div>
+    </article>
+  `;
+}
+
+function renderIssueTemplates() {
+  return `
+    <article class="panel-card issue-template-panel">
+      <h3>来源模板</h3>
+      <small>点击模板会把登记区预填成对应来源、责任人和处理建议。</small>
+      <div class="issue-source-grid">
+        ${issueSources.map((type) => {
+          const template = issueSourceTemplates[type];
+          return actionButton({
+            label: `<strong>${type}</strong><small>${template.owner} · ${template.dueAt}</small>`,
+            action: "apply-issue-template",
+            permission: "reportIssue",
+            className: "source-card",
+            attrs: { type },
+          });
+        }).join("")}
+      </div>
+    </article>
+  `;
+}
+
+function isVnTaskAdminIssueView(ctx) {
+  return state.roleId === "task-admin" && ctx.project.id === "vn-tabletop";
+}
+
+function ensureLightweightIssueDraft() {
+  if (!lightweightIssueRoutes[state.issueDraft.type]) {
+    state.issueDraft = issueDraftFromTemplate("现场执行问题");
+  }
+}
+
+function lightweightContextRows(ctx) {
+  const target = ctx.projectOrders[0]?.target ?? "未指定工位";
+  const related = state.issueDraft.relatedId && state.issueDraft.relatedId !== "manual"
+    ? relatedEntityLabel(state.issueDraft.relatedId)
+    : `项目：${ctx.project.name} · ${target}`;
+  return [
+    ["上报人", "当前登录用户（演示）"],
+    ["上报角色", currentRole().name],
+    ["来源环节", state.issueDraft.source],
+    ["关联任务/工位/物料", related],
+  ];
+}
+
+function renderLightweightIssueIntake(ctx) {
+  const draft = state.issueDraft;
+  const categoryOptions = lightweightIssueCategories.map((type) => ({ value: type, label: type }));
+  const ownerOptions = lightweightIssueOwnerOptions.map((owner) => ({ value: owner, label: owner }));
+  return `
+    <article class="panel-card issue-light-intake">
+      <div class="issue-panel-head">
+        <div>
+          <h3>VN 轻量问题登记</h3>
+          <small>系统自动带出上下文；登记人只补分类、说明、图片/证据和处理人。</small>
+        </div>
+        <span class="badge warning">P2 轻量能力</span>
+      </div>
+      <div class="issue-auto-context">
+        ${lightweightContextRows(ctx).map(([label, value]) => `
+          <div>
+            <span>${label}</span>
+            <strong>${escapeHtml(value)}</strong>
+          </div>
+        `).join("")}
+      </div>
+      <div class="issue-minimal-form">
+        <label>问题分类
+          <select data-action="issue-draft-input" data-field="type">${selectOptions(categoryOptions, draft.type)}</select>
+        </label>
+        <label>指定处理人
+          <select data-action="issue-draft-input" data-field="owner">${selectOptions(ownerOptions, draft.owner)}</select>
+        </label>
+        <label class="wide">问题说明
+          <textarea data-action="issue-draft-input" data-field="summary" placeholder="说明发生了什么、影响哪个工位或任务">${escapeHtml(draft.summary)}</textarea>
+        </label>
+        <label class="wide">图片/证据
+          <input data-action="issue-draft-input" data-field="evidence" value="${escapeAttr(draft.evidence)}" placeholder="照片文件名、截图、链接或现场证据说明" />
+        </label>
+      </div>
+      <div class="issue-light-note">
+        <strong>飞书通知只提醒责任人</strong>
+        <small>不阻塞 VN 主链路，也不在当前版本重建复杂问题流转。</small>
+      </div>
+      <div class="action-row">
+        ${actionButton({
+          label: "登记并提醒责任人",
+          action: "create-lightweight-issue",
+          permission: "reportIssue",
+          disabledReason: draft.summary.trim() ? "" : "先填写问题说明。",
+        })}
+        <button class="secondary" data-action="reset-issue-draft">清空重填</button>
+      </div>
+    </article>
+  `;
+}
+
+function renderLightweightRoutingPanel() {
+  return `
+    <article class="panel-card issue-route-panel">
+      <h3>粗路由</h3>
+      <small>只做责任方向提示，复杂流转后置。</small>
+      <div class="issue-route-grid">
+        ${lightweightIssueCategories.map((type) => {
+          const route = lightweightIssueRoutes[type];
+          return `
+            <div>
+              <strong>${type}</strong>
+              <span>${route.route}</span>
+              <small>${route.hint}</small>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    </article>
+  `;
+}
+
+function issueReporter(issue) {
+  const registered = (issue.history ?? []).find((item) => item.step === "登记");
+  return registered?.actor ?? issue.source ?? "系统";
+}
+
+function issueWasNotified(issue) {
+  return (issue.history ?? []).some((item) => item.step === "飞书提醒");
+}
+
+function renderLightweightIssueRow(issue) {
+  const route = lightweightIssueRoutes[issue.type];
+  return `
+    <div class="work-card issue-light-card">
+      <div class="issue-card-head">
+        <div>
+          <span class="${badgeClass(issue.status)}">${issueStatusDisplay(issue.status)}</span>
+          <span class="${badgeClass(issue.severity === "高" ? "不可发布" : "处理中")}">${issue.severity}优先级</span>
+        </div>
+        <strong>${escapeHtml(issue.summary)}</strong>
+        <small>${escapeHtml(issue.type)} · ${escapeHtml(issue.source)} · ${relatedEntityLabel(issue.relatedId)}</small>
+      </div>
+      <dl class="issue-meta-grid">
+        <div><dt>上报人</dt><dd>${escapeHtml(issueReporter(issue))}</dd></div>
+        <div><dt>处理方向</dt><dd>${escapeHtml(route?.route ?? issue.owner)}</dd></div>
+        <div><dt>处理人</dt><dd>${escapeHtml(issue.owner)}</dd></div>
+      </dl>
+      <div class="issue-detail-grid">
+        <div><span>问题说明</span><p>${escapeHtml(issue.summary)}</p></div>
+        <div><span>图片/证据</span><p>${escapeHtml(issue.evidence || "待补充图片/证据")}</p></div>
+        <div><span>默认处理</span><p>${escapeHtml(issue.nextAction ?? route?.nextAction ?? "提醒责任人处理")}</p></div>
+      </div>
+      <div class="issue-history light">
+        ${(issue.history ?? []).slice(0, 2).map((item) => `
+          <div>
+            <b>${escapeHtml(item.step)}</b>
+            <small>${escapeHtml(item.actor)} · ${escapeHtml(item.at)} · ${escapeHtml(item.note)}</small>
+          </div>
+        `).join("")}
+      </div>
+      <div class="action-row">
+        ${actionButton({
+          label: issueWasNotified(issue) ? "再次提醒责任人" : "发送飞书提醒",
+          action: "notify-issue-owner",
+          permission: "notifyIssueOwner",
+          className: "secondary",
+          attrs: { id: issue.id },
+        })}
+      </div>
+    </div>
+  `;
+}
+
+function renderLightweightIssues(ctx) {
+  ensureLightweightIssueDraft();
+  const openIssues = ctx.openIssues;
+  const notifiedCount = openIssues.filter(issueWasNotified).length;
+  const materialCount = openIssues.filter((issue) => issue.type === "物料问题" || issue.type === "物料未就绪").length;
+  const executionCount = openIssues.filter((issue) => ["现场执行问题", "现场问题"].includes(issue.type)).length;
+  return `
+    <div class="lightweight-issue-workspace">
+      <article class="panel-card issue-brief-panel">
+        <div>
+          <h3>VN/Tabletop 问题处理</h3>
+          <small>当前版本按文档收口为轻量登记和粗路由：先暴露风险、提醒责任人，不把复杂流转做进 P0 主线。</small>
+        </div>
+        <span class="badge">飞书通知后置集成</span>
+      </article>
+      <div class="issue-kpis light">
+        ${[
+          ["开放问题", openIssues.length],
+          ["现场执行", executionCount],
+          ["物料问题", materialCount],
+          ["已提醒", notifiedCount],
+        ].map(([label, value]) => `
+          <div>
+            <span>${label}</span>
+            <strong>${value}</strong>
+          </div>
+        `).join("")}
+      </div>
+      ${renderLightweightIssueIntake(ctx)}
+      ${renderLightweightRoutingPanel()}
+      <article class="panel-card issue-light-list">
+        <div class="issue-panel-head">
+          <div>
+            <h3>VN 开放问题</h3>
+            <small>只保留自动上下文、证据、处理人和提醒记录。</small>
+          </div>
+          <span class="${badgeClass(openIssues.length ? "待分派" : "已关闭")}">${openIssues.length} 个开放</span>
+        </div>
+        ${openIssues.map((issue) => renderLightweightIssueRow(issue)).join("") || empty("当前项目没有开放问题")}
+      </article>
+    </div>
+  `;
+}
+
+function renderIssueFlowGuide() {
+  const fieldHints = [
+    ["来源环节", "问题从任务、物料、提交、质检或标注哪个环节产生。"],
+    ["关联对象", "关联到任务、物料、工单、批次、审核或标注记录，避免只剩一句口头描述。"],
+    ["影响范围", "说明挡住了发布、采集、上传、质检还是标注，以及影响多少产出。"],
+    ["证据/定位", "放截图、文件名、批次号、日志、缺失清单或现场照片。"],
+    ["下一步处理", "明确补采、返工、补链、修规范、暂停或可直接关闭。"],
+    ["关闭结论", "复核通过后写清最终处理结果，关闭前必须存在结论。"],
+  ];
+  return `
+    <article class="panel-card issue-flow-panel">
+      <h3>流转规则</h3>
+      <div class="issue-status-flow">
+        ${issueStatusFlow.map((status, index) => `
+          <span>
+            <b>${index + 1}</b>
+            ${status}
+          </span>
+        `).join("")}
+      </div>
+      <div class="issue-field-hints">
+        ${fieldHints.map(([field, hint]) => `
+          <div>
+            <strong>${field}</strong>
+            <small>${hint}</small>
+          </div>
+        `).join("")}
+      </div>
+    </article>
+  `;
+}
+
+function renderIssues(ctx) {
+  if (isVnTaskAdminIssueView(ctx)) return renderLightweightIssues(ctx);
+  const openIssues = ctx.openIssues;
+  const counts = issueStatusFlow.map((status) => ({
+    status,
+    count: state.issues.filter((issue) => issue.projectId === ctx.project.id && issueStatusDisplay(issue.status) === status).length,
+  }));
+  return `
+    <div class="issue-workspace">
+      <div class="issue-kpis">
+        ${counts.map(({ status, count }) => `
+          <div>
+            <span>${status}</span>
+            <strong>${count}</strong>
+          </div>
+        `).join("")}
+      </div>
+      ${renderIssueIntake(ctx)}
+      <article class="panel-card issue-list-panel">
+        <div class="issue-panel-head">
+          <div>
+            <h3>问题池</h3>
+            <small>每条问题都要能看见来源、证据、责任人、下一步和处理记录。</small>
+          </div>
+          <span class="${badgeClass(openIssues.length ? "待分派" : "已关闭")}">${openIssues.length} 个开放</span>
+        </div>
+        ${openIssues.map((issue) => issueRow(issue)).join("") || empty("当前项目没有开放问题")}
+      </article>
+      ${renderIssueFlowGuide()}
+      ${renderIssueTemplates()}
+    </div>
+  `;
+}
+
+function renderSystem() {
+  return `
+    <div class="content-grid two">
+      <article class="panel-card">
+        <h3>角色与权限</h3>
+        ${roles.map((role) => `
+          <div class="role-row">
+            <div>
+              <strong>${role.name}</strong>
+              <small>入口：${role.entry}</small>
+              <small>${role.scope}</small>
+              <div class="permission-inline">
+                <span>可做</span><small>${role.can.join("、")}</small>
+                <span>不可做</span><small>${role.cannot.join("、")}</small>
+              </div>
+            </div>
+            <span class="${roleClosureComplete(role) ? "badge success" : "badge danger"}">${roleClosureComplete(role) ? "已闭环" : "缺能力"}</span>
+          </div>
+        `).join("")}
+      </article>
+      <article class="panel-card">
+        <h3>操作权限矩阵</h3>
+        ${Object.entries(actionPolicies).map(([permissionId, policy]) => `
+          <div class="permission-row">
+            <div>
+              <strong>${policy.label}</strong>
+              <small>${permissionDeniedMessage(permissionId)}</small>
+            </div>
+            <span class="badge">${roleNames(policy.roles)}</span>
+          </div>
+        `).join("")}
+      </article>
+      <article class="panel-card">
+        <h3>项目阈值</h3>
+        ${projects.map((project) => `
+          <div class="work-card">
+            <strong>${project.name}</strong>
+            <small>物料安全阈值：开始前 10 天；外采项目关闭移动端领取，打开外部链接交付。</small>
+          </div>
+        `).join("")}
+      </article>
+    </div>
+  `;
+}
+
+function renderJourneyLibrary() {
+  return `
+    <footer class="journey-library" id="journey">
+      <details>
+        <summary>角色流程说明</summary>
+        <div class="journey-strip">
+          ${journeySteps.map((step, index) => `<span><b>${index + 1}</b>${step}</span>`).join("")}
+        </div>
+        <div class="role-doc-grid">
+          ${roles.map((role) => `
+            <article>
+              <h4>${role.name}</h4>
+              <ol>${(roleJourneys[role.id] ?? []).map(([step, moduleId]) => `<li>${step} <small>${modules.find((module) => module.id === moduleId)?.name}</small></li>`).join("")}</ol>
+              <p>${role.doneWhen}</p>
+            </article>
+          `).join("")}
+        </div>
+      </details>
+      <details>
+        <summary>功能闭环检查</summary>
+        <table>
+          <thead><tr><th>功能</th><th>负责人</th><th>完成标志</th><th>状态</th></tr></thead>
+          <tbody>
+            ${featureClosures.map((row) => `
+              <tr>
+                <td>${row[0]}</td>
+                <td>${row[1]}</td>
+                <td>${row[3]}</td>
+                <td><span class="${featureClosureComplete(row) ? "badge success" : "badge danger"}">${featureClosureComplete(row) ? "已闭环" : "待补齐"}</span></td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </details>
+    </footer>
+  `;
+}
+
+function metricCard(label, value, hint, extraClass = "") {
+  return `
+    <article class="metric-card ${extraClass}">
+      <span>${label}</span>
+      <strong>${value}</strong>
+      <small>${hint}</small>
+    </article>
+  `;
+}
+
+function riskRow(label, count, roleId, moduleId, hint) {
+  return `
+    <div class="risk-row">
+      <strong>${label}：${count}</strong>
+      <small>${hint}</small>
+      <button data-action="jump" data-role="${escapeAttr(roleId)}" data-module="${escapeAttr(moduleId)}" title="切到${roleNames([roleId])}视角查看责任页">查看责任页</button>
+    </div>
+  `;
+}
+
+function progressBar(value) {
+  return `<div class="progress-line"><span style="width:${Math.max(0, Math.min(100, value))}%"></span></div>`;
+}
+
+function issueRow(issue) {
+  const status = issueStatusDisplay(issue.status);
+  const statusIndex = issueStatusIndex(status);
+  const routeBlocker = issueRouteBlocker(issue);
+  const history = issue.history?.length ? issue.history : [
+    { step: "登记", actor: issue.source, note: issue.summary, at: "历史记录" },
+  ];
+  return `
+    <div class="work-card issue-card">
+      <div class="issue-card-head">
+        <div>
+          <span class="${badgeClass(status)}">${status}</span>
+          <span class="${badgeClass(issue.severity === "高" ? "不可发布" : "处理中")}">${issue.severity}优先级</span>
+        </div>
+        <strong>${escapeHtml(issue.summary)}</strong>
+        <small>${escapeHtml(issue.type)} · ${escapeHtml(issue.source)} · ${relatedEntityLabel(issue.relatedId)}</small>
+      </div>
+      <dl class="issue-meta-grid">
+        <div><dt>负责人</dt><dd>${escapeHtml(issue.owner)}</dd></div>
+        <div><dt>截止</dt><dd>${escapeHtml(issue.dueAt ?? "待确认")}</dd></div>
+        <div><dt>处理结果</dt><dd>${escapeHtml(issue.resolution || "未关闭")}</dd></div>
+      </dl>
+      <div class="issue-detail-grid">
+        <div><span>影响范围</span><p>${escapeHtml(issue.impact ?? "影响范围待补充")}</p></div>
+        <div><span>证据/定位</span><p>${escapeHtml(issue.evidence ?? "证据待补充")}</p></div>
+        <div><span>下一步处理</span><p>${escapeHtml(issue.nextAction ?? "等待任务管理员判断处理方式")}</p></div>
+      </div>
+      <label class="issue-resolution-field">
+        处理结论
+        <textarea data-action="issue-resolution-input" data-id="${escapeAttr(issue.id)}" placeholder="关闭前必须写清处理结论">${escapeHtml(issue.resolution ?? "")}</textarea>
+      </label>
+      <div class="issue-status-flow compact">
+        ${issueStatusFlow.map((flowStatus, index) => `
+          <span class="${index <= statusIndex ? "done" : ""}">
+            <b>${index + 1}</b>
+            ${flowStatus}
+          </span>
+        `).join("")}
+      </div>
+      <div class="issue-history">
+        ${history.slice(0, 3).map((item) => `
+          <div>
+            <b>${escapeHtml(item.step)}</b>
+            <small>${escapeHtml(item.actor)} · ${escapeHtml(item.at)} · ${escapeHtml(item.note)}</small>
+          </div>
+        `).join("")}
+      </div>
+      <div class="action-row">
+        ${actionButton({
+          label: "确认分派",
+          action: "advance-issue",
+          permission: "routeIssue",
+          className: "secondary",
+          attrs: { id: issue.id, status: "处理中" },
+          disabledReason: routeBlocker || (status !== "待分派" ? "只有待分派问题需要确认分派。" : ""),
+        })}
+        ${actionButton({
+          label: "转补采/返工",
+          action: "advance-issue",
+          permission: "routeIssue",
+          className: "secondary",
+          attrs: { id: issue.id, status: "待补采/返工" },
+          disabledReason: routeBlocker || (status !== "处理中" ? "先进入处理中。" : ""),
+        })}
+        ${actionButton({
+          label: "提交复核",
+          action: "advance-issue",
+          permission: "routeIssue",
+          attrs: { id: issue.id, status: "待复核" },
+          disabledReason: routeBlocker || (["处理中", "待补采/返工"].includes(status) ? "" : "处理动作完成后才能提交复核。"),
+        })}
+        ${actionButton({
+          label: "写结论并关闭",
+          action: "close-issue",
+          permission: "closeIssue",
+          className: "danger-action",
+          attrs: { id: issue.id },
+          disabledReason: status !== "待复核" ? "先推进到待复核。" : !issue.resolution?.trim() ? "必须先填写处理结论。" : "",
+        })}
+      </div>
+    </div>
+  `;
+}
+
+function empty(text) {
+  return `<p class="empty">${text}</p>`;
+}
+
+function log(message) {
+  state.activityLog.unshift(message);
+}
+
+function appendIssueHistory(issue, step, note, actor = currentRole().name) {
+  issue.history = [
+    { step, actor, note, at: "刚刚" },
+    ...(issue.history ?? []),
+  ];
+}
+
+function createIssue(type = "运营登记", relatedId = "manual", owner = "任务管理员", overrides = {}) {
+  const draft = {
+    ...issueDraftFromTemplate(type),
+    relatedId,
+    owner,
+    ...overrides,
+  };
+  const issue = {
+    id: `issue-local-${Date.now()}`,
+    projectId: state.projectId,
+    relatedId: draft.relatedId || relatedId,
+    source: draft.source || currentRole().name,
+    type: draft.type || type,
+    severity: draft.severity || "中",
+    owner: draft.owner || owner,
+    status: draft.status || "待分派",
+    summary: draft.summary || `${currentRole().name}登记：${type}`,
+    impact: draft.impact || "影响范围待补充。",
+    evidence: draft.evidence || "证据待补充。",
+    nextAction: draft.nextAction || "任务管理员判断补采、返工、暂停或关闭。",
+    dueAt: draft.dueAt || "今日内",
+    resolution: draft.resolution || "",
+    history: [
+      {
+        step: "登记",
+        actor: currentRole().name,
+        note: `${draft.source || currentRole().name}提交，指派给${draft.owner || owner}`,
+        at: "刚刚",
+      },
+    ],
+  };
+  state.issues.unshift(issue);
+  log(`已登记问题：${issue.summary}`);
+  return issue;
+}
+
+function advanceIssue(id, nextStatus) {
+  const issue = state.issues.find((item) => item.id === id);
+  if (!issue) return;
+  issue.status = nextStatus;
+  if (nextStatus === "处理中") {
+    appendIssueHistory(issue, "确认分派", `责任人：${issue.owner}`);
+  }
+  if (nextStatus === "待补采/返工") {
+    issue.nextAction = "责任人补采、返工、补链或修正规范；完成后提交复核。";
+    appendIssueHistory(issue, "处理动作", "已转入补采/返工闭环");
+  }
+  if (nextStatus === "待复核") {
+    appendIssueHistory(issue, "提交复核", issue.resolution || "责任人已完成处理，等待填写结论并关闭。");
+  }
+  log(`问题已推进到${nextStatus}：${issue.summary}`);
+}
+
+function closeIssue(id) {
+  const issue = state.issues.find((item) => item.id === id);
+  if (!issue) return;
+  if (!issue.resolution?.trim()) {
+    log(`问题还没有处理结论，不能关闭：${issue.summary}`);
+    return;
+  }
+  issue.status = "已关闭";
+  appendIssueHistory(issue, "关闭", issue.resolution, "任务管理员");
+  log(`问题已关闭：${issue.summary}`);
+}
+
+function notifyIssueOwner(id) {
+  const issue = state.issues.find((item) => item.id === id);
+  if (!issue) return;
+  appendIssueHistory(issue, "飞书提醒", `已提醒${issue.owner}处理：${issue.summary}`, "系统");
+  log(`已生成飞书提醒：${issue.owner} · ${issue.summary}`);
+}
+
+function createLightweightIssue() {
+  ensureLightweightIssueDraft();
+  const draft = state.issueDraft;
+  const route = lightweightIssueRoutes[draft.type];
+  const relatedId = draft.relatedId && draft.relatedId !== "manual" ? draft.relatedId : state.projectId;
+  const issue = createIssue(draft.type, relatedId, draft.owner || route.owner, {
+    ...draft,
+    relatedId,
+    source: route.source,
+    severity: route.severity,
+    impact: route.hint,
+    evidence: draft.evidence || "待补充图片/证据。",
+    nextAction: route.nextAction,
+    dueAt: route.dueAt,
+    status: "待分派",
+  });
+  if (issue) notifyIssueOwner(issue.id);
+  state.issueDraft = issueDraftFromTemplate(draft.type);
+}
+
+function markPurchase(id) {
+  const material = state.materials.find((item) => item.id === id);
+  if (!material) return;
+  material.purchaseStatus = "采购中";
+  state.selectedPurchaseId = id;
+  log(`${material.name} 已标记为采购中。`);
+}
+
+function claimPurchaseTask(id, title) {
+  state.purchaseTaskStatuses[id] = "采购中";
+  state.selectedPurchaseId = id;
+  log(`已接单采购任务：${title}`);
+}
+
+function handleMaterialFiles(id, files) {
+  const material = state.materials.find((item) => item.id === id);
+  const pushedItem = purchaseBacklogSamples.find((item) => item.id === id);
+  if ((!material && !pushedItem) || !files?.length) return;
+  const incoming = Array.from(files).map((file) => ({
+    name: file.name || `photo-${Date.now()}.jpg`,
+    size: file.size || 0,
+    type: file.type || "image/*",
+  }));
+  state.materialUploads[id] = [...(state.materialUploads[id] ?? []), ...incoming];
+  if (material) material.purchaseStatus = material.purchaseStatus === "待采购" ? "采购中" : material.purchaseStatus;
+  if (pushedItem && !state.purchaseTaskStatuses[id]) state.purchaseTaskStatuses[id] = "采购中";
+  state.selectedPurchaseId = id;
+  log(`${material?.name ?? pushedItem.name} 已上传 ${incoming.length} 张到货照片。`);
+}
+
+function isVideoFile(file) {
+  return file.type?.startsWith("video/")
+    || /\.(mp4|mov|mkv|m4v|avi|webm)$/i.test(file.name ?? "");
+}
+
+function handleSubmissionVideoFiles(taskId, files) {
+  const task = tasks.find((item) => item.id === taskId && item.projectId === state.projectId);
+  if (!task || !files?.length) return;
+  const allFiles = Array.from(files);
+  const incoming = allFiles
+    .filter(isVideoFile)
+    .map((file) => ({
+      name: file.name || `video-${Date.now()}.mp4`,
+      size: file.size || 0,
+      type: file.type || "video",
+    }));
+  if (!incoming.length) {
+    log("只接收视频文件，请重新拖入 MP4、MOV、MKV、M4V、AVI 或 WEBM。");
+    return;
+  }
+  const key = submissionUploadKey(taskId);
+  state.submissionFiles[key] = [...(state.submissionFiles[key] ?? []), ...incoming];
+  state.selectedSubmissionTaskId = taskId;
+  const rejected = allFiles.length - incoming.length;
+  log(`${task.title} 已加入 ${incoming.length} 个待提交视频${rejected ? `，跳过 ${rejected} 个非视频文件` : ""}。`);
+}
+
+function activePlanForProject(projectId) {
+  return state.schedulePlans.find((plan) => plan.projectId === projectId) ?? null;
+}
+
+function demandRowForMaterial(materialId, projectId) {
+  const plan = activePlanForProject(projectId);
+  if (!plan) return null;
+  const projectMaterials = state.materials.filter((item) => item.projectId === projectId);
+  return materialDemandForPlan(plan, projectMaterials, taskMaterialLinks).find((row) => row.materialId === materialId) ?? null;
+}
+
+function syncReleaseReadinessForProject(projectId) {
+  const projectMaterials = state.materials.filter((item) => item.projectId === projectId);
+  state.schedulePlans
+    .filter((plan) => plan.projectId === projectId)
+    .forEach((plan) => {
+      plan.status = displayScheduleStatus(plan, projectMaterials);
+    });
+  state.workOrders
+    .filter((order) => order.projectId === projectId)
+    .forEach((order) => {
+      if (canReleaseWorkOrder(order, projectMaterials, taskMaterialLinks, state.schedulePlans)) order.blocker = "";
+    });
+}
+
+function resolveMaterial(id) {
+  const material = state.materials.find((item) => item.id === id);
+  const pushedItem = purchaseBacklogSamples.find((item) => item.id === id);
+  if (!material && !pushedItem) return;
+  if (material) {
+    const demand = demandRowForMaterial(material.id, material.projectId);
+    if (demand?.shortageQuantity) {
+      material.stockQuantity = (material.stockQuantity ?? 0) + demand.shortageQuantity;
+    }
+    material.purchaseStatus = material.projectId === "gopro" ? "链接可用" : "已到货";
+    material.acceptanceStatus = material.projectId === "gopro" ? "已确认" : "已验收";
+  } else {
+    state.purchaseTaskStatuses[id] = "已验收";
+  }
+  state.issues
+    .filter((issue) => issue.relatedId === id && issue.status !== "已关闭")
+    .forEach((issue) => {
+      issue.status = "已关闭";
+      issue.resolution = "物料已验收，允许继续发布。";
+    });
+  if (material) syncReleaseReadinessForProject(material.projectId);
+  state.selectedPurchaseId = "";
+  log(`物料 ${material?.name ?? pushedItem.name} 已登记为可用，发布前检查已自动刷新。`);
+}
+
+function registerReleaseBlocker(order) {
+  const projectMaterials = state.materials.filter((item) => item.projectId === order.projectId);
+  const plan = schedulePlanById(order.planId) ?? activePlanForProject(order.projectId);
+  const blockedRows = materialDemandForPlan(plan, projectMaterials, taskMaterialLinks)
+    .filter((row) => (!order.taskIds?.length || row.allocations.some((allocation) => order.taskIds.includes(allocation.taskId)))
+      && (row.shortageQuantity > 0 || materialRisk(row.material) === "blocked"));
+  if (blockedRows.length) {
+    const row = blockedRows[0];
+    const material = row.material;
+    createIssue("物料未就绪", material.id, "物料采购员", {
+      summary: `${order.title} 因物料未就绪暂停发布`,
+      evidence: `${material.name}：需求 ${row.requiredQuantity}${row.unit}，库存 ${row.availableQuantity}${row.unit}，状态 ${material.purchaseStatus}/${material.acceptanceStatus}`,
+      nextAction: "物料采购员补采购、到货照片或验收记录；系统刷新发布前检查后由任务管理员发布。",
+    });
+    return;
+  }
+  createIssue("运营登记", order.id, "任务管理员", {
+    summary: `${order.title} 发布前检查未通过`,
+    impact: "影响工单发布。",
+    evidence: order.blocker || "发布条件未满足。",
+    nextAction: "任务管理员确认阻塞原因，修正后重新发布。",
+  });
+}
+
+function openTaskDispatchPanel() {
+  state.moduleId = "task-intake";
+  state.taskOpsTab = "dispatch";
+}
+
+function openRoleModule(roleId, moduleId) {
+  if (!roles.some((role) => role.id === roleId)) return;
+  state.roleId = roleId;
+  state.moduleId = canAccessModule(moduleId, roleId) ? moduleId : defaultModuleForRole(roleId);
+}
+
+function dispatchAssignment(order, index, projectTaskCount) {
+  return {
+    team: order.target,
+    assignee: currentProject().kind === "station" ? `工位 ${String(index + 1).padStart(2, "0")}` : `采集员 ${index + 1}`,
+    device: currentProject().kind === "station" ? "工位双机位" : "移动端采集",
+    targetQuota: Math.max(Math.round(order.plannedQuota / Math.max(projectTaskCount, 1)), 1),
+  };
+}
+
+function tasksForWorkOrder(order) {
+  const ids = order.taskIds?.length
+    ? order.taskIds
+    : tasks.filter((task) => task.projectId === order.projectId).slice(0, 4).map((task) => task.id);
+  return ids.map((taskId) => taskById(taskId)).filter(Boolean);
+}
+
+function targetQuotaForOrderTask(order, taskId, fallbackCount) {
+  return order.taskQuotas?.[taskId] ?? Math.max(Math.round(order.plannedQuota / Math.max(fallbackCount, 1)), 1);
+}
+
+function publishWorkOrder(id) {
+  const order = state.workOrders.find((item) => item.id === id);
+  if (!order) return;
+  const projectMaterials = state.materials.filter((item) => item.projectId === order.projectId);
+  if (!canReleaseWorkOrder(order, projectMaterials, taskMaterialLinks, state.schedulePlans)) {
+    registerReleaseBlocker(order);
+    log(`${order.title} 仍有前置条件未完成。`);
+    return;
+  }
+  order.status = "已发布";
+  openTaskDispatchPanel();
+  log(`${order.title} 已发布；下一步在下发工单里生成派工任务。`);
+}
+
+function decideCandidate(id, decision) {
+  const candidate = state.taskCandidates.find((item) => item.id === id);
+  if (!candidate) return;
+  if (decision === "approved" && candidate.validationErrors.length) {
+    log(`${candidate.title} 还有校验错误，不能批准发布。`);
+    return;
+  }
+  if (decision === "approved" && candidateDecision(candidate) === "不能做") {
+    log(`${candidate.title} 未通过查重或项目 constraint，不能进入任务池。`);
+    return;
+  }
+  candidate.status = decision;
+  candidate.decision = decision;
+  if (decision === "approved") {
+    const existing = tasks.find((task) => task.externalTaskId === candidate.externalTaskId);
+    if (!existing) {
+      const newTask = {
+        id: `task-${candidate.id.replace(/^cand-/, "")}`,
+        externalTaskId: candidate.externalTaskId,
+        projectId: candidate.projectId,
+        title: candidate.title,
+        sceneL1: candidate.sceneL1,
+        sceneL2: candidate.sceneL2 || "待补充",
+        action: candidate.action,
+        requiredQuota: candidate.requiredQuota,
+        status: "可排期",
+        source: "导入",
+        sourceCandidateId: candidate.id,
+        importBatchId: candidate.batchId,
+        constraintStatus: candidate.constraintStatus === "需人工审核" ? "通过" : candidate.constraintStatus,
+        constraintScore: candidate.constraintScore,
+        decisionBand: candidate.decisionBand === "需人工审核" ? "能做" : candidate.decisionBand,
+        materialMatchStatus: candidate.materialMatchStatus,
+        collectionReadiness: "不可采集",
+        readinessReason: "等待物料可用性检查",
+        assignedStation: "",
+        scheduledDate: "",
+      };
+      refreshTaskReadiness(newTask, state.materials.filter((item) => item.projectId === candidate.projectId));
+      tasks.unshift(newTask);
+    }
+    log(`候选任务已批准入池：${candidate.title}，下一步由任务管理员排期，不等于工单发布。`);
+    return;
+  }
+  if (decision === "duplicate") log(`候选任务已标记重复：${candidate.title}`);
+  if (decision === "needs_fix") log(`候选任务已退回修正：${candidate.title}`);
+  if (decision === "rejected") log(`候选任务已拒绝：${candidate.title}`);
+}
+
+function simulateTaskImport(files) {
+  const file = files?.[0];
+  state.taskImportFileName = file?.name ?? "任务导入模板.xlsx";
+  const batchId = `import-demo-${Date.now()}`;
+  state.taskImportBatches.unshift({
+    id: batchId,
+    projectId: state.projectId,
+    source: "Excel 批量导入",
+    submittedBy: currentRole().name,
+    receivedAt: "刚刚",
+    total: 3,
+    candidateCount: 3,
+    duplicateCount: 1,
+    errorCount: 1,
+    status: "待审核",
+  });
+  log(`已读取 ${state.taskImportFileName}，系统已生成抽取预览。`);
+}
+
+function confirmCandidateExtraction(id) {
+  const candidate = state.taskCandidates.find((item) => item.id === id);
+  if (!candidate) return;
+  if (candidate.validationErrors.length || candidate.extractionStatus === "失败") {
+    candidate.sceneL2 = candidate.sceneL2 || "桌面";
+    candidate.requiredQuota = candidate.requiredQuota || 100;
+    candidate.validationErrors = [];
+    candidate.extractionStatus = "成功";
+    candidate.requiredFieldStatus = "已补齐";
+    candidate.constraintStatus = "需人工审核";
+    candidate.constraintScore = Math.max(candidate.constraintScore ?? 0, 66);
+    candidate.decisionBand = "需人工审核";
+    candidate.status = "pending";
+    candidate.decision = "";
+    log(`已人工修正抽取字段：${candidate.title}，进入候选审核。`);
+    return;
+  }
+  candidate.requiredFieldStatus = "已确认";
+  log(`已确认抽取内容：${candidate.title}，等待人工审核。`);
+}
+
+function refreshTaskPoolReadiness() {
+  const projectMaterials = state.materials.filter((item) => item.projectId === state.projectId);
+  const projectTasks = tasks.filter((task) => task.projectId === state.projectId);
+  projectTasks.forEach((task) => refreshTaskReadiness(task, projectMaterials));
+  const readyCount = projectTasks.filter((task) => task.collectionReadiness === "可采集").length;
+  log(`任务池状态已刷新：${readyCount}/${projectTasks.length} 个任务可采集。`);
+}
+
+function editTaskStatus(id) {
+  const task = taskById(id);
+  if (!task) return;
+  state.editingTaskId = id;
+  state.taskStatusDrafts[id] = task.status;
+}
+
+function saveTaskStatus(id) {
+  const task = taskById(id);
+  if (!task) return;
+  const projectMaterials = state.materials.filter((item) => item.projectId === task.projectId);
+  const check = refreshTaskReadiness(task, projectMaterials);
+  const draftStatus = state.taskStatusDrafts[id] ?? task.status;
+  task.status = check.readiness === "可采集" ? draftStatus : "待物料";
+  state.editingTaskId = "";
+  delete state.taskStatusDrafts[id];
+  log(`${task.title} 已保存状态；${check.readiness === "可采集" ? "constraint 和物料检查通过。" : `保存后保持不可采集：${check.reason}`}`);
+}
+
+function batchScheduleReadyTasks() {
+  const ctx = projectContext();
+  const dates = scheduleDates(ctx);
+  const stations = projectWorkstations();
+  const readyTasks = ctx.projectTasks
+    .filter((task) => taskReadinessCheck(task, ctx.projectMaterials).readiness === "可采集")
+    .sort((a, b) => b.requiredQuota - a.requiredQuota || a.title.localeCompare(b.title, "zh-Hans-CN"));
+  readyTasks.forEach((task, index) => {
+    task.assignedStation = stations[index % stations.length];
+    task.scheduledDate = dates[Math.floor(index / stations.length) % dates.length];
+    task.status = "已排期";
+  });
+  log(`已批量排期 ${readyTasks.length} 个可采集任务；不可采集任务未进入工位日历。`);
+}
+
+function moveScheduledTask(id, move) {
+  const task = taskById(id);
+  if (!task) return;
+  const ctx = projectContext();
+  if (taskReadinessCheck(task, ctx.projectMaterials).readiness !== "可采集") {
+    task.assignedStation = "";
+    task.scheduledDate = "";
+    log(`${task.title} 当前不可采集，已从工位日历移出。`);
+    return;
+  }
+  const dates = scheduleDates(ctx);
+  const stations = projectWorkstations();
+  const stationIndex = Math.max(0, stations.indexOf(task.assignedStation));
+  const dateIndex = Math.max(0, dates.indexOf(task.scheduledDate));
+  if (move === "prev-day") task.scheduledDate = dates[Math.max(0, dateIndex - 1)];
+  if (move === "next-day") task.scheduledDate = dates[Math.min(dates.length - 1, dateIndex + 1)];
+  if (move === "prev-station") task.assignedStation = stations[Math.max(0, stationIndex - 1)];
+  if (move === "next-station") task.assignedStation = stations[Math.min(stations.length - 1, stationIndex + 1)];
+  log(`已调整排期：${task.title} -> ${task.assignedStation} / ${task.scheduledDate}`);
+}
+
+function dropScheduledTask(id, station, date) {
+  const task = taskById(id);
+  if (!task) return;
+  const ctx = projectContext();
+  const check = taskReadinessCheck(task, ctx.projectMaterials);
+  if (check.readiness !== "可采集") {
+    task.assignedStation = "";
+    task.scheduledDate = "";
+    log(`${task.title} 当前不可采集，不能排入工位日历：${check.reason}`);
+    return;
+  }
+  task.assignedStation = station;
+  task.scheduledDate = date;
+  task.status = "已排期";
+  log(`已拖拽排期：${task.title} -> ${station} / ${date}`);
+}
+
+function releaseDispatches(orderId) {
+  const order = state.workOrders.find((item) => item.id === orderId);
+  if (!order) return;
+  const projectMaterials = state.materials.filter((item) => item.projectId === order.projectId);
+  if (!canReleaseWorkOrder(order, projectMaterials, taskMaterialLinks, state.schedulePlans)) {
+    registerReleaseBlocker(order);
+    log(`${order.title} 前置条件未完成，派工任务暂不生成。`);
+    return;
+  }
+  const projectTasks = tasksForWorkOrder(order);
+  let generated = 0;
+  let activated = 0;
+  let skipped = 0;
+  projectTasks.forEach((task, index) => {
+    const assignment = dispatchAssignment(order, index, projectTasks.length);
+    assignment.targetQuota = targetQuotaForOrderTask(order, task.id, projectTasks.length);
+    const existing = state.taskDispatches.find((dispatch) => dispatch.workOrderId === orderId && dispatch.taskId === task.id);
+    if (existing) {
+      if (["待生成", "异常", "已过期"].includes(existing.status)) {
+        Object.assign(existing, assignment, {
+          status: "待领取",
+          completedQuota: existing.status === "异常" ? existing.completedQuota : 0,
+        });
+        task.status = "采集中";
+        activated += 1;
+        return;
+      }
+      skipped += 1;
+      return;
+    }
+    state.taskDispatches.unshift({
+      id: `dispatch-local-${Date.now()}-${index}`,
+      projectId: order.projectId,
+      workOrderId: order.id,
+      taskId: task.id,
+      team: assignment.team,
+      assignee: assignment.assignee,
+      device: assignment.device,
+      status: "待领取",
+      taskInstanceId: "",
+      completedQuota: 0,
+      targetQuota: assignment.targetQuota,
+      issueId: "",
+    });
+    task.status = "采集中";
+    generated += 1;
+  });
+  order.status = "已下发";
+  openTaskDispatchPanel();
+  log(`已生成派工任务：新增 ${generated} 条，激活 ${activated} 条，跳过 ${skipped} 条；已交接给运营组长，可用“进入现场执行”查看。`);
+}
+
+function setProjectWeekFast(projectId = state.projectId) {
+  if (!state.fastWeekProjects.includes(projectId)) state.fastWeekProjects.push(projectId);
+  state.workOrders
+    .filter((order) => order.projectId === projectId && ["采集中", "已下发", "已发布"].includes(order.status))
+    .forEach((order) => {
+      order.completedQuota = order.plannedQuota;
+    });
+  log("已标记本周执行进度快，可从下周候补里提前提单。");
+}
+
+function advanceNextWeekTask(taskId, planId) {
+  const task = taskById(taskId);
+  const plan = schedulePlanById(planId);
+  if (!task || !plan) return;
+  if (!isProjectFastEnough(plan.projectId)) {
+    log("本周进度尚未确认提前完成，先标记本周已提前完成。");
+    return;
+  }
+  const candidatePlan = {
+    ...plan,
+    taskItems: [...(plan.taskItems ?? []), defaultScheduleTaskItem(task)],
+  };
+  const projectMaterials = state.materials.filter((item) => item.projectId === plan.projectId);
+  if (!taskMaterialReady(task.id, candidatePlan, projectMaterials, taskMaterialLinks)) {
+    log(`${task.title} 物料未齐套，暂不能提到本周。`);
+    return;
+  }
+  if (!(plan.taskItems ?? []).some((item) => item.taskId === task.id)) {
+    const item = defaultScheduleTaskItem(task);
+    item.status = "已提入本周";
+    plan.taskItems = [...(plan.taskItems ?? []), item];
+    plan.plannedQuota += item.weeklyQuota;
+    plan.plannedHours += item.plannedHours;
+  }
+  task.status = "已提入本周";
+  const orderId = `wo-advance-${task.id}`;
+  if (!state.workOrders.some((order) => order.id === orderId)) {
+    state.workOrders.unshift({
+      id: orderId,
+      code: `WO-ADV-${Date.now().toString().slice(-6)}`,
+      projectId: plan.projectId,
+      title: `追加：${task.title}`,
+      target: plan.executor,
+      plannedQuota: task.requiredQuota,
+      completedQuota: 0,
+      plannedHours: estimatePlanItemHours(task.requiredQuota),
+      status: "待发布",
+      blocker: "",
+      planId: plan.id,
+      taskIds: [task.id],
+      taskQuotas: { [task.id]: task.requiredQuota },
+    });
+  }
+  syncReleaseReadinessForProject(plan.projectId);
+  log(`已把 ${task.title} 提到本周，并生成追加工单。`);
+}
+
+function bulkDispatchAction(kind) {
+  const projectId = state.projectId;
+  let changed = 0;
+  state.taskDispatches
+    .filter((dispatch) => dispatch.projectId === projectId)
+    .forEach((dispatch, index) => {
+      if (kind === "requeue" && dispatch.status === "异常") {
+        dispatch.status = "待领取";
+        dispatch.assignee = "待重新分配";
+        changed += 1;
+      }
+      if (kind === "cancel" && ["待生成", "待领取"].includes(dispatch.status)) {
+        dispatch.status = "已取消";
+        changed += 1;
+      }
+      if (kind === "reassign" && dispatch.status !== "已取消") {
+        dispatch.assignee = `重派人员 ${index + 1}`;
+        changed += 1;
+      }
+      if (kind === "expire" && ["待生成", "待领取", "执行中"].includes(dispatch.status)) {
+        dispatch.status = "已过期";
+        changed += 1;
+      }
+    });
+  log(`批量派工任务：${bulkDispatchActionLabel(kind)}，已处理 ${changed} 条。`);
+}
+
+function bulkDispatchActionLabel(kind) {
+  return {
+    requeue: "异常任务已重新进入待领取",
+    cancel: "待生成任务已取消",
+    reassign: "任务已重新分配",
+    expire: "超时任务已标记过期",
+  }[kind] ?? "已更新";
+}
+
+function confirmWorkOrder(id) {
+  const order = state.workOrders.find((item) => item.id === id);
+  if (!order) return;
+  const activeDispatches = dispatchesForOrder(id).filter((dispatch) => !["待生成", "已取消", "已过期"].includes(dispatch.status));
+  order.status = "采集中";
+  state.moduleId = "execution";
+  log(`运营组长已接收工单：${order.title}；当前可领取派工任务 ${activeDispatches.length} 条。`);
+}
+
+function claimCollectionTask(taskId, title, dispatchId = "") {
+  const key = collectionActionKey(taskId, dispatchId);
+  if (!state.claimedCollectionTasks.includes(key)) state.claimedCollectionTasks.push(key);
+  const dispatch = dispatchById(dispatchId);
+  if (dispatch && ["待领取", "异常"].includes(dispatch.status)) dispatch.status = "执行中";
+  log(`已领取采集任务：${title}`);
+}
+
+function configureCollectionTask(taskId, title, dispatchId = "") {
+  const key = collectionActionKey(taskId, dispatchId);
+  if (!state.configuredCollectionTasks.includes(key)) state.configuredCollectionTasks.push(key);
+  log(`已保存采集配置：${title}`);
+}
+
+function startCollectionTask(taskId, title, dispatchId = "") {
+  const key = collectionActionKey(taskId, dispatchId);
+  if (!state.configuredCollectionTasks.includes(key)) {
+    log(`${title} 还没有完成采集配置。`);
+    return;
+  }
+  if (!state.startedCollectionTasks.includes(key)) state.startedCollectionTasks.push(key);
+  const dispatch = dispatchById(dispatchId);
+  if (dispatch && dispatch.status === "待领取") dispatch.status = "执行中";
+  log(`已进入采集任务：${title}`);
+}
+
+function submitExternalBatch() {
+  const task = byProject(tasks)[0];
+  const submission = {
+    id: `sub-local-${Date.now()}`,
+    projectId: state.projectId,
+    taskId: task?.id ?? "task-local",
+    batchId: `external-${Date.now()}`,
+    submitter: currentRole().name,
+    method: "百度网盘",
+    link: "https://pan.baidu.com/s/demo-batch",
+    accessCode: "8888",
+    expectedHours: 3,
+    fileCount: 8,
+    status: "质检中",
+  };
+  state.submissions.unshift(submission);
+  enqueueSubmissionReview(submission, "外部链接待抽样");
+  state.moduleId = "submissions";
+  log(`已登记外部交付：${submissionBatchLabel(submission)}；运营组长视角保留在数据提交，质检审核员会在标注与质检处理。`);
+}
+
+function enqueueSubmissionReview(submission, decision = "待抽样") {
+  if (state.reviews.some((review) => review.submissionId === submission.id)) return;
+  state.reviews.unshift({
+    id: `review-local-${Date.now()}-${state.reviews.length}`,
+    submissionId: submission.id,
+    taskId: submission.taskId,
+    status: "审核中",
+    reviewer: "质检员李",
+    decision,
+    reason: "",
+  });
+}
+
+function markTaskDispatchesSubmitted(taskId) {
+  const changedDispatches = state.taskDispatches.filter((dispatch) =>
+    dispatch.projectId === state.projectId
+    && dispatch.taskId === taskId
+    && ["待领取", "执行中", "异常"].includes(dispatch.status)
+  );
+  changedDispatches.forEach((dispatch) => {
+    dispatch.status = "已提交";
+    dispatch.completedQuota = dispatch.targetQuota;
+  });
+  const changedOrderIds = new Set(changedDispatches.map((dispatch) => dispatch.workOrderId));
+  changedOrderIds.forEach((orderId) => {
+    const order = state.workOrders.find((item) => item.id === orderId);
+    if (!order) return;
+    const completed = dispatchesForOrder(order.id).reduce((sum, item) => sum + item.completedQuota, 0);
+    order.completedQuota = Math.min(order.plannedQuota, completed);
+  });
+}
+
+function submitTaskVideoBatch(taskId) {
+  const task = tasks.find((item) => item.id === taskId && item.projectId === state.projectId);
+  if (!task) return;
+  const key = submissionUploadKey(taskId);
+  const files = state.submissionFiles[key] ?? [];
+  if (!files.length) {
+    log(`${task.title} 还没有可提交的视频文件。`);
+    return;
+  }
+  const submission = {
+    id: `sub-video-${Date.now()}`,
+    projectId: state.projectId,
+    taskId: task.id,
+    batchId: `video-${Date.now()}`,
+    submitter: currentRole().name,
+    method: "本地视频拖拽",
+    link: "",
+    accessCode: "",
+    expectedHours: Math.max(1, Math.round(files.length * (currentProject().kind === "field" ? 0.5 : 0.25))),
+    fileCount: files.length,
+    status: "质检中",
+  };
+  state.submissions.unshift(submission);
+  enqueueSubmissionReview(submission, "视频批次待抽样");
+  markTaskDispatchesSubmitted(task.id);
+  task.status = "质检审核中";
+  delete state.submissionFiles[key];
+  state.moduleId = "submissions";
+  log(`${task.title} 已按项目-任务提交 ${submission.fileCount} 个视频，批次进入质检。`);
+}
+
+function submitCollection(taskId = byProject(tasks)[0]?.id, dispatchId = "") {
+  const dispatch = dispatchById(dispatchId);
+  const task = tasks.find((item) => item.id === (dispatch?.taskId ?? taskId));
+  const key = collectionActionKey(task?.id ?? taskId, dispatchId);
+  if (!state.configuredCollectionTasks.includes(key)) {
+    log(`${task?.title ?? "采集任务"} 还没有完成采集配置，不能提交。`);
+    return;
+  }
+  if (!state.startedCollectionTasks.includes(key) && dispatch?.status !== "执行中") {
+    log(`${task?.title ?? "采集任务"} 还没有开始采集，不能直接提交。`);
+    return;
+  }
+  const submission = {
+    id: `sub-collector-${Date.now()}`,
+    projectId: state.projectId,
+    taskId: task?.id ?? taskId ?? "task-local",
+    batchId: `collect-${Date.now()}`,
+    submitter: "采集员",
+    method: "移动端上传",
+    link: "",
+    accessCode: "",
+    expectedHours: 1,
+    fileCount: 1,
+    status: "质检中",
+  };
+  state.submissions.unshift(submission);
+  enqueueSubmissionReview(submission, "采集批次待抽样");
+  if (dispatch) {
+    dispatch.status = "已提交";
+    dispatch.completedQuota = dispatch.targetQuota;
+    const order = state.workOrders.find((item) => item.id === dispatch.workOrderId);
+    if (order) {
+      const completed = dispatchesForOrder(order.id).reduce((sum, item) => sum + item.completedQuota, 0);
+      order.completedQuota = Math.min(order.plannedQuota, completed);
+    }
+  }
+  state.moduleId = "submissions";
+  log(`已提交采集批次：${submissionBatchLabel(submission)}；质检审核员会在标注与质检处理。`);
+}
+
+function approveSubmission(id) {
+  const submission = state.submissions.find((item) => item.id === id);
+  if (!submission) return;
+  submission.status = "通过";
+  state.reviews
+    .filter((review) => review.submissionId === id)
+    .forEach((review) => {
+      review.status = "通过";
+      review.decision = "通过";
+    });
+  log(`提交批次已通过：${submissionBatchLabel(submission)}。`);
+}
+
+function submitAnnotation(id) {
+  const job = state.annotationJobs.find((item) => item.id === id);
+  if (!job) return;
+  job.status = "已提交";
+  log(`标注任务 ${job.title} 已提交审核；当前仍保持 ${currentRole().name} 视角。`);
+}
+
+function returnAnnotation(id) {
+  const job = state.annotationJobs.find((item) => item.id === id);
+  if (!job) return;
+  job.status = "退回";
+  state.moduleId = "issues";
+  createIssue("标注退回", id, "任务管理员");
+}
+
+function retryUploadVerify(id) {
+  const submission = state.submissions.find((item) => item.id === id);
+  if (!submission) return;
+  submission.status = "质检中";
+  let review = state.reviews.find((item) => item.submissionId === id);
+  if (!review) {
+    review = {
+      id: `review-local-${Date.now()}`,
+      submissionId: submission.id,
+      taskId: submission.taskId,
+      status: "审核中",
+      reviewer: "质检员李",
+      decision: "重新校验入队",
+      reason: "",
+    };
+    state.reviews.unshift(review);
+  } else {
+    review.status = "审核中";
+    review.decision = "重新校验入队";
+    review.reason = "";
+  }
+  log(`上传批次已重新校验，等待质检：${submissionBatchLabel(submission)}。`);
+}
+
+function approveReview(id) {
+  const review = state.reviews.find((item) => item.id === id);
+  if (!review) return;
+  review.status = "通过";
+  review.decision = "通过";
+  review.reason = "";
+  const submission = state.submissions.find((item) => item.id === review.submissionId);
+  if (submission) submission.status = "通过";
+  log(`质检审核已通过：${reviewRecordLabel(review)}`);
+}
+
+function rejectReview(id) {
+  const review = state.reviews.find((item) => item.id === id);
+  if (!review) return;
+  const reason = (state.reviewRejectDrafts[id] ?? review.reason ?? "").trim();
+  if (!reason) {
+    log(`驳回前必须填写原因：${reviewRecordLabel(review)}`);
+    return;
+  }
+  review.status = "驳回";
+  review.decision = "需补采/返工";
+  review.reason = reason;
+  const submission = state.submissions.find((item) => item.id === review.submissionId);
+  if (submission) submission.status = "质检不通过";
+  state.moduleId = "task-intake";
+  state.taskOpsTab = "exceptions";
+  createIssue("质检驳回", id, "任务管理员", {
+    summary: `${submission ? submissionBatchLabel(submission) : reviewRecordLabel(review)}质检驳回需处理`,
+    evidence: review.reason,
+    nextAction: "任务管理员判断补采、返工或补链；处理完成后重开审核。",
+  });
+}
+
+function reopenReview(id) {
+  const review = state.reviews.find((item) => item.id === id);
+  if (!review) return;
+  review.status = "待处理";
+  review.decision = "重开审核";
+  review.reason = "运营确认需要重新审核，已回到待处理。";
+  const submission = state.submissions.find((item) => item.id === review.submissionId);
+  if (submission) submission.status = "质检中";
+  log(`质检已重开，重新进入待处理：${reviewRecordLabel(review)}`);
+}
+
+function updateScheduleTaskSelection(taskId, selected) {
+  if (!state.scheduleDraft) return;
+  const exists = state.scheduleDraft.taskItems.some((item) => item.taskId === taskId);
+  if (selected && !exists) {
+    const task = taskById(taskId);
+    if (task) state.scheduleDraft.taskItems.push(defaultScheduleTaskItem(task));
+  }
+  if (!selected) {
+    state.scheduleDraft.taskItems = state.scheduleDraft.taskItems.filter((item) => item.taskId !== taskId);
+  }
+}
+
+function updateScheduleTaskQuota(taskId, value) {
+  const item = state.scheduleDraft?.taskItems.find((entry) => entry.taskId === taskId);
+  if (!item) return;
+  item.weeklyQuota = parseScheduleQuota(value) || item.weeklyQuota;
+  item.plannedHours = estimatePlanItemHours(item.weeklyQuota);
+}
+
+function updateScheduleTaskPriority(taskId, value) {
+  const item = state.scheduleDraft?.taskItems.find((entry) => entry.taskId === taskId);
+  if (item) item.priority = value;
+}
+
+app.addEventListener("change", (event) => {
+  const target = event.target;
+  if (target?.dataset?.action === "submission-video-input") {
+    handleSubmissionVideoFiles(target.dataset.taskId, target.files);
+    target.value = "";
+    render();
+    return;
+  }
+  if (target?.dataset?.action === "material-photo-input") {
+    handleMaterialFiles(target.dataset.id, target.files);
+    target.value = "";
+    render();
+    return;
+  }
+  if (target?.dataset?.action === "task-import-input") {
+    simulateTaskImport(target.files);
+    target.value = "";
+    render();
+    return;
+  }
+  if (target?.dataset?.action === "issue-draft-input") {
+    if (target.dataset.field === "type") {
+      const relatedId = state.issueDraft.relatedId;
+      state.issueDraft = { ...issueDraftFromTemplate(target.value), relatedId };
+      render();
+      return;
+    }
+    state.issueDraft[target.dataset.field] = target.value;
+    return;
+  }
+  if (target?.dataset?.action === "schedule-draft-input") {
+    if (state.scheduleDraft) state.scheduleDraft[target.dataset.field] = target.value;
+    return;
+  }
+  if (target?.dataset?.action === "schedule-task-toggle") {
+    updateScheduleTaskSelection(target.dataset.taskId, target.checked);
+    render();
+    return;
+  }
+  if (target?.dataset?.action === "schedule-task-priority") {
+    updateScheduleTaskPriority(target.dataset.taskId, target.value);
+    render();
+    return;
+  }
+  if (target?.dataset?.action === "task-status-draft") {
+    state.taskStatusDrafts[target.dataset.id] = target.value;
+    render();
+    return;
+  }
+  if (target?.dataset?.action === "select-project") state.projectId = target.value;
+  if (target?.dataset?.action === "select-role-view") {
+    state.roleId = target.value;
+    state.moduleId = defaultModuleForRole();
+  }
+  if (target?.dataset?.action === "set-purchase-sort") state.purchaseSort = target.value;
+  if (target?.dataset?.action === "set-purchase-date-filter") {
+    state.purchaseDateFilter = target.value;
+    state.selectedPurchaseId = "";
+  }
+  render();
+});
+
+app.addEventListener("input", (event) => {
+  const target = event.target;
+  if (target?.dataset?.action === "annotation-search") {
+    state.annotationSearch = target.value;
+  } else if (target?.dataset?.action === "collector-search") {
+    state.collectorSearch = target.value;
+  } else if (target?.dataset?.action === "issue-draft-input") {
+    state.issueDraft[target.dataset.field] = target.value;
+    render();
+    const nextInput = app.querySelector(`[data-action="issue-draft-input"][data-field="${target.dataset.field}"]`);
+    if (nextInput && "setSelectionRange" in nextInput) {
+      nextInput.focus();
+      nextInput.setSelectionRange(target.value.length, target.value.length);
+    }
+    return;
+  } else if (target?.dataset?.action === "issue-resolution-input") {
+    const issue = state.issues.find((item) => item.id === target.dataset.id);
+    if (issue) issue.resolution = target.value;
+    render();
+    const nextInput = app.querySelector(`[data-action="issue-resolution-input"][data-id="${target.dataset.id}"]`);
+    if (nextInput) {
+      nextInput.focus();
+      nextInput.setSelectionRange(target.value.length, target.value.length);
+    }
+    return;
+  } else if (target?.dataset?.action === "review-reason-input") {
+    state.reviewRejectDrafts[target.dataset.id] = target.value;
+    render();
+    const nextInput = app.querySelector(`[data-action="review-reason-input"][data-id="${target.dataset.id}"]`);
+    if (nextInput) {
+      nextInput.focus();
+      nextInput.setSelectionRange(target.value.length, target.value.length);
+    }
+    return;
+  } else if (target?.dataset?.action === "schedule-draft-input") {
+    if (state.scheduleDraft) state.scheduleDraft[target.dataset.field] = target.value;
+    return;
+  } else if (target?.dataset?.action === "schedule-task-quota") {
+    updateScheduleTaskQuota(target.dataset.taskId, target.value);
+    return;
+  } else {
+    return;
+  }
+  render();
+  const searchInput = app.querySelector(`[data-action="${target.dataset.action}"]`);
+  if (searchInput) {
+    searchInput.focus();
+    searchInput.setSelectionRange(target.value.length, target.value.length);
+  }
+});
+
+app.addEventListener("dragover", (event) => {
+  const zone = event.target.closest('[data-dropzone="material-photo"], [data-dropzone="submission-video"], [data-schedule-drop="true"]');
+  if (!zone) return;
+  event.preventDefault();
+  zone.classList.add(zone.dataset.scheduleDrop ? "calendar-drop-target" : "dragging");
+});
+
+app.addEventListener("dragleave", (event) => {
+  const zone = event.target.closest('[data-dropzone="material-photo"], [data-dropzone="submission-video"], [data-schedule-drop="true"]');
+  if (!zone) return;
+  zone.classList.remove("dragging", "calendar-drop-target");
+});
+
+app.addEventListener("dragstart", (event) => {
+  const taskCard = event.target.closest("[data-schedule-task-id]");
+  if (!taskCard) return;
+  event.dataTransfer.setData("text/plain", taskCard.dataset.scheduleTaskId);
+  event.dataTransfer.effectAllowed = "move";
+  taskCard.classList.add("dragging-task");
+});
+
+app.addEventListener("dragend", () => {
+  app.querySelectorAll(".dragging-task, .calendar-drop-target").forEach((node) => {
+    node.classList.remove("dragging-task", "calendar-drop-target");
+  });
+});
+
+app.addEventListener("drop", (event) => {
+  const zone = event.target.closest('[data-dropzone="material-photo"], [data-dropzone="submission-video"], [data-schedule-drop="true"]');
+  if (!zone) return;
+  event.preventDefault();
+  zone.classList.remove("dragging", "calendar-drop-target");
+  if (zone.dataset.scheduleDrop) {
+    const taskId = event.dataTransfer.getData("text/plain");
+    if (taskId) dropScheduledTask(taskId, zone.dataset.station, zone.dataset.date);
+    render();
+    return;
+  }
+  if (zone.dataset.dropzone === "material-photo") handleMaterialFiles(zone.dataset.id, event.dataTransfer.files);
+  if (zone.dataset.dropzone === "submission-video") handleSubmissionVideoFiles(zone.dataset.taskId, event.dataTransfer.files);
+  render();
+});
+
+app.addEventListener("click", (event) => {
+  const target = event.target.closest("button[data-action]");
+  if (!target || target.disabled) return;
+  if (target.dataset.permission && !canUseAction(target.dataset.permission)) {
+    log(permissionDeniedMessage(target.dataset.permission));
+    render();
+    return;
+  }
+  const action = target.dataset.action;
+  const id = target.dataset.id;
+
+  if (action === "select-module") {
+    if (canAccessModule(id)) {
+      state.moduleId = id;
+    } else {
+      log(`${currentRole().name}不需要进入${modules.find((module) => module.id === id)?.name ?? id}。`);
+    }
+  }
+  if (action === "select-role" && roles.some((role) => role.id === id)) {
+    state.roleId = id;
+    state.moduleId = defaultModuleForRole();
+  }
+  if (action === "set-review-mode") state.annotationMode = id;
+  if (action === "set-task-ops-tab" && canAccessTaskOpsTab(id)) state.taskOpsTab = id;
+  if (action === "set-review-sort") state.annotationSort = id;
+  if (action === "toggle-review-active") state.annotationOnlyActive = !state.annotationOnlyActive;
+  if (action === "set-collector-sort") state.collectorSort = id;
+  if (action === "select-purchase") state.selectedPurchaseId = id;
+  if (action === "select-submission-task") state.selectedSubmissionTaskId = id;
+  if (action === "toggle-collector-available") state.collectorOnlyAvailable = !state.collectorOnlyAvailable;
+  if (action === "edit-schedule-plan") openScheduleEditor(id);
+  if (action === "save-schedule-plan") saveSchedulePlan(id);
+  if (action === "cancel-schedule-edit") cancelScheduleEditor();
+  if (action === "toggle-review-favorite") {
+    state.favoriteReviewCards = state.favoriteReviewCards.includes(id)
+      ? state.favoriteReviewCards.filter((item) => item !== id)
+      : [...state.favoriteReviewCards, id];
+  }
+  if (action === "jump") {
+    if (isCollectorReviewJump(target)) {
+      log("采集员只查看提交回执，质检审核由质检审核员处理。");
+      render();
+      return;
+    }
+    if (target.dataset.project) state.projectId = target.dataset.project;
+    if (target.dataset.role && roles.some((role) => role.id === target.dataset.role)) {
+      state.roleId = target.dataset.role;
+    }
+    if (target.dataset.taskTab && canAccessTaskOpsTab(target.dataset.taskTab)) {
+      state.taskOpsTab = target.dataset.taskTab;
+    }
+    if (target.dataset.module) {
+      if (canAccessModule(target.dataset.module)) {
+        state.moduleId = target.dataset.module;
+      } else {
+        log(`${currentRole().name}没有必要进入${modules.find((module) => module.id === target.dataset.module)?.name ?? target.dataset.module}，请切换对应角色视角。`);
+      }
+    } else if (target.dataset.role) {
+      state.moduleId = defaultModuleForRole();
+    }
+  }
+  if (action === "approve-task") {
+    const task = tasks.find((item) => item.id === id);
+    if (task) task.status = "可排期";
+    log("任务已审核通过，进入正式任务池。");
+  }
+  if (action === "confirm-candidate-extraction") confirmCandidateExtraction(id);
+  if (action === "refresh-task-pool") refreshTaskPoolReadiness();
+  if (action === "edit-task-status") editTaskStatus(id);
+  if (action === "save-task-status") saveTaskStatus(id);
+  if (action === "cancel-task-status-edit") {
+    state.editingTaskId = "";
+    delete state.taskStatusDrafts[id];
+  }
+  if (action === "batch-schedule-ready-tasks") batchScheduleReadyTasks();
+  if (action === "move-scheduled-task") moveScheduledTask(id, target.dataset.move);
+  if (action === "decide-candidate") decideCandidate(id, target.dataset.decision);
+  if (action === "mark-purchase") markPurchase(id);
+  if (action === "claim-purchase-task") claimPurchaseTask(id, target.dataset.title);
+  if (action === "repurchase-material") log(`已打开二次采购参考：${target.dataset.title}`);
+  if (action === "publish-work-order") publishWorkOrder(id);
+  if (action === "release-dispatches") releaseDispatches(id);
+  if (action === "complete-week-ahead") setProjectWeekFast();
+  if (action === "advance-next-week-task") advanceNextWeekTask(id, target.dataset.planId);
+  if (action === "bulk-dispatch-action") bulkDispatchAction(target.dataset.kind);
+  if (action === "confirm-work-order") confirmWorkOrder(id);
+  if (action === "resolve-material") resolveMaterial(id);
+  if (action === "claim-collection-task") claimCollectionTask(id, target.dataset.title, target.dataset.dispatchId);
+  if (action === "configure-collection-task") configureCollectionTask(id, target.dataset.title, target.dataset.dispatchId);
+  if (action === "start-collection-task") startCollectionTask(id, target.dataset.title, target.dataset.dispatchId);
+  if (action === "submit-external-batch") submitExternalBatch();
+  if (action === "submit-task-video-batch") submitTaskVideoBatch(target.dataset.taskId);
+  if (action === "submit-collection") submitCollection();
+  if (action === "submit-collection-task") submitCollection(id, target.dataset.dispatchId);
+  if (action === "start-annotation-card") log(`已打开标注任务：${target.dataset.title}`);
+  if (action === "start-review-card") log(`已打开审核任务：${target.dataset.title}`);
+  if (action === "retry-upload-verify") retryUploadVerify(id);
+  if (action === "approve-review") approveReview(id);
+  if (action === "reject-review") rejectReview(id);
+  if (action === "reopen-review") reopenReview(id);
+  if (action === "approve-submission") approveSubmission(id);
+  if (action === "reject-submission") {
+    state.moduleId = "issues";
+    createIssue("质检驳回", id, "任务管理员");
+  }
+  if (action === "submit-annotation") submitAnnotation(id);
+  if (action === "return-annotation") returnAnnotation(id);
+  if (action === "advance-issue") advanceIssue(id, target.dataset.status);
+  if (action === "notify-issue-owner") notifyIssueOwner(id);
+  if (action === "close-issue") closeIssue(id);
+  if (action === "apply-issue-template") {
+    state.issueDraft = issueDraftFromTemplate(target.dataset.type || "运营登记");
+    log(`已套用${state.issueDraft.type}登记模板。`);
+  }
+  if (action === "reset-issue-draft") state.issueDraft = issueDraftFromTemplate();
+  if (action === "create-issue-from-draft") {
+    createIssue(state.issueDraft.type, state.issueDraft.relatedId, state.issueDraft.owner, state.issueDraft);
+    state.issueDraft = issueDraftFromTemplate(state.issueDraft.type);
+  }
+  if (action === "create-lightweight-issue") createLightweightIssue();
+  if (action === "create-issue") createIssue(target.dataset.type || "运营登记");
+  if (action === "mock-log") log(target.dataset.message || "已执行演示操作。");
+
+  render();
+});
+
+render();

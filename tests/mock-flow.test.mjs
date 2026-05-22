@@ -1,0 +1,617 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  annotationJobs,
+  featureClosures,
+  issues,
+  journeySteps,
+  materials,
+  projects,
+  reviews,
+  roles,
+  schedulePlans,
+  submissions,
+  taskCandidates,
+  taskDispatches,
+  taskImportBatches,
+  taskMaterialLinks,
+  tasks,
+  workOrders,
+} from "../mock/mockData.mjs";
+import {
+  canReleaseWorkOrder,
+  featureClosureComplete,
+  flowClosed,
+  materialDemandForPlan,
+  materialRisk,
+  materialSummary,
+  planReleaseSummary,
+  projectIssues,
+  projectFlowClosed,
+  projectProgress,
+  roleClosureComplete,
+} from "../src/domain.mjs";
+import { readFileSync } from "node:fs";
+
+test("mock projects cover station and field collection modes", () => {
+  assert.ok(projects.some((project) => project.kind === "station"));
+  assert.ok(projects.some((project) => project.kind === "field"));
+  assert.ok(projects.every((project) => projectProgress(project) >= 0));
+});
+
+test("every role has a complete closure definition", () => {
+  assert.equal(roles.length, 7);
+  assert.ok(roles.every(roleClosureComplete));
+  assert.deepEqual(roles.map((role) => role.name), [
+    "运营管理层",
+    "任务管理员",
+    "运营组长",
+    "采集员",
+    "标注员",
+    "质检审核员",
+    "物料采购员",
+  ]);
+  assert.ok(roles.every((role) => role.scope && role.can.length > 0 && role.cannot.length > 0));
+  const collector = roles.find((role) => role.id === "collector");
+  assert.ok(collector.cannot.includes("确认运营组长工单"));
+  assert.ok(collector.cannot.includes("进入质检审核"));
+  assert.ok(collector.can.includes("提交采集数据"));
+});
+
+test("every core feature has owner, requirements, and completion criteria", () => {
+  assert.equal(featureClosures.length, 10);
+  assert.ok(featureClosures.every(featureClosureComplete));
+  assert.ok(featureClosures.some(([feature]) => feature === "问题处理"));
+  assert.ok(featureClosures.some(([feature]) => feature === "外部交付"));
+  assert.ok(featureClosures.some(([feature]) => feature === "标注工作台"));
+});
+
+test("main flow has all production-control stages", () => {
+  assert.deepEqual(journeySteps, [
+    "任务收集与审核",
+    "正式任务池",
+    "排期计划",
+    "物料准备检查",
+    "发布执行",
+    "提交与质检",
+    "问题处理",
+  ]);
+  assert.deepEqual(flowClosed({ tasks, schedulePlans, materials, workOrders, submissions, reviews, issues, annotationJobs }), {
+    hasTasks: true,
+    hasSchedule: true,
+    hasMaterialGate: true,
+    hasDispatch: true,
+    hasSubmission: true,
+    hasAnnotation: true,
+    hasReview: true,
+    hasIssueLoop: true,
+  });
+});
+
+test("each project has a concrete demo flow and valid references", () => {
+  const taskIds = new Set(tasks.map((task) => task.id));
+  const workOrderIds = new Set(workOrders.map((order) => order.id));
+  const submissionIds = new Set(submissions.map((submission) => submission.id));
+  const batchIds = new Set(taskImportBatches.map((batch) => batch.id));
+
+  projects.forEach((project) => {
+    assert.deepEqual(projectFlowClosed(project.id, { tasks, schedulePlans, materials, workOrders, taskDispatches, submissions, reviews, issues, annotationJobs }), {
+      hasTasks: true,
+      hasSchedule: true,
+      hasMaterialGate: true,
+      hasDispatch: true,
+      hasSubmission: true,
+      hasAnnotation: true,
+      hasReview: true,
+      hasIssueLoop: true,
+    });
+    assert.equal(project.submitted, project.pendingReview + project.passed);
+  });
+
+  taskDispatches.forEach((dispatch) => {
+    assert.ok(workOrderIds.has(dispatch.workOrderId), dispatch.id);
+    assert.ok(taskIds.has(dispatch.taskId), dispatch.id);
+  });
+  submissions.forEach((submission) => {
+    assert.ok(taskIds.has(submission.taskId), submission.id);
+  });
+  reviews.forEach((review) => {
+    assert.ok(taskIds.has(review.taskId), review.id);
+    assert.ok(submissionIds.has(review.submissionId), review.id);
+  });
+  taskCandidates.forEach((candidate) => {
+    assert.ok(batchIds.has(candidate.batchId), candidate.id);
+  });
+  taskImportBatches.forEach((batch) => {
+    const candidates = taskCandidates.filter((candidate) => candidate.batchId === batch.id);
+    assert.equal(batch.total, candidates.length, batch.id);
+    assert.equal(batch.candidateCount, candidates.length, batch.id);
+    assert.equal(batch.duplicateCount, candidates.filter((candidate) => candidate.status === "duplicate" || candidate.duplicateRisk === "高").length, batch.id);
+    assert.equal(batch.errorCount, candidates.filter((candidate) => candidate.validationErrors.length > 0).length, batch.id);
+  });
+});
+
+test("material gate blocks station work order until procurement and acceptance are complete", () => {
+  const blockedMaterial = materials.find((item) => item.id === "mat-vn-001");
+  const stationOrder = workOrders.find((item) => item.id === "wo-vn-001");
+  assert.equal(materialRisk(blockedMaterial), "blocked");
+  assert.equal(canReleaseWorkOrder(stationOrder, materials, taskMaterialLinks, schedulePlans), false);
+
+  const readyMaterials = materials.map((item) => item.projectId === "vn-tabletop"
+    ? { ...item, purchaseStatus: "已到货", acceptanceStatus: "已验收", stockQuantity: Math.max(item.stockQuantity ?? 0, 500) }
+    : item);
+  const readyOrder = { ...stationOrder, blocker: "" };
+  assert.equal(materialSummary(readyMaterials).blocked, 0);
+  assert.equal(canReleaseWorkOrder(readyOrder, readyMaterials, taskMaterialLinks, schedulePlans), true);
+});
+
+test("weekly plan aggregates shared materials and allows partial release", () => {
+  const plan = schedulePlans.find((item) => item.id === "plan-vn-week-21");
+  const projectMaterials = materials.filter((item) => item.projectId === "vn-tabletop");
+  const demandRows = materialDemandForPlan(plan, projectMaterials, taskMaterialLinks);
+  const sharedRow = demandRows.find((row) => row.materialId === "mat-vn-002");
+  const release = planReleaseSummary(plan, projectMaterials, taskMaterialLinks);
+  const readyOrder = workOrders.find((item) => item.id === "wo-vn-ready-001");
+  const blockedOrder = workOrders.find((item) => item.id === "wo-vn-001");
+
+  assert.equal(sharedRow.allocations.length, 3);
+  assert.equal(sharedRow.shortageQuantity, 0);
+  assert.ok(sharedRow.reservedQuantity > 0);
+  assert.equal(release.totalTaskCount, 5);
+  assert.equal(release.readyTaskCount, 3);
+  assert.equal(release.blockedTaskCount, 2);
+  assert.equal(canReleaseWorkOrder(readyOrder, projectMaterials, taskMaterialLinks, schedulePlans), true);
+  assert.equal(canReleaseWorkOrder(blockedOrder, projectMaterials, taskMaterialLinks, schedulePlans), false);
+});
+
+test("external delivery and quality rejection can flow into issues", () => {
+  const picoSubmission = submissions.find((item) => item.id === "sub-pico-001");
+  const picoReview = reviews.find((item) => item.submissionId === picoSubmission.id);
+  const picoIssues = projectIssues("pico-headset", issues);
+
+  assert.equal(picoSubmission.status, "质检不通过");
+  assert.equal(picoReview.status, "驳回");
+  assert.ok(picoIssues.some((issue) => issue.relatedId === picoReview.id));
+});
+
+test("issue handling captures required fields and explicit routing states", () => {
+  const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
+  const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+
+  assert.match(source, /const issueStatusFlow = \["待分派", "处理中", "待补采\/返工", "待复核", "已关闭"\]/);
+  assert.match(source, /const issueSourceTemplates/);
+  assert.match(source, /function renderIssueIntake/);
+  assert.match(source, /function renderIssueFlowGuide/);
+  assert.match(source, /function advanceIssue/);
+  assert.match(source, /action: "create-issue-from-draft"/);
+  assert.match(source, /action: "advance-issue"/);
+  ["来源环节", "关联对象", "问题类型", "严重等级", "影响范围", "证据/定位", "下一步处理", "关闭结论"].forEach((label) => {
+    assert.match(source, new RegExp(label));
+  });
+  ["impact", "evidence", "nextAction", "dueAt", "history"].forEach((field) => {
+    assert.ok(issues.every((issue) => field in issue));
+  });
+  assert.match(styles, /issue-workspace/);
+  assert.match(styles, /issue-status-flow/);
+  assert.match(styles, /issue-flow-panel\s*\{[^}]*grid-column:\s*1 \/ -1/s);
+  assert.doesNotMatch(styles, /issue-intake-panel\s*\{[^}]*position:\s*sticky/s);
+  assert.doesNotMatch(styles, /issue-list-panel\s*\{[^}]*grid-row:\s*span/s);
+});
+
+test("VN task-admin issue view follows lightweight registration and routing plan", () => {
+  const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
+  const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+
+  assert.match(source, /function isVnTaskAdminIssueView/);
+  assert.match(source, /function renderLightweightIssues/);
+  assert.match(source, /function renderLightweightIssueIntake/);
+  assert.match(source, /function renderLightweightRoutingPanel/);
+  assert.match(source, /function notifyIssueOwner/);
+  assert.match(source, /action: "create-lightweight-issue"/);
+  assert.match(source, /action: "notify-issue-owner"/);
+  ["VN 轻量问题登记", "系统自动带出上下文", "问题分类", "问题说明", "图片/证据", "指定处理人", "飞书通知只提醒责任人", "复杂流转后置"].forEach((label) => {
+    assert.match(source, new RegExp(label));
+  });
+  ["现场执行问题", "数据相关问题", "物料问题", "其他问题"].forEach((label) => {
+    assert.match(source, new RegExp(label));
+  });
+  assert.match(styles, /lightweight-issue-workspace/);
+  assert.match(styles, /issue-auto-context/);
+  assert.match(styles, /issue-minimal-form/);
+  assert.match(styles, /issue-route-grid/);
+  assert.match(styles, /issue-light-card/);
+});
+
+test("frontend uses module navigation with role journey jumps", () => {
+  const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
+  [
+    "dashboard",
+    "task-intake",
+    "schedule-dispatch",
+    "execution",
+    "materials",
+    "submissions",
+    "annotation-review",
+    "issues",
+    "system",
+  ].forEach((moduleId) => assert.match(source, new RegExp(moduleId)));
+  assert.match(source, /const roleJourneys/);
+  assert.match(source, /const leadRoleIds = \["ops-lead"\]/);
+  assert.match(source, /const leadModuleAccess = \["schedule-dispatch", "execution", "submissions", "annotation-review", "issues", "task-intake"\]/);
+  assert.match(source, /const roleModuleAccess/);
+  assert.match(source, /management: modules\.map\(\(module\) => module\.id\)/);
+  assert.match(source, /collector: \["execution", "submissions", "issues"\]/);
+  assert.match(source, /function accessibleModulesForRole/);
+  assert.match(source, /return ids\.map\(\(id\) => modules\.find/);
+  assert.match(source, /function ensureModuleForRole/);
+  assert.match(source, /accessibleModulesForRole\(state\.roleId\)/);
+  assert.match(source, /function renderRoleJourney/);
+  const renderShell = source.slice(source.indexOf("function render()"), source.indexOf("function renderSidebar()"));
+  assert.match(renderShell, /renderRoleJourney/);
+  assert.match(renderShell, /renderActivityLog/);
+  assert.doesNotMatch(source, /<summary>当前角色流程<\/summary>\s*\$\{renderRoleJourney\(\)\}/);
+  assert.match(source, /data-action="select-module"/);
+  assert.match(source, /data-action="jump"/);
+  assert.match(source, /data-role="ops-lead"/);
+  assert.match(source, /data-role="collector"/);
+  assert.match(source, /target\.dataset\.role/);
+  assert.match(source, /closest\("button\[data-action\]"\)/);
+  assert.doesNotMatch(source, /closest\("\[data-action\]"\)/);
+  assert.doesNotMatch(source, /function renderCollectorPage/);
+});
+
+test("primary navigation stays visually compact", () => {
+  const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
+  const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+  const sidebarSource = source.slice(source.indexOf("function renderSidebar()"), source.indexOf("function renderHeader"));
+  const headerSource = source.slice(source.indexOf("function renderHeader"), source.indexOf("function renderRoleJourney"));
+
+  assert.doesNotMatch(source, /summary: "一眼看/);
+  assert.doesNotMatch(source, /module\.summary/);
+  assert.doesNotMatch(sidebarSource, /<small>\$\{module\./);
+  assert.doesNotMatch(headerSource, /<p>\$\{module\./);
+  assert.doesNotMatch(source, /已隐藏 \$\{hiddenCount\}/);
+  assert.doesNotMatch(styles, /sidebar-hint/);
+});
+
+test("role identity only changes through explicit role controls and handoff jumps", () => {
+  const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
+
+  assert.match(source, /select-role-view/);
+  assert.match(source, /state\.roleId = target\.value/);
+  assert.match(source, /state\.moduleId = defaultModuleForRole\(\)/);
+  assert.doesNotMatch(source, /data-action="select-role"/);
+  assert.doesNotMatch(source, /role-chips/);
+  assert.doesNotMatch(source, /function renderSuggestedRoles/);
+  assert.doesNotMatch(source, /通常不在这个功能主操作/);
+  assert.match(source, /function openRoleModule/);
+  assert.match(source, /data-role="ops-lead"/);
+  assert.doesNotMatch(source, /state\.roleId\s*=\s*"[^"]+"/);
+  assert.doesNotMatch(source, /state\.roleId\s*=\s*'[^']+'/);
+});
+
+test("frontend renders role permissions as disabled guarded actions", () => {
+  const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
+  const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+
+  assert.match(source, /const actionPolicies/);
+  assert.match(source, /function actionButton/);
+  assert.match(source, /data-permission/);
+  assert.match(source, /disabled aria-disabled="true"/);
+  assert.match(source, /confirmWorkOrder: \{ label: "确认执行工单", roles: leadRoleIds \}/);
+  assert.match(source, /manageStations: \{ label: "管理工位和采集员", roles: leadRoleIds \}/);
+  assert.match(source, /claimCollectionTask: \{ label: "领取采集任务", roles: \["collector", \.\.\.leadRoleIds\] \}/);
+  assert.match(source, /configureCollectionTask: \{ label: "配置采集任务", roles: \["collector", \.\.\.leadRoleIds\] \}/);
+  assert.match(source, /startCollectionTask: \{ label: "开始采集任务", roles: \["collector", \.\.\.leadRoleIds\] \}/);
+  assert.match(source, /submitCollection: \{ label: "提交采集数据", roles: \["collector", \.\.\.leadRoleIds\] \}/);
+  assert.match(source, /submitAnnotation: \{ label: "提交标注", roles: \["annotator", \.\.\.leadRoleIds\] \}/);
+  assert.match(source, /reviewSubmission: \{ label: "通过或驳回提交", roles: \["reviewer"\] \}/);
+  assert.match(source, /updatePurchase: \{ label: "更新采购状态", roles: \["material"\] \}/);
+  assert.match(source, /if \(!target \|\| target\.disabled\) return/);
+  assert.match(styles, /button:disabled/);
+  assert.match(styles, /locked-action/);
+});
+
+test("ops lead merges internal and supplier lead capabilities", () => {
+  const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
+  const opsLead = roles.find((role) => role.id === "ops-lead");
+
+  ["提交任务清单", "采集提交", "登记外部交付", "提交标注", "补链或提交复核"].forEach((ability) => {
+    assert.ok(opsLead.can.includes(ability));
+  });
+  assert.match(source, /"ops-lead": leadModuleAccess/);
+  assert.match(source, /"annotation-review": \["annotator", "reviewer", \.\.\.leadRoleIds\]/);
+  assert.doesNotMatch(source, /team-lead/);
+  assert.doesNotMatch(source, /supplier-lead/);
+});
+
+test("collector workflow uses task cards with claim and configuration", () => {
+  const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
+  const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+
+  assert.match(source, /function renderCollectorTaskBoard/);
+  assert.match(source, /function renderCollectorTaskCard/);
+  assert.match(source, /collectionBacklogSamples/);
+  assert.match(source, /data-action="collector-search"/);
+  assert.match(source, /data-action="toggle-collector-available"/);
+  assert.match(source, /data-action="set-collector-sort"/);
+  assert.match(source, /action: "claim-collection-task"/);
+  assert.match(source, /action: "configure-collection-task"/);
+  assert.match(source, /action: "start-collection-task"/);
+  assert.match(source, /action: "submit-collection-task"/);
+  assert.match(source, /state\.roleId === "collector"/);
+  assert.match(styles, /collector-card-grid/);
+  assert.match(styles, /collector-task-card/);
+});
+
+test("collector cannot jump into quality review", () => {
+  const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
+  const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+
+  assert.match(source, /function isCollectorReviewJump/);
+  assert.match(source, /state\.roleId === "collector"[\s\S]*target\.dataset\.module === "annotation-review"[\s\S]*target\.dataset\.taskTab === "quality-review"/);
+  assert.match(source, /if \(isCollectorReviewJump\(target\)\) \{/);
+  assert.match(source, /采集员只查看提交回执，质检审核由质检审核员处理。/);
+  assert.match(source, /已流转给质检审核员，采集员不进入质检页。/);
+  assert.match(source, /质检由质检审核员处理，采集员只看回执状态。/);
+  assert.match(styles, /handoff-note/);
+});
+
+test("material buyer workflow has task queue and photo upload", () => {
+  const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
+  const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+
+  assert.match(source, /function renderMaterials/);
+  assert.match(source, /<h3>待采购<\/h3>/);
+  assert.match(source, /采购中验收/);
+  assert.match(source, /purchaseBacklogSamples/);
+  assert.match(source, /purchasedMaterialSamples/);
+  assert.match(source, /function buildPurchaseQueue/);
+  assert.match(source, /function renderPurchaseRow/);
+  assert.match(source, /function renderProcessingPurchaseItem/);
+  assert.match(source, /function renderArrivalUpload/);
+  assert.match(source, /function selectedPurchaseItemId/);
+  assert.match(source, /已采购/);
+  assert.match(source, /materialTaskTitle\(material\)/);
+  assert.match(source, /action: "claim-purchase-task"/);
+  assert.match(source, /action="select-purchase"/);
+  assert.match(source, /data-action="set-purchase-sort"/);
+  assert.match(source, /data-action="set-purchase-date-filter"/);
+  assert.match(source, /规格（可选）/);
+  assert.match(source, /待商品确认后补充/);
+  assert.match(source, /周计划需求/);
+  assert.match(source, /占用\/缺口/);
+  assert.match(source, /复用规则/);
+  assert.match(source, /采购链接/);
+  assert.match(source, /二次采购/);
+  assert.doesNotMatch(source, /预算/);
+  assert.doesNotMatch(source, /budget/);
+  assert.match(source, /到货照片/);
+  assert.match(source, /data-dropzone="material-photo"/);
+  assert.match(source, /data-action="material-photo-input"/);
+  assert.match(source, /function handleMaterialFiles/);
+  assert.match(source, /app\.addEventListener\("drop"/);
+  assert.match(source, /先上传到货照片/);
+  assert.match(styles, /upload-dropzone/);
+  assert.match(styles, /purchase-table/);
+  assert.match(styles, /purchase-row/);
+  assert.match(styles, /material-processing-panel/);
+  assert.match(styles, /processing-purchase-layout/);
+  assert.match(styles, /processing-purchase-item/);
+  assert.match(styles, /purchase-trace-row/);
+  assert.match(styles, /container-type: inline-size/);
+  assert.match(styles, /@container \(max-width: 1380px\)/);
+  assert.match(styles, /@container \(max-width: 760px\)/);
+  assert.match(styles, /optional-value/);
+  assert.match(styles, /purchased-item/);
+  assert.doesNotMatch(source, /material-upload-panel/);
+});
+
+test("data submission supports project-task video upload by ops lead", () => {
+  const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
+  const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+
+  assert.match(source, /submitTaskVideoBatch: \{ label: "提交任务视频批次", roles: leadRoleIds \}/);
+  assert.match(source, /selectedSubmissionTaskId/);
+  assert.match(source, /submissionFiles/);
+  assert.match(source, /function renderSubmissionUploadWorkbench/);
+  assert.match(source, /function renderSubmissionTaskOption/);
+  assert.match(source, /function handleSubmissionVideoFiles/);
+  assert.match(source, /function submitTaskVideoBatch/);
+  assert.match(source, /function enqueueSubmissionReview/);
+  assert.match(source, /function markTaskDispatchesSubmitted/);
+  assert.match(source, /按项目-任务提交/);
+  assert.match(source, /运营组长校验后提交到质检/);
+  assert.match(source, /data-action="select-submission-task"/);
+  assert.match(source, /data-dropzone="submission-video"/);
+  assert.match(source, /data-action="submission-video-input"/);
+  assert.match(source, /accept="video\/\*,\.mp4,\.mov,\.mkv,\.m4v,\.avi,\.webm"/);
+  assert.match(source, /action: "submit-task-video-batch"/);
+  assert.match(source, /method: "本地视频拖拽"/);
+  assert.match(source, /task\.status = "质检审核中"/);
+  assert.match(source, /if \(zone\.dataset\.dropzone === "submission-video"\) handleSubmissionVideoFiles/);
+  assert.match(styles, /submission-workspace/);
+  assert.match(styles, /submission-task-item/);
+  assert.match(styles, /submission-dropzone/);
+  assert.match(styles, /submission-file-list/);
+  assert.match(readme, /项目 -> 任务/);
+});
+
+test("module copy keeps role-specific surfaces discoverable inside the system", () => {
+  const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
+  ["采集提交与外部交付", "领取任务", "配置采集", "任务标注", "审核看板", "开始审核", "工位与采集员", "发布前检查", "保存计划", "任务包选择", "提前提单"].forEach((text) => {
+    assert.match(source, new RegExp(text));
+  });
+  assert.match(source, /review-card-grid/);
+  assert.match(source, /annotation-search/);
+  assert.match(source, /toggle-review-favorite/);
+  assert.match(source, /set-review-sort/);
+});
+
+test("schedule editing is visible and material gate auto releases after acceptance", () => {
+  const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
+  const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+  const materialRole = roles.find((role) => role.id === "material");
+
+  assert.match(source, /function renderScheduleEditor/);
+  assert.match(source, /function renderSchedulePlanTaskTable/);
+  assert.match(source, /action: "edit-schedule-plan"/);
+  assert.match(source, /action: "save-schedule-plan"/);
+  assert.match(source, /data-action="schedule-draft-input"/);
+  assert.match(source, /data-action="schedule-task-toggle"/);
+  assert.match(source, /data-action="schedule-task-quota"/);
+  assert.match(source, /周计划任务明细/);
+  assert.match(source, /action: "advance-next-week-task"/);
+  assert.match(source, /function advanceNextWeekTask/);
+  assert.match(source, /materialDemandForPlan/);
+  assert.match(source, /function renderGateMetrics/);
+  assert.match(source, /发布前物料明细/);
+  assert.match(source, /部分任务可发布，缺口异步采购/);
+  assert.match(source, /物料采购员无需再回排期确认/);
+  assert.match(source, /齐套 task 可以先生成工单/);
+  assert.match(source, /state\.schedulePlans/);
+  assert.match(source, /准备条件已通过，可由任务管理员发布/);
+  assert.match(source, /物料采购员无需再回排期确认/);
+  assert.match(source, /发布前检查已自动刷新/);
+  assert.match(source, /registerReleaseBlocker/);
+  assert.match(styles, /schedule-editor/);
+  assert.match(styles, /schedule-task-picker/);
+  assert.match(styles, /schedule-task-picker-table/);
+  assert.match(styles, /schedule-task-quota-input/);
+  assert.match(styles, /schedule-plan-metrics/);
+  assert.match(styles, /plan-task-table/);
+  assert.match(styles, /material-demand-list/);
+  assert.match(styles, /material-demand-table/);
+  assert.match(styles, /gate-metrics/);
+  assert.match(styles, /advance-task-panel/);
+  assert.match(styles, /gate-note/);
+  assert.deepEqual(materialRole.can, ["登记到货验收", "查看物料问题", "补充缺口处理结论"]);
+  assert.ok(!materialRole.scope.includes("发布暂停解除"));
+  assert.match(source, /"schedule-dispatch": \["task-admin", \.\.\.leadRoleIds\]/);
+  assert.match(source, /material: \["materials", "issues"\]/);
+  assert.doesNotMatch(source, /恢复发布/);
+});
+
+test("task management module contains complete task operations center demo", () => {
+  const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
+  const mockSource = readFileSync(new URL("../mock/mockData.mjs", import.meta.url), "utf8");
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  const userFacingSources = `${source}\n${mockSource}\n${readme}`;
+  const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+  const taskIntakeBlock = source.slice(source.indexOf("function renderTaskIntake"), source.indexOf("function renderTaskOpsBody"));
+
+  assert.ok(taskImportBatches.length >= 3);
+  assert.ok(taskCandidates.some((candidate) => candidate.duplicateRisk === "高"));
+  assert.ok(taskCandidates.some((candidate) => candidate.validationErrors.length > 0));
+  assert.ok(taskCandidates.some((candidate) => candidate.extractionStatus === "成功"));
+  assert.ok(taskCandidates.some((candidate) => candidate.extractionStatus === "失败"));
+  assert.ok(taskCandidates.some((candidate) => candidate.requiredFieldStatus === "缺失必要字段"));
+  assert.ok(taskCandidates.some((candidate) => candidate.decisionBand === "需人工审核"));
+  assert.ok(taskCandidates.some((candidate) => candidate.decisionBand === "不能做"));
+  assert.ok(taskCandidates.some((candidate) => candidate.materialMatchStatus === "未匹配"));
+  assert.ok(tasks.some((task) => task.collectionReadiness === "可采集"));
+  assert.ok(tasks.some((task) => task.collectionReadiness === "不可采集"));
+  assert.ok(taskDispatches.some((dispatch) => dispatch.status === "异常"));
+  ["批量导入", "抽取预览", "任务池", "工位日历", "批量排期", "上传 Excel", "人工修正", "刷新状态", "编辑状态", "任务块可直接拖动"].forEach((label) => {
+    assert.match(source, new RegExp(label));
+  });
+  ["总览", "导入查重", "任务审核", "下发工单", "上传回传", "质检审核", "异常闭环"].forEach((label) => {
+    assert.doesNotMatch(taskIntakeBlock, new RegExp(label));
+  });
+  ["生成派工任务", "派工任务进度", "派工接收与采集员", "当前项目没有派工任务"].forEach((label) => {
+    assert.match(source, new RegExp(label));
+  });
+  ["来源：外部任务清单", "外部任务编号", "等待质检", "任务名称/编号"].forEach((label) => {
+    assert.match(userFacingSources, new RegExp(label));
+  });
+  [
+    "生成 dispatches",
+    "dispatches 暂不生成",
+    "已生成 dispatches",
+    "批量派发动作",
+    "QC 队列",
+    "已入 QC 队列",
+    "外部任务 ID",
+    "任务 ID、批次",
+    "SLAM 轨迹",
+    "right_rgb",
+    "WO-260520-001 暂停发布",
+    "mat-vn-001 到货照片",
+    "review-pico-001 抽样",
+    "已执行 mock 操作",
+    "今日待处理",
+  ].forEach((label) => {
+    assert.doesNotMatch(userFacingSources, new RegExp(label));
+  });
+  [
+    "task-management-workbench",
+    "renderTaskManagementImport",
+    "renderTaskPoolSection",
+    "renderTaskScheduleSection",
+    "taskReadinessCheck",
+    "simulateTaskImport",
+    "confirmCandidateExtraction",
+    "refreshTaskPoolReadiness",
+    "batchScheduleReadyTasks",
+    "moveScheduledTask",
+    "dropScheduledTask",
+    "decideCandidate",
+    "releaseDispatches",
+    "dispatchAssignment",
+    "confirmWorkOrder",
+    "claimCollectionTask",
+    "bulkDispatchAction",
+    "retryUploadVerify",
+    "reopenReview",
+  ].forEach((symbol) => assert.match(source, new RegExp(symbol)));
+  assert.match(source, /reviewer: \["task-intake", "submissions", "annotation-review", "issues"\]/);
+  assert.match(source, /任务管理员待审核/);
+  assert.match(source, /任务管理员当前没有待审核候选任务/);
+  assert.match(source, /action: "decide-candidate"/);
+  assert.match(source, /action: "confirm-candidate-extraction"/);
+  assert.match(source, /action: "batch-schedule-ready-tasks"/);
+  assert.match(source, /data-action="move-scheduled-task"/);
+  assert.match(source, /draggable="true"/);
+  assert.match(source, /data-schedule-drop="true"/);
+  assert.match(source, /data-schedule-task-id/);
+  assert.match(source, /action: "release-dispatches"/);
+  assert.match(source, /action: "confirm-work-order"/);
+  assert.match(source, /data-role="ops-lead"/);
+  assert.match(source, /data-role="collector"/);
+  assert.match(source, /dispatch\.status = "已提交"/);
+  assert.match(source, /action: "retry-upload-verify"/);
+  assert.match(source, /action: "reopen-review"/);
+  assert.match(source, /驳回并回流/);
+  assert.match(source, /重开审核/);
+  assert.match(styles, /task-ops-center/);
+  assert.match(styles, /task-management-section/);
+  assert.match(styles, /extraction-preview-table/);
+  assert.match(styles, /task-pool-table/);
+  assert.match(styles, /station-calendar-grid/);
+  assert.match(styles, /calendar-drop-target/);
+  assert.match(styles, /dragging-task/);
+  assert.match(styles, /review-candidate-card/);
+  assert.match(styles, /dispatch-row/);
+});
+
+test("task admin stays scoped to task-management responsibilities", () => {
+  const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
+  const taskAdmin = roles.find((role) => role.id === "task-admin");
+
+  assert.equal(taskAdmin.entry, "任务管理");
+  assert.ok(taskAdmin.scope.includes("物料、采集、上传、标注、质检由对应角色处理"));
+  ["采购验收", "现场采集执行", "提交采集数据", "通过质检批次", "标注任务"].forEach((forbidden) => {
+    assert.ok(taskAdmin.cannot.includes(forbidden));
+  });
+  assert.match(source, /"task-admin": \["task-intake", "schedule-dispatch", "issues"\]/);
+  assert.match(source, /material: \["materials", "issues"\]/);
+  assert.match(source, /dashboard: \["management"\]/);
+  assert.match(source, /execution: \[\.\.\.leadRoleIds, "collector"\]/);
+  assert.match(source, /materials: \["material"\]/);
+  assert.match(source, /system: \["management"\]/);
+  assert.match(source, /\{ id: "uploads", label: "上传回传", roles: \["ops-lead", "reviewer"\] \}/);
+  assert.match(source, /\{ id: "quality-review", label: "质检审核", roles: \["ops-lead", "reviewer"\] \}/);
+  assert.doesNotMatch(source, /\["确认物料", "materials"/);
+  assert.doesNotMatch(source, /\["跟进现场", "execution"/);
+});
