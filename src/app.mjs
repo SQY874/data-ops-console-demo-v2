@@ -16,6 +16,7 @@ import {
   tasks,
   workOrders,
 } from "../mock/mockData.mjs";
+import { excelTaskPoolRows } from "../mock/excelTaskPoolRows.mjs";
 import {
   canReleaseWorkOrder,
   featureClosureComplete,
@@ -354,7 +355,25 @@ const state = {
   taskCandidates: structuredClone(taskCandidates),
   taskDispatches: structuredClone(taskDispatches),
   taskOpsTab: "overview",
+  taskManagementPage: "home",
+  taskPoolQuery: "",
+  taskPoolStatusFilter: "all",
+  taskPoolStationFilter: "all",
+  taskPoolMaterialFilter: "all",
+  taskPoolSopFilter: "all",
+  taskPoolSortKey: "id",
+  taskPoolSortDir: "asc",
+  selectedTaskPoolRowId: "30001",
   taskImportFileName: "",
+  singleTaskDraft: {
+    id: "",
+    title: "",
+    description: "",
+    materialId: "",
+    sop: "",
+  },
+  singleTaskMaterialQuery: "",
+  singleTaskSubmitted: false,
   editingTaskId: "",
   taskStatusDrafts: {},
   annotationSearch: "",
@@ -763,9 +782,9 @@ function saveSchedulePlan(id) {
 }
 
 function badgeClass(value) {
-  if (["已关闭", "已验收", "已确认", "已入库", "链接可用", "可发布", "通过", "已提交", "可用", "已发布", "已下发", "可提前", "已提入本周"].includes(value)) return "badge success";
+  if (["已关闭", "已验收", "已确认", "已入库", "链接可用", "可发布", "通过", "已提交", "可用", "已发布", "已下发", "可提前", "已提入本周", "已采集", "可采集"].includes(value)) return "badge success";
   if (["物料未就绪", "质检不通过", "驳回", "不可发布", "退回", "有问题", "待补采/返工"].includes(value)) return "badge danger";
-  if (["待处理", "待分派", "处理中", "待复核", "质检中", "质检审核中", "审核中", "待采购", "采购中", "待验收", "标注中", "待标注", "采集中", "待提交", "待拖入视频", "部分可发布", "下周候补", "待物料"].includes(value)) return "badge warning";
+  if (["待处理", "待分派", "处理中", "待复核", "质检中", "质检审核中", "审核中", "待采购", "采购中", "待验收", "标注中", "待标注", "采集中", "待提交", "待拖入视频", "部分可发布", "下周候补", "待物料", "未采集", "待排期", "缺SOP", "待审核"].includes(value)) return "badge warning";
   return "badge";
 }
 
@@ -953,6 +972,432 @@ function taskImportStageCounts(ctx) {
     review: ctx.projectCandidates.filter((candidate) => candidate.status === "pending" && candidate.decisionBand !== "不能做").length,
     blocked: ctx.projectCandidates.filter((candidate) => candidate.decisionBand === "不能做" || candidate.status === "duplicate").length,
   };
+}
+
+function resetSingleTaskDraft() {
+  state.singleTaskDraft = {
+    id: "",
+    title: "",
+    description: "",
+    materialId: "",
+    sop: "",
+  };
+  state.singleTaskMaterialQuery = "";
+  state.singleTaskSubmitted = false;
+}
+
+function singleTaskErrors(draft = state.singleTaskDraft) {
+  return {
+    id: draft.id.trim() ? "" : "请填写任务 ID",
+    title: draft.title.trim() ? "" : "请填写任务名称",
+    description: draft.description.trim() ? "" : "请填写任务描述",
+    materialId: draft.materialId ? "" : "请选择物料",
+  };
+}
+
+function requiredLabel(label) {
+  return `${escapeHtml(label)} <span class="required-star">*</span>`;
+}
+
+function singleTaskFieldError(errors, field) {
+  return state.singleTaskSubmitted && errors[field] ? `<small class="field-error">${escapeHtml(errors[field])}</small>` : "";
+}
+
+function singleTaskReadyToSave(errors = singleTaskErrors()) {
+  return Object.values(errors).every((error) => !error);
+}
+
+function materialSearchResults(ctx) {
+  const query = state.singleTaskMaterialQuery.trim().toLowerCase();
+  const selected = state.singleTaskDraft.materialId;
+  return ctx.projectMaterials
+    .filter((material) => {
+      if (!query) return material.id === selected || materialRisk(material) === "clear";
+      return [material.id, material.name, material.specification, material.reuseRule]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(query));
+    })
+    .sort((a, b) => {
+      const selectedWeight = (material) => material.id === selected ? 1 : 0;
+      const readyWeight = (material) => materialRisk(material) === "clear" ? 1 : 0;
+      return selectedWeight(b) - selectedWeight(a)
+        || readyWeight(b) - readyWeight(a)
+        || a.name.localeCompare(b.name, "zh-Hans-CN");
+    })
+    .slice(0, 8);
+}
+
+function renderMaterialSearchPicker(ctx, errors) {
+  const selected = ctx.projectMaterials.find((material) => material.id === state.singleTaskDraft.materialId);
+  const results = materialSearchResults(ctx);
+  return `
+    <div class="material-search-picker ${state.singleTaskSubmitted && errors.materialId ? "invalid" : ""}">
+      <div class="material-search-head">
+        <span>${requiredLabel("物料")}</span>
+        <small>搜索名称、规格、物料 ID 或复用规则后点选</small>
+      </div>
+      <input data-action="single-task-material-query" value="${escapeAttr(state.singleTaskMaterialQuery)}" placeholder="输入关键词搜索物料，例如 桌面、收纳盒、mat-vn-002" />
+      ${selected ? `
+        <div class="selected-material">
+          <span class="${badgeClass(materialRisk(selected) === "clear" ? "可用" : "待处理")}">${materialRisk(selected) === "clear" ? "可用" : "未就绪"}</span>
+          <strong>${escapeHtml(selected.name)}</strong>
+          <small>${escapeHtml(selected.id)} · ${escapeHtml(selected.specification)}</small>
+          <button class="secondary" data-action="clear-single-task-material">移除</button>
+        </div>
+      ` : ""}
+      ${singleTaskFieldError(errors, "materialId")}
+      <div class="material-search-results">
+        ${results.map((material) => `
+          <button class="${material.id === state.singleTaskDraft.materialId ? "selected" : ""}" data-action="select-single-task-material" data-id="${escapeAttr(material.id)}">
+            <span class="${badgeClass(materialRisk(material) === "clear" ? "可用" : "待处理")}">${materialRisk(material) === "clear" ? "可用" : "未就绪"}</span>
+            <strong>${escapeHtml(material.name)}</strong>
+            <small>${escapeHtml(material.id)} · ${escapeHtml(material.specification)}</small>
+          </button>
+        `).join("") || `<div class="empty-state">没有匹配物料，可换关键词或后续进入物料匹配。</div>`}
+      </div>
+    </div>
+  `;
+}
+
+function renderTaskManagementHome(ctx) {
+  const poolCounts = taskPoolCounts(excelTaskPoolRows);
+  return `
+    <section class="task-management-home" aria-label="桌面工位采集任务管理入口">
+      <article class="task-entry-hero">
+        <div>
+          <span class="section-kicker">桌面工位采集</span>
+          <h3>任务管理</h3>
+          <p>选择任务添加方式。任务池使用 mock/final_2000_tasks_v2.xlsx 的可采任务做演示数据源，单个录入和批量导入用于新增或修正任务。</p>
+        </div>
+      </article>
+      <div class="task-entry-grid">
+        <button class="task-entry-button" data-action="set-task-management-page" data-page="pool">
+          <span>任务池</span>
+          <small>${poolCounts.total} 条 Excel 任务，独立台账界面，支持锁定表头、表头筛选和排序。</small>
+        </button>
+        <button class="task-entry-button" data-action="set-task-management-page" data-page="single">
+          <span>单个任务录入</span>
+          <small>填写任务 ID、名称、描述、物料和可选 SOP。</small>
+        </button>
+        <button class="task-entry-button" data-action="set-task-management-page" data-page="batch">
+          <span>批量任务导入</span>
+          <small>使用 mock/final_2000_tasks_v2.xlsx 作为批量任务数据来源。</small>
+        </button>
+      </div>
+      <div class="task-entry-summary">
+        <span>Excel 任务：${poolCounts.total}</span>
+        <span>已采集：${poolCounts.collected}</span>
+        <span>未采集：${poolCounts.pending}</span>
+        <span>缺 SOP：${poolCounts.missingSop}</span>
+      </div>
+    </section>
+  `;
+}
+
+function renderSingleTaskEntry(ctx) {
+  const draft = state.singleTaskDraft;
+  const errors = singleTaskErrors(draft);
+  const canSave = singleTaskReadyToSave(errors);
+  return `
+    <section class="single-task-entry" aria-label="单个任务录入">
+      <div class="task-page-toolbar">
+        <button class="secondary" data-action="set-task-management-page" data-page="home">返回</button>
+        <div>
+          <span class="section-kicker">单个任务录入</span>
+          <h3>新增桌面工位采集任务</h3>
+        </div>
+      </div>
+      <article class="task-form-panel">
+        <div class="task-form-grid">
+          <label class="${state.singleTaskSubmitted && errors.id ? "invalid" : ""}"><span>${requiredLabel("任务 ID")}</span><input data-action="single-task-draft" data-field="id" value="${escapeAttr(draft.id)}" placeholder="例如 task-vn-new-001" />${singleTaskFieldError(errors, "id")}</label>
+          <label class="${state.singleTaskSubmitted && errors.title ? "invalid" : ""}"><span>${requiredLabel("任务名称")}</span><input data-action="single-task-draft" data-field="title" value="${escapeAttr(draft.title)}" placeholder="例如 打开面霜罐外盖" />${singleTaskFieldError(errors, "title")}</label>
+          <label class="wide ${state.singleTaskSubmitted && errors.description ? "invalid" : ""}"><span>${requiredLabel("任务描述")}</span><textarea data-action="single-task-draft" data-field="description" placeholder="描述动作、起止状态、采集目标和注意事项">${escapeHtml(draft.description)}</textarea>${singleTaskFieldError(errors, "description")}</label>
+          <div class="wide">
+            ${renderMaterialSearchPicker(ctx, errors)}
+          </div>
+          <label>SOP
+            <textarea data-action="single-task-draft" data-field="sop" placeholder="选填：采集步骤、镜头要求、失败判定等">${escapeHtml(draft.sop)}</textarea>
+          </label>
+        </div>
+        <div class="required-field-note">
+          <span>必填：任务 ID、任务名称、任务描述、物料</span>
+          <span>选填：SOP</span>
+        </div>
+        <div class="action-row">
+          ${actionButton({ label: "保存任务", action: "save-single-task", permission: "decideCandidate", disabledReason: canSave ? "" : "请先补齐必填字段。" })}
+          <button class="secondary" data-action="reset-single-task-draft">清空</button>
+        </div>
+      </article>
+    </section>
+  `;
+}
+
+function renderBatchTaskImportPage(ctx) {
+  return `
+    <section class="task-management-workbench">
+      <div class="task-page-toolbar">
+        <button class="secondary" data-action="set-task-management-page" data-page="home">返回</button>
+        <div>
+          <span class="section-kicker">批量任务导入</span>
+          <h3>Excel 任务导入</h3>
+        </div>
+      </div>
+      ${renderTaskManagementImport(ctx)}
+    </section>
+  `;
+}
+
+function taskPoolCounts(rows) {
+  return {
+    total: rows.length,
+    collected: rows.filter((row) => row.collectionStatus === "已采集").length,
+    pending: rows.filter((row) => row.collectionStatus !== "已采集").length,
+    missingSop: rows.filter((row) => !row.sop).length,
+    missingMaterial: rows.filter((row) => !row.materialList).length,
+    assignedStation: rows.filter((row) => row.workstation).length,
+  };
+}
+
+function taskPoolReadiness(row) {
+  if (!row.keepRecommendation) return "待审核";
+  if (!row.materialList) return "待物料";
+  if (!row.sop) return "缺SOP";
+  if (row.collectionStatus === "已采集") return "已采集";
+  if (row.workstation) return "可采集";
+  return "待排期";
+}
+
+function taskPoolStatusOptions() {
+  return [
+    { value: "all", label: "全部状态" },
+    ...Array.from(new Set(excelTaskPoolRows.map((row) => row.collectionStatus || "未采集")))
+      .sort((a, b) => a.localeCompare(b, "zh-Hans-CN"))
+      .map((status) => ({ value: status, label: status })),
+  ];
+}
+
+function taskPoolStationOptions() {
+  return [
+    { value: "all", label: "全部工位" },
+    { value: "unassigned", label: "未排工位" },
+    ...Array.from(new Set(excelTaskPoolRows.map((row) => row.workstation).filter(Boolean)))
+      .sort((a, b) => a.localeCompare(b, "zh-Hans-CN"))
+      .map((station) => ({ value: station, label: station })),
+  ];
+}
+
+function taskPoolMaterialOptions() {
+  return [
+    { value: "all", label: "全部物料" },
+    { value: "with-material", label: "有物料" },
+    { value: "missing-material", label: "缺物料" },
+  ];
+}
+
+function taskPoolSopOptions() {
+  return [
+    { value: "all", label: "全部 SOP" },
+    { value: "with-sop", label: "有 SOP" },
+    { value: "missing-sop", label: "缺 SOP" },
+  ];
+}
+
+function taskPoolSortValue(row, key) {
+  if (key === "id") return Number.parseInt(row.id, 10) || row.id;
+  if (key === "status") return row.collectionStatus || "";
+  if (key === "task") return row.summaryName || row.name || "";
+  if (key === "description") return row.standardDescription || "";
+  if (key === "material") return row.materialList || "";
+  if (key === "sop") return row.sop ? 1 : 0;
+  if (key === "station") return row.workstation || "";
+  if (key === "date") return row.collectedAt || "";
+  return row.id;
+}
+
+function compareTaskPoolRows(a, b) {
+  const direction = state.taskPoolSortDir === "desc" ? -1 : 1;
+  const left = taskPoolSortValue(a, state.taskPoolSortKey);
+  const right = taskPoolSortValue(b, state.taskPoolSortKey);
+  if (typeof left === "number" && typeof right === "number") return (left - right) * direction;
+  return String(left).localeCompare(String(right), "zh-Hans-CN", { numeric: true }) * direction;
+}
+
+function taskPoolFilteredRows() {
+  const query = state.taskPoolQuery.trim().toLowerCase();
+  return excelTaskPoolRows
+    .filter((row) => {
+      if (query) {
+        const haystack = [row.id, row.name, row.summaryName, row.standardDescription, row.materialList, row.sop, row.workstation]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(query)) return false;
+      }
+      if (state.taskPoolStatusFilter !== "all" && row.collectionStatus !== state.taskPoolStatusFilter) return false;
+      if (state.taskPoolStationFilter !== "all") {
+        const stationKey = row.workstation || "unassigned";
+        if (stationKey !== state.taskPoolStationFilter) return false;
+      }
+      if (state.taskPoolMaterialFilter === "with-material" && !row.materialList) return false;
+      if (state.taskPoolMaterialFilter === "missing-material" && row.materialList) return false;
+      if (state.taskPoolSopFilter === "with-sop" && !row.sop) return false;
+      if (state.taskPoolSopFilter === "missing-sop" && row.sop) return false;
+      return true;
+    })
+    .sort(compareTaskPoolRows);
+}
+
+function setTaskPoolSort(key) {
+  if (state.taskPoolSortKey === key) {
+    state.taskPoolSortDir = state.taskPoolSortDir === "asc" ? "desc" : "asc";
+  } else {
+    state.taskPoolSortKey = key;
+    state.taskPoolSortDir = "asc";
+  }
+}
+
+function resetTaskPoolFilters() {
+  state.taskPoolQuery = "";
+  state.taskPoolStatusFilter = "all";
+  state.taskPoolStationFilter = "all";
+  state.taskPoolMaterialFilter = "all";
+  state.taskPoolSopFilter = "all";
+}
+
+function renderTaskPoolHeader(key, label, control = "") {
+  const active = state.taskPoolSortKey === key;
+  const sortLabel = active ? (state.taskPoolSortDir === "asc" ? "升序" : "降序") : "排序";
+  return `
+    <div class="task-pool-th-stack">
+      <button class="${active ? "active" : ""}" data-action="set-task-pool-sort" data-key="${escapeAttr(key)}">
+        <span>${escapeHtml(label)}</span>
+        <small>${sortLabel}</small>
+      </button>
+      ${control}
+    </div>
+  `;
+}
+
+function renderTaskPoolFilterSelect(field, options, selectedValue) {
+  return `<select data-action="task-pool-filter" data-field="${escapeAttr(field)}">${selectOptions(options, selectedValue)}</select>`;
+}
+
+function renderTaskPoolStandalone() {
+  const rows = taskPoolFilteredRows();
+  const counts = taskPoolCounts(excelTaskPoolRows);
+  const filteredCounts = taskPoolCounts(rows);
+  const selected = rows.find((row) => row.id === state.selectedTaskPoolRowId) ?? rows[0] ?? null;
+  return `
+    <section class="task-pool-standalone" aria-label="桌面工位采集任务池">
+      <div class="task-page-toolbar">
+        <button class="secondary" data-action="set-task-management-page" data-page="home">返回</button>
+        <div>
+          <span class="section-kicker">mock/final_2000_tasks_v2.xlsx</span>
+          <h3>任务池</h3>
+        </div>
+      </div>
+      <div class="task-pool-ledger-summary">
+        ${metricCard("全部任务", counts.total, "Excel 可采任务")}
+        ${metricCard("当前结果", rows.length, "受表头筛选影响", rows.length !== counts.total ? "attention" : "")}
+        ${metricCard("已采集", filteredCounts.collected, "筛选结果内")}
+        ${metricCard("未采集", filteredCounts.pending, "筛选结果内", filteredCounts.pending ? "attention" : "")}
+        ${metricCard("缺 SOP", filteredCounts.missingSop, "需要补齐规范", filteredCounts.missingSop ? "attention" : "")}
+      </div>
+      <div class="task-pool-ledger-layout">
+        <article class="task-pool-ledger-panel">
+          <div class="task-pool-ledger-meta">
+            <strong>正式任务台账</strong>
+            <span>表头已锁定；筛选和排序集中在标题行。</span>
+            <button class="secondary" data-action="reset-task-pool-filters">清空筛选</button>
+          </div>
+          <div class="task-pool-ledger-scroll">
+            <table class="task-pool-ledger-table">
+              <thead>
+                <tr>
+                  <th>${renderTaskPoolHeader("status", "状态", renderTaskPoolFilterSelect("taskPoolStatusFilter", taskPoolStatusOptions(), state.taskPoolStatusFilter))}</th>
+                  <th>${renderTaskPoolHeader("task", "任务", `<input data-action="task-pool-query" value="${escapeAttr(state.taskPoolQuery)}" placeholder="搜任务、ID、物料、SOP" />`)}</th>
+                  <th>${renderTaskPoolHeader("description", "标准描述")}</th>
+                  <th>${renderTaskPoolHeader("material", "物料", renderTaskPoolFilterSelect("taskPoolMaterialFilter", taskPoolMaterialOptions(), state.taskPoolMaterialFilter))}</th>
+                  <th>${renderTaskPoolHeader("sop", "SOP", renderTaskPoolFilterSelect("taskPoolSopFilter", taskPoolSopOptions(), state.taskPoolSopFilter))}</th>
+                  <th>${renderTaskPoolHeader("station", "工位", renderTaskPoolFilterSelect("taskPoolStationFilter", taskPoolStationOptions(), state.taskPoolStationFilter))}</th>
+                  <th>${renderTaskPoolHeader("date", "采集时间")}</th>
+                  <th><span class="task-pool-action-head">操作</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows.map((row) => renderTaskPoolLedgerRow(row, selected?.id)).join("") || `<tr><td colspan="8">${empty("没有符合当前筛选条件的任务")}</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </article>
+        ${renderTaskPoolDetail(selected)}
+      </div>
+    </section>
+  `;
+}
+
+function renderTaskPoolLedgerRow(row, selectedId) {
+  const readiness = taskPoolReadiness(row);
+  return `
+    <tr class="${row.id === selectedId ? "selected" : ""}">
+      <td>
+        <span class="${badgeClass(row.collectionStatus)}">${escapeHtml(row.collectionStatus)}</span>
+        <small>${escapeHtml(readiness)}</small>
+      </td>
+      <td class="task-pool-task-cell">
+        <strong>${escapeHtml(row.summaryName || row.name)}</strong>
+        <small>#${escapeHtml(row.id)} · ${escapeHtml(row.name)}</small>
+      </td>
+      <td class="task-pool-desc-cell">${escapeHtml(row.standardDescription || "未填写标准描述")}</td>
+      <td class="task-pool-material-cell">${escapeHtml(row.materialList || "缺物料")}</td>
+      <td><span class="${badgeClass(row.sop ? "可用" : "待处理")}">${row.sop ? "有 SOP" : "缺 SOP"}</span></td>
+      <td>${escapeHtml(row.workstation || "未排工位")}</td>
+      <td>${escapeHtml(row.collectedAt || "未采集")}</td>
+      <td><button class="secondary" data-action="select-task-pool-row" data-id="${escapeAttr(row.id)}">查看</button></td>
+    </tr>
+  `;
+}
+
+function renderTaskPoolDetail(row) {
+  if (!row) {
+    return `
+      <aside class="task-pool-detail-panel">
+        ${empty("选择一条任务查看详情")}
+      </aside>
+    `;
+  }
+  return `
+    <aside class="task-pool-detail-panel" aria-label="任务详情">
+      <div class="task-pool-detail-head">
+        <span class="${badgeClass(row.collectionStatus)}">${escapeHtml(row.collectionStatus)}</span>
+        <span class="${badgeClass(taskPoolReadiness(row))}">${escapeHtml(taskPoolReadiness(row))}</span>
+        <h4>${escapeHtml(row.summaryName || row.name)}</h4>
+        <small>#${escapeHtml(row.id)} · ${escapeHtml(row.name)}</small>
+      </div>
+      <dl class="compact-dl task-pool-detail-dl">
+        <div><dt>工位</dt><dd>${escapeHtml(row.workstation || "未排工位")}</dd></div>
+        <div><dt>采集时间</dt><dd>${escapeHtml(row.collectedAt || "未采集")}</dd></div>
+        <div><dt>审核建议</dt><dd>${row.keepRecommendation ? "建议保留" : "待复核"}</dd></div>
+        <div><dt>物料图片</dt><dd>${row.hasMaterialImage ? "有" : "无"}</dd></div>
+      </dl>
+      <div class="task-pool-detail-block">
+        <strong>标准描述</strong>
+        <p>${escapeHtml(row.standardDescription || "未填写标准描述")}</p>
+      </div>
+      <div class="task-pool-detail-block">
+        <strong>物料清单</strong>
+        <p>${escapeHtml(row.materialList || "缺物料")}</p>
+      </div>
+      <div class="task-pool-detail-block">
+        <strong>SOP</strong>
+        <p>${escapeHtml(row.sop || "缺 SOP，发布前需要补齐采集步骤和失败判定。")}</p>
+      </div>
+      <div class="action-row">
+        <button data-action="jump" data-module="schedule-dispatch">去排期</button>
+        <button class="secondary" data-action="mock-log" data-message="已在任务池详情里标记该任务需要管理员复核。">标记复核</button>
+      </div>
+    </aside>
+  `;
 }
 
 function decisionBadgeLabel(value) {
@@ -1251,12 +1696,25 @@ function renderScheduleCalendarCell(ctx, station, date) {
 }
 
 function renderTaskIntake(ctx) {
+  if (ctx.project.id !== "vn-tabletop") {
+    ensureTaskOpsTabForRole();
+    const availableTabs = accessibleTaskOpsTabs();
+    return `
+      <section class="task-ops-center">
+        <div class="task-ops-tabs" aria-label="任务运营中心">
+          ${availableTabs.map((tab) => `
+            <button class="${state.taskOpsTab === tab.id ? "active" : "secondary"}" data-action="set-task-ops-tab" data-id="${tab.id}">${tab.label}</button>
+          `).join("")}
+        </div>
+        ${renderTaskOpsBody(ctx)}
+      </section>
+    `;
+  }
+  if (state.taskManagementPage === "pool") return renderTaskPoolStandalone(ctx);
+  if (state.taskManagementPage === "single") return renderSingleTaskEntry(ctx);
+  if (state.taskManagementPage === "batch") return renderBatchTaskImportPage(ctx);
   return `
-    <section class="task-management-workbench">
-      ${renderTaskManagementImport(ctx)}
-      ${renderTaskPoolSection(ctx)}
-      ${renderTaskScheduleSection(ctx)}
-    </section>
+    ${renderTaskManagementHome(ctx)}
   `;
 }
 
@@ -3961,6 +4419,54 @@ function simulateTaskImport(files) {
   log(`已读取 ${state.taskImportFileName}，系统已生成抽取预览。`);
 }
 
+function saveSingleTask() {
+  const draft = state.singleTaskDraft;
+  state.singleTaskSubmitted = true;
+  const errors = singleTaskErrors(draft);
+  const requiredMissing = Object.values(errors).filter(Boolean);
+  if (requiredMissing.length) {
+    log(`单个任务录入缺少必填字段：${requiredMissing.join("、")}。`);
+    return;
+  }
+  if (tasks.some((task) => task.id === draft.id.trim())) {
+    log(`任务 ID 已存在：${draft.id.trim()}。`);
+    return;
+  }
+  const newTask = {
+    id: draft.id.trim(),
+    externalTaskId: "",
+    projectId: "vn-tabletop",
+    title: draft.title.trim(),
+    description: draft.description.trim(),
+    sop: draft.sop.trim(),
+    sceneL1: "家庭",
+    sceneL2: "桌面",
+    action: draft.description.trim(),
+    requiredQuota: 100,
+    status: "可排期",
+    source: "内部录入",
+    constraintStatus: "通过",
+    constraintScore: 80,
+    decisionBand: "能做",
+    materialMatchStatus: "已匹配",
+    collectionReadiness: "不可采集",
+    readinessReason: "等待物料可用性检查",
+    assignedStation: "",
+    scheduledDate: "",
+  };
+  taskMaterialLinks.push({
+    taskId: newTask.id,
+    materialId: draft.materialId,
+    quantityPer100: 100,
+    lossFactor: 1.1,
+  });
+  refreshTaskReadiness(newTask, state.materials.filter((material) => material.projectId === "vn-tabletop"));
+  tasks.unshift(newTask);
+  resetSingleTaskDraft();
+  state.taskManagementPage = "home";
+  log(`已新增单个任务：${newTask.title}。`);
+}
+
 function confirmCandidateExtraction(id) {
   const candidate = state.taskCandidates.find((item) => item.id === id);
   if (!candidate) return;
@@ -4535,10 +5041,24 @@ app.addEventListener("change", (event) => {
     render();
     return;
   }
-  if (target?.dataset?.action === "select-project") state.projectId = target.value;
+  if (target?.dataset?.action === "task-pool-filter") {
+    state[target.dataset.field] = target.value;
+    state.selectedTaskPoolRowId = "";
+    render();
+    return;
+  }
+  if (target?.dataset?.action === "select-project") {
+    state.projectId = target.value;
+    state.taskManagementPage = "home";
+  }
   if (target?.dataset?.action === "select-role-view") {
     state.roleId = target.value;
     state.moduleId = defaultModuleForRole();
+    state.taskManagementPage = "home";
+  }
+  if (target?.dataset?.action === "single-task-draft") {
+    state.singleTaskDraft[target.dataset.field] = target.value;
+    if (state.singleTaskSubmitted) render();
   }
   if (target?.dataset?.action === "set-purchase-sort") state.purchaseSort = target.value;
   if (target?.dataset?.action === "set-purchase-date-filter") {
@@ -4554,6 +5074,36 @@ app.addEventListener("input", (event) => {
     state.annotationSearch = target.value;
   } else if (target?.dataset?.action === "collector-search") {
     state.collectorSearch = target.value;
+  } else if (target?.dataset?.action === "single-task-draft") {
+    state.singleTaskDraft[target.dataset.field] = target.value;
+    if (state.singleTaskSubmitted) {
+      render();
+      const nextInput = app.querySelector(`[data-action="single-task-draft"][data-field="${target.dataset.field}"]`);
+      if (nextInput) {
+        nextInput.focus();
+        nextInput.setSelectionRange(target.value.length, target.value.length);
+      }
+    }
+    return;
+  } else if (target?.dataset?.action === "single-task-material-query") {
+    state.singleTaskMaterialQuery = target.value;
+    render();
+    const nextInput = app.querySelector('[data-action="single-task-material-query"]');
+    if (nextInput) {
+      nextInput.focus();
+      nextInput.setSelectionRange(target.value.length, target.value.length);
+    }
+    return;
+  } else if (target?.dataset?.action === "task-pool-query") {
+    state.taskPoolQuery = target.value;
+    state.selectedTaskPoolRowId = "";
+    render();
+    const nextInput = app.querySelector('[data-action="task-pool-query"]');
+    if (nextInput) {
+      nextInput.focus();
+      nextInput.setSelectionRange(target.value.length, target.value.length);
+    }
+    return;
   } else if (target?.dataset?.action === "issue-draft-input") {
     state.issueDraft[target.dataset.field] = target.value;
     render();
@@ -4656,6 +5206,7 @@ app.addEventListener("click", (event) => {
   if (action === "select-module") {
     if (canAccessModule(id)) {
       state.moduleId = id;
+      if (id === "task-intake") state.taskManagementPage = "home";
     } else {
       log(`${currentRole().name}不需要进入${modules.find((module) => module.id === id)?.name ?? id}。`);
     }
@@ -4663,6 +5214,27 @@ app.addEventListener("click", (event) => {
   if (action === "select-role" && roles.some((role) => role.id === id)) {
     state.roleId = id;
     state.moduleId = defaultModuleForRole();
+    state.taskManagementPage = "home";
+  }
+  if (action === "set-task-management-page") state.taskManagementPage = target.dataset.page || "home";
+  if (action === "reset-single-task-draft") resetSingleTaskDraft();
+  if (action === "save-single-task") saveSingleTask();
+  if (action === "set-task-pool-sort") setTaskPoolSort(target.dataset.key);
+  if (action === "select-task-pool-row") state.selectedTaskPoolRowId = id;
+  if (action === "reset-task-pool-filters") {
+    resetTaskPoolFilters();
+    state.selectedTaskPoolRowId = "";
+  }
+  if (action === "select-single-task-material") {
+    const material = state.materials.find((item) => item.id === id);
+    if (material) {
+      state.singleTaskDraft.materialId = material.id;
+      state.singleTaskMaterialQuery = material.name;
+    }
+  }
+  if (action === "clear-single-task-material") {
+    state.singleTaskDraft.materialId = "";
+    state.singleTaskMaterialQuery = "";
   }
   if (action === "set-review-mode") state.annotationMode = id;
   if (action === "set-task-ops-tab" && canAccessTaskOpsTab(id)) state.taskOpsTab = id;

@@ -18,6 +18,7 @@ import {
   tasks,
   workOrders,
 } from "../mock/mockData.mjs";
+import { excelTaskPoolRows } from "../mock/excelTaskPoolRows.mjs";
 import {
   canReleaseWorkOrder,
   featureClosureComplete,
@@ -31,7 +32,7 @@ import {
   projectProgress,
   roleClosureComplete,
 } from "../src/domain.mjs";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 test("mock projects cover station and field collection modes", () => {
   assert.ok(projects.some((project) => project.kind === "station"));
@@ -500,7 +501,11 @@ test("task management module contains complete task operations center demo", () 
   const userFacingSources = `${source}\n${mockSource}\n${readme}`;
   const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
   const taskIntakeBlock = source.slice(source.indexOf("function renderTaskIntake"), source.indexOf("function renderTaskOpsBody"));
+  const vnHomeBlock = source.slice(source.indexOf("function renderTaskManagementHome"), source.indexOf("function renderSingleTaskEntry"));
 
+  assert.ok(existsSync(new URL("../mock/final_2000_tasks_v2.xlsx", import.meta.url)));
+  assert.ok(excelTaskPoolRows.length >= 2000);
+  assert.ok(excelTaskPoolRows.some((row) => row.name === "打开面霜罐外盖" && row.materialList === "面霜×1"));
   assert.ok(taskImportBatches.length >= 3);
   assert.ok(taskCandidates.some((candidate) => candidate.duplicateRisk === "高"));
   assert.ok(taskCandidates.some((candidate) => candidate.validationErrors.length > 0));
@@ -513,11 +518,14 @@ test("task management module contains complete task operations center demo", () 
   assert.ok(tasks.some((task) => task.collectionReadiness === "可采集"));
   assert.ok(tasks.some((task) => task.collectionReadiness === "不可采集"));
   assert.ok(taskDispatches.some((dispatch) => dispatch.status === "异常"));
-  ["批量导入", "抽取预览", "任务池", "工位日历", "批量排期", "上传 Excel", "人工修正", "刷新状态", "编辑状态", "任务块可直接拖动"].forEach((label) => {
+  ["任务池", "锁定表头", "表头筛选", "单个任务录入", "批量任务导入", "mock/final_2000_tasks_v2.xlsx", "任务 ID", "任务名称", "任务描述", "物料", "SOP", "必填：任务 ID、任务名称、任务描述、物料", "选填：SOP", "请填写任务 ID", "请填写任务名称", "请填写任务描述", "请选择物料", "请先补齐必填字段。", "搜索名称、规格、物料 ID 或复用规则后点选"].forEach((label) => {
     assert.match(source, new RegExp(label));
   });
+  ["抽取预览", "工位日历", "批量排期", "上传 Excel", "刷新状态", "编辑状态"].forEach((label) => {
+    assert.doesNotMatch(vnHomeBlock, new RegExp(label));
+  });
   ["总览", "导入查重", "任务审核", "下发工单", "上传回传", "质检审核", "异常闭环"].forEach((label) => {
-    assert.doesNotMatch(taskIntakeBlock, new RegExp(label));
+    assert.doesNotMatch(vnHomeBlock, new RegExp(label));
   });
   ["生成派工任务", "派工任务进度", "派工接收与采集员", "当前项目没有派工任务"].forEach((label) => {
     assert.match(source, new RegExp(label));
@@ -546,6 +554,14 @@ test("task management module contains complete task operations center demo", () 
   });
   [
     "task-management-workbench",
+    "renderTaskManagementHome",
+    "renderTaskPoolStandalone",
+    "renderTaskPoolLedgerRow",
+    "taskPoolFilteredRows",
+    "setTaskPoolSort",
+    "resetTaskPoolFilters",
+    "renderSingleTaskEntry",
+    "saveSingleTask",
     "renderTaskManagementImport",
     "renderTaskPoolSection",
     "renderTaskScheduleSection",
@@ -569,6 +585,18 @@ test("task management module contains complete task operations center demo", () 
   assert.match(source, /任务管理员待审核/);
   assert.match(source, /任务管理员当前没有待审核候选任务/);
   assert.match(source, /action: "decide-candidate"/);
+  assert.match(source, /action === "save-single-task"/);
+  assert.match(source, /action === "set-task-management-page"/);
+  assert.match(source, /data-action="single-task-draft"/);
+  assert.match(source, /data-action="single-task-material-query"/);
+  assert.match(source, /action === "select-single-task-material"/);
+  assert.match(source, /data-action="task-pool-query"/);
+  assert.match(source, /action === "set-task-pool-sort"/);
+  assert.match(source, /action === "select-task-pool-row"/);
+  assert.match(source, /action === "reset-task-pool-filters"/);
+  assert.match(source, /singleTaskErrors/);
+  assert.match(source, /singleTaskReadyToSave/);
+  assert.match(source, /required-star/);
   assert.match(source, /action: "confirm-candidate-extraction"/);
   assert.match(source, /action: "batch-schedule-ready-tasks"/);
   assert.match(source, /data-action="move-scheduled-task"/);
@@ -585,6 +613,15 @@ test("task management module contains complete task operations center demo", () 
   assert.match(source, /驳回并回流/);
   assert.match(source, /重开审核/);
   assert.match(styles, /task-ops-center/);
+  assert.match(styles, /task-entry-grid/);
+  assert.match(styles, /task-form-grid/);
+  assert.match(styles, /required-star/);
+  assert.match(styles, /field-error/);
+  assert.match(styles, /material-search-picker/);
+  assert.match(styles, /material-search-results/);
+  assert.match(styles, /task-pool-ledger-table/);
+  assert.match(styles, /task-pool-ledger-scroll/);
+  assert.match(styles, /position: sticky/);
   assert.match(styles, /task-management-section/);
   assert.match(styles, /extraction-preview-table/);
   assert.match(styles, /task-pool-table/);
