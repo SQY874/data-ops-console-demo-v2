@@ -595,6 +595,30 @@ stateDiagram-v2
 | `readiness_status` | string | 可发布、待物料、缺 SOP、阻塞 |
 | `block_reason` | text | 阻塞原因 |
 
+`schedule_plan_item.id` 和 `task_id` 的区别：
+
+- `task_id` 是任务主数据 ID，代表一个长期存在的采集任务，例如“马克杯按颜色分类”。
+- `schedule_plan_item.id` 是某个任务被放进某个排期计划后生成的计划行 ID，只在该计划内代表这一次排期安排。
+- 同一个 `task_id` 可以出现在多个周计划中，每个计划里的目标量、优先级、预计工时和阻塞原因都可能不同。
+- 工位日历 `schedule_assignment` 应关联到具体的 `schedule_plan_item.id`，这样能明确它属于哪一次排期，而不是只关联任务主数据。
+
+示例：
+
+```text
+task_id = task-vn-003
+任务名称 = 马克杯按颜色分类
+
+schedule_plan_item.id = item-week21-001
+plan_id = plan-week-21
+task_id = task-vn-003
+weekly_quota = 120
+
+schedule_plan_item.id = item-week22-008
+plan_id = plan-week-22
+task_id = task-vn-003
+weekly_quota = 200
+```
+
 #### 6.4.3 `schedule_assignment`
 
 | 字段 | 类型 | 说明 |
