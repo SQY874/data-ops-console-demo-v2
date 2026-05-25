@@ -17,6 +17,7 @@ import {
   workOrders,
 } from "../mock/mockData.mjs";
 import { excelTaskPoolRows } from "../mock/excelTaskPoolRows.mjs";
+import { taskWorkbookImportRows, taskWorkbookImportSheets } from "../mock/taskWorkbookImportMock.mjs";
 import {
   canReleaseWorkOrder,
   featureClosureComplete,
@@ -364,6 +365,9 @@ const state = {
   taskPoolSortKey: "id",
   taskPoolSortDir: "asc",
   selectedTaskPoolRowId: "30001",
+  batchImportSheet: "已分配A",
+  batchImportGroup: "all",
+  selectedBatchImportRowId: "vn-import-000001",
   taskImportFileName: "",
   singleTaskDraft: {
     id: "",
@@ -415,6 +419,10 @@ function currentModule() {
 
 function currentRole() {
   return roles.find((role) => role.id === state.roleId) ?? roles[0];
+}
+
+function isVnTabletopProject(ctx = projectContext()) {
+  return ctx.project.id === "vn-tabletop";
 }
 
 function taskById(taskId) {
@@ -797,10 +805,10 @@ function render() {
       ${renderSidebar()}
       <main>
         ${renderHeader(ctx)}
-        ${renderRoleJourney()}
-        ${renderActivityLog()}
+        ${isVnTabletopProject(ctx) ? "" : renderRoleJourney(ctx)}
+        ${isVnTabletopProject(ctx) ? "" : renderActivityLog()}
         ${renderModule(ctx)}
-        ${renderJourneyLibrary()}
+        ${renderJourneyLibrary(ctx)}
       </main>
     </div>
   `;
@@ -841,7 +849,7 @@ function renderSidebar() {
 function renderHeader(ctx) {
   const module = currentModule();
   return `
-    <header class="command-header">
+    <header class="command-header ${isVnTabletopProject(ctx) ? "vn-command-header" : ""}">
       <div>
         <h2>${module.name}</h2>
       </div>
@@ -857,25 +865,26 @@ function renderHeader(ctx) {
           ${roles.map((role) => `<option value="${role.id}" ${role.id === state.roleId ? "selected" : ""}>${role.name}</option>`).join("")}
         </select>
       </label>
-      <div class="header-metric">
+      ${isVnTabletopProject(ctx) ? "" : `<div class="header-metric">
         <span>完成</span>
         <strong>${projectProgress(ctx.project)}%</strong>
-      </div>
+      </div>`}
     </header>
   `;
 }
 
-function renderRoleJourney() {
+function renderRoleJourney(ctx) {
   const role = currentRole();
   const steps = roleJourneys[role.id] ?? [];
+  const vnTabletop = isVnTabletopProject(ctx);
   return `
-    <section class="journey-router" aria-label="当前角色流程">
+    <section class="journey-router ${vnTabletop ? "current-only" : ""}" aria-label="当前角色流程">
       <div class="journey-copy">
         <span>当前视角</span>
         <strong>${role.name}</strong>
-        <small>${role.doneWhen}</small>
+        ${vnTabletop ? "" : `<small>${role.doneWhen}</small>`}
       </div>
-      <div class="journey-steps">
+      ${vnTabletop ? "" : `<div class="journey-steps">
         ${steps.map(([label, moduleId, description], index) => `
           <button class="${moduleId === state.moduleId ? "active" : ""}" data-action="select-module" data-id="${moduleId}">
             <b>${index + 1}</b>
@@ -883,18 +892,19 @@ function renderRoleJourney() {
             <small>${description}</small>
           </button>
         `).join("")}
-      </div>
+      </div>`}
     </section>
   `;
 }
 
 function renderModule(ctx) {
+  const showModuleIntro = !(isVnTabletopProject(ctx) && state.moduleId === "task-intake");
   return `
     <section class="module-page">
       <div class="module-main">
-        <div class="module-intro">
+        ${showModuleIntro ? `<div class="module-intro">
           <h3>${moduleWorkTitle()}</h3>
-        </div>
+        </div>` : ""}
         ${renderModuleBody(ctx)}
       </div>
     </section>
@@ -1064,36 +1074,19 @@ function renderMaterialSearchPicker(ctx, errors) {
 }
 
 function renderTaskManagementHome(ctx) {
-  const poolCounts = taskPoolCounts(excelTaskPoolRows);
   return `
     <section class="task-management-home" aria-label="桌面工位采集任务管理入口">
-      <article class="task-entry-hero">
-        <div>
-          <span class="section-kicker">桌面工位采集</span>
-          <h3>任务管理</h3>
-          <p>选择任务添加方式。任务池使用 mock/final_2000_tasks_v2.xlsx 的可采任务做演示数据源，单个录入和批量导入用于新增或修正任务。</p>
-        </div>
-      </article>
       <div class="task-entry-grid">
-        <button class="task-entry-button" data-action="set-task-management-page" data-page="pool">
-          <span>任务池</span>
-          <small>${poolCounts.total} 条 Excel 任务，独立台账界面，支持锁定表头、表头筛选和排序。</small>
-        </button>
         <button class="task-entry-button" data-action="set-task-management-page" data-page="single">
           <span>单个任务录入</span>
           <small>填写任务 ID、名称、描述、目标有效时长、物料和可选 SOP。</small>
         </button>
         <button class="task-entry-button" data-action="set-task-management-page" data-page="batch">
           <span>批量任务导入</span>
-          <small>使用 mock/final_2000_tasks_v2.xlsx 作为批量任务数据来源。</small>
+          <small>上传任务表后预览抽取结果、物料匹配和异常行，确认后批量创建任务。</small>
         </button>
       </div>
-      <div class="task-entry-summary">
-        <span>Excel 任务：${poolCounts.total}</span>
-        <span>已采集：${poolCounts.collected}</span>
-        <span>未采集：${poolCounts.pending}</span>
-        <span>缺 SOP：${poolCounts.missingSop}</span>
-      </div>
+      ${renderTaskPoolLedger()}
     </section>
   `;
 }
@@ -1115,7 +1108,7 @@ function renderSingleTaskEntry(ctx) {
         <div class="task-form-grid">
           <label class="${state.singleTaskSubmitted && errors.id ? "invalid" : ""}"><span>${requiredLabel("任务 ID")}</span><input data-action="single-task-draft" data-field="id" value="${escapeAttr(draft.id)}" placeholder="例如 task-vn-new-001" />${singleTaskFieldError(errors, "id")}</label>
           <label class="${state.singleTaskSubmitted && errors.title ? "invalid" : ""}"><span>${requiredLabel("任务名称")}</span><input data-action="single-task-draft" data-field="title" value="${escapeAttr(draft.title)}" placeholder="例如 打开面霜罐外盖" />${singleTaskFieldError(errors, "title")}</label>
-          <label class="${state.singleTaskSubmitted && errors.targetEffectiveHours ? "invalid" : ""}"><span>${requiredLabel("目标有效时长（小时）")}</span><input type="number" min="0.1" step="0.1" data-action="single-task-draft" data-field="targetEffectiveHours" value="${escapeAttr(draft.targetEffectiveHours)}" placeholder="例如 3.5" />${singleTaskFieldError(errors, "targetEffectiveHours")}</label>
+          <label class="target-effective-hours-field ${state.singleTaskSubmitted && errors.targetEffectiveHours ? "invalid" : ""}"><span>${requiredLabel("目标有效时长（小时）")}</span><input type="number" min="0.1" step="0.1" data-action="single-task-draft" data-field="targetEffectiveHours" value="${escapeAttr(draft.targetEffectiveHours)}" placeholder="必填，例如 3.5" /><small>采集结果需要达到的有效视频时长，单位小时。</small>${singleTaskFieldError(errors, "targetEffectiveHours")}</label>
           <label class="wide ${state.singleTaskSubmitted && errors.description ? "invalid" : ""}"><span>${requiredLabel("任务描述")}</span><textarea data-action="single-task-draft" data-field="description" placeholder="描述动作、起止状态、采集目标和注意事项">${escapeHtml(draft.description)}</textarea>${singleTaskFieldError(errors, "description")}</label>
           <div class="wide">
             ${renderMaterialSearchPicker(ctx, errors)}
@@ -1138,17 +1131,238 @@ function renderSingleTaskEntry(ctx) {
 }
 
 function renderBatchTaskImportPage(ctx) {
+  const selectedSheet = taskWorkbookImportSheets.find((sheet) => sheet.name === state.batchImportSheet) ?? taskWorkbookImportSheets.find((sheet) => sheet.type === "task");
+  const rows = batchImportFilteredRows();
+  const selectedRow = rows.find((row) => row.id === state.selectedBatchImportRowId) ?? rows[0] ?? null;
+  const sheetRows = batchImportRowsForSheet();
+  const counts = batchImportGroupCounts(sheetRows);
+  const totalTaskRows = taskWorkbookImportSheets.filter((sheet) => sheet.type === "task").reduce((sum, sheet) => sum + sheet.rows, 0);
+  const importBlocker = counts.ready
+    ? ""
+    : counts.duration
+      ? "批量导入必须指定目标有效时长，缺失行不能导入。"
+      : "当前没有可直接导入的任务。";
   return `
-    <section class="task-management-workbench">
+    <section class="batch-import-workbench">
       <div class="task-page-toolbar">
         <button class="secondary" data-action="set-task-management-page" data-page="home">返回</button>
         <div>
           <span class="section-kicker">批量任务导入</span>
-          <h3>Excel 任务导入</h3>
+          <h3>任务表抽取预览</h3>
         </div>
       </div>
-      ${renderTaskManagementImport(ctx)}
+      <label class="upload-dropzone batch-import-dropzone" data-dropzone="batch-task-import">
+        <input type="file" accept=".xlsx,.xls,.csv" data-action="task-import-input" />
+        <span>拖拽 Excel 文件到这里，或点击选择文件</span>
+        <small>${state.taskImportFileName ? `当前文件：${escapeHtml(state.taskImportFileName)}` : "支持 .xlsx / .xls / .csv；批量导入必填：任务 ID、任务名称、任务描述、目标有效时长、物料。"}</small>
+      </label>
+      <div class="batch-import-summary">
+        <div><span>导入文件</span><strong>${escapeHtml(state.taskImportFileName || "mock/任务.xlsx")}</strong></div>
+        <div><span>任务明细</span><strong>${totalTaskRows}</strong></div>
+        <div><span>当前 Sheet</span><strong>${escapeHtml(selectedSheet?.name ?? "未选择")} · ${selectedSheet?.rows ?? 0} 行</strong></div>
+        <div><span>当前筛选</span><strong>${rows.length} / ${sheetRows.length} 行</strong></div>
+        <div><span>缺有效时长</span><strong>${counts.duration}</strong></div>
+        <div><span>待匹配物料</span><strong>${counts.material}</strong></div>
+      </div>
+      <div class="batch-import-layout">
+        <article class="batch-preview-panel">
+          <div class="batch-preview-topbar">
+            <div>
+              <span class="section-kicker">抽取预览</span>
+              <h4>任务明细</h4>
+            </div>
+            <div class="batch-group-tabs" aria-label="导入结果分组">
+              ${renderBatchGroupButton("all", "全部", counts.all)}
+              ${renderBatchGroupButton("ready", "可导入", counts.ready)}
+              ${renderBatchGroupButton("duration", "缺有效时长", counts.duration)}
+              ${renderBatchGroupButton("material", "物料待匹配", counts.material)}
+              ${renderBatchGroupButton("review", "需人工确认", counts.review)}
+              ${renderBatchGroupButton("duplicate", "疑似重复", counts.duplicate)}
+            </div>
+          </div>
+          <div class="batch-preview-table" role="table" aria-label="批量导入预览">
+            <div class="batch-preview-head" role="row">
+              <span>状态</span>
+              <span>来源</span>
+              <span>任务</span>
+              <span>目标有效时长</span>
+              <span>描述</span>
+              <span>物料</span>
+              <span>操作</span>
+            </div>
+            ${rows.map((row) => renderBatchPreviewRow(row, selectedRow?.id)).join("") || empty("当前分组没有任务")}
+          </div>
+          <div class="action-row">
+            ${actionButton({ label: "确认导入可导入任务", action: "confirm-batch-import", permission: "decideCandidate", disabledReason: importBlocker })}
+          </div>
+        </article>
+        <aside class="batch-side-panel" aria-label="批量导入辅助信息">
+          <article class="batch-sheet-panel">
+            <div class="task-subhead">
+              <strong>Sheet 识别</strong>
+              <small>任务总表只做统计核对</small>
+            </div>
+            <div class="batch-sheet-list">
+              ${taskWorkbookImportSheets.map((sheet) => renderBatchSheetCard(sheet)).join("")}
+            </div>
+          </article>
+          ${renderBatchImportDetail(selectedRow)}
+        </aside>
+      </div>
     </section>
+  `;
+}
+
+function batchImportRowsForSheet() {
+  return taskWorkbookImportRows.filter((row) => row.sourceSheet === state.batchImportSheet);
+}
+
+function batchImportFilteredRows() {
+  return batchImportRowsForSheet().filter((row) => state.batchImportGroup === "all" || batchRowGroup(row) === state.batchImportGroup);
+}
+
+function batchImportGroupCounts(rows) {
+  return {
+    all: rows.length,
+    ready: rows.filter((row) => batchRowGroup(row) === "ready").length,
+    duration: rows.filter((row) => batchRowGroup(row) === "duration").length,
+    material: rows.filter((row) => batchRowGroup(row) === "material").length,
+    review: rows.filter((row) => batchRowGroup(row) === "review").length,
+    duplicate: rows.filter((row) => batchRowGroup(row) === "duplicate").length,
+  };
+}
+
+function batchRowTargetEffectiveHours(row) {
+  const value = Number.parseFloat(row.normalized?.targetEffectiveHours ?? row.targetEffectiveHours);
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+function batchRowMissingTargetEffectiveHours(row) {
+  return !batchRowTargetEffectiveHours(row);
+}
+
+function batchRowGroup(row) {
+  if (batchRowMissingTargetEffectiveHours(row)) return "duration";
+  return row.group;
+}
+
+function batchRowFieldStatus(row) {
+  return batchRowMissingTargetEffectiveHours(row) ? "缺少目标有效时长" : row.fieldStatus;
+}
+
+function batchSheetComputedStatus(sheet) {
+  if (sheet.type !== "task") {
+    return { label: "不导入", badgeValue: "不可发布" };
+  }
+  const rows = taskWorkbookImportRows.filter((row) => row.sourceSheet === sheet.name);
+  const counts = batchImportGroupCounts(rows);
+  if (!rows.length) return { label: "无任务", badgeValue: "待处理" };
+  if (counts.ready === rows.length) return { label: "全部通过", badgeValue: "可用" };
+  if (counts.ready > 0) return { label: "部分需处理", badgeValue: "待处理" };
+  if (counts.duration > 0) return { label: "缺有效时长", badgeValue: "待处理" };
+  if (counts.review > 0) return { label: "需确认", badgeValue: "待处理" };
+  if (counts.material > 0) return { label: "待匹配", badgeValue: "待处理" };
+  if (counts.duplicate > 0) return { label: "疑似重复", badgeValue: "不可发布" };
+  return { label: "不可导入", badgeValue: "不可发布" };
+}
+
+function batchGroupLabel(group) {
+  return {
+    ready: "可导入",
+    duration: "缺有效时长",
+    material: "物料待匹配",
+    review: "需人工确认",
+    duplicate: "疑似重复",
+  }[group] ?? "待处理";
+}
+
+function batchGroupBadgeValue(group) {
+  return {
+    ready: "可用",
+    duration: "待处理",
+    material: "待处理",
+    review: "待处理",
+    duplicate: "不可发布",
+  }[group] ?? "待处理";
+}
+
+function renderBatchSheetCard(sheet) {
+  const active = sheet.name === state.batchImportSheet;
+  const selectable = sheet.type === "task";
+  const status = batchSheetComputedStatus(sheet);
+  const content = `
+    <span class="${badgeClass(status.badgeValue)}">${escapeHtml(status.label)}</span>
+    <strong>${escapeHtml(sheet.name)}</strong>
+    <small>${sheet.rows} 行 · ${escapeHtml(sheet.note)}</small>
+  `;
+  return selectable
+    ? `<button class="batch-sheet-card ${active ? "active" : ""}" data-action="set-batch-import-sheet" data-id="${escapeAttr(sheet.name)}">${content}</button>`
+    : `<div class="batch-sheet-card disabled">${content}</div>`;
+}
+
+function renderBatchGroupButton(id, label, count) {
+  return `
+    <button class="${state.batchImportGroup === id ? "active" : ""}" data-action="set-batch-import-group" data-id="${escapeAttr(id)}">
+      <span>${escapeHtml(label)}</span>
+      <strong>${count}</strong>
+    </button>
+  `;
+}
+
+function renderBatchPreviewRow(row, selectedId) {
+  const targetEffectiveHours = batchRowTargetEffectiveHours(row);
+  return `
+    <div class="batch-preview-row ${row.id === selectedId ? "selected" : ""}" role="row">
+      <span class="${badgeClass(batchGroupBadgeValue(batchRowGroup(row)))}">${escapeHtml(batchGroupLabel(batchRowGroup(row)))}</span>
+      <small>${escapeHtml(row.sourceSheet)} · 第 ${row.rowNumber} 行</small>
+      <div class="task-row-main">
+        <strong>${escapeHtml(row.normalized.title)}</strong>
+        <small>${escapeHtml(row.space)} · ${escapeHtml(row.normalized.taskId)}</small>
+      </div>
+      <small class="${targetEffectiveHours ? "" : "field-error-inline"}">${targetEffectiveHours ? `${targetEffectiveHours} 小时` : "待补充"}</small>
+      <small>${escapeHtml(row.normalized.description)}</small>
+      <div class="task-row-main">
+        <span class="${badgeClass(row.materialStatus === "已匹配" ? "可用" : "待处理")}">${escapeHtml(row.materialStatus)}</span>
+        <small>${escapeHtml(row.normalized.material || row.materialCandidates.join("、") || "未抽取")}</small>
+      </div>
+      <button class="secondary" data-action="select-batch-import-row" data-id="${escapeAttr(row.id)}">详情</button>
+    </div>
+  `;
+}
+
+function renderBatchImportDetail(row) {
+  if (!row) {
+    return `<aside class="batch-import-detail">${empty("选择一条任务查看详情")}</aside>`;
+  }
+  return `
+    <aside class="batch-import-detail" aria-label="导入任务详情">
+      <div class="task-pool-detail-head">
+        <span class="${badgeClass(batchGroupBadgeValue(row.group))}">${escapeHtml(batchGroupLabel(row.group))}</span>
+        <h4>${escapeHtml(row.normalized.title)}</h4>
+        <small>${escapeHtml(row.sourceSheet)} · 第 ${row.rowNumber} 行 · ${escapeHtml(row.normalized.taskId)}</small>
+      </div>
+      <dl class="compact-dl task-pool-detail-dl">
+        <div><dt>正式任务ID</dt><dd>${escapeHtml(row.normalized.taskId)}</dd></div>
+        <div><dt>场景</dt><dd>${escapeHtml(row.space)}</dd></div>
+        <div><dt>目标有效时长</dt><dd>${batchRowTargetEffectiveHours(row) ? `${batchRowTargetEffectiveHours(row)} 小时` : "待补充"}</dd></div>
+        <div><dt>字段状态</dt><dd>${escapeHtml(batchRowFieldStatus(row))}</dd></div>
+        <div><dt>物料状态</dt><dd>${escapeHtml(row.materialStatus)}</dd></div>
+      </dl>
+      ${batchRowMissingTargetEffectiveHours(row) ? `<div class="handoff-note">批量导入必须指定目标有效时长；补齐后才能进入可导入任务。</div>` : ""}
+      <div class="task-pool-detail-block">
+        <strong>任务描述</strong>
+        <p>${escapeHtml(row.normalized.description)}</p>
+      </div>
+      <div class="task-pool-detail-block">
+        <strong>物料候选</strong>
+        <p>${escapeHtml(row.materialCandidates.join("、") || "未抽取到候选物料")}</p>
+      </div>
+      <div class="task-pool-detail-block muted-block">
+        <strong>原始任务目标（不入正式字段）</strong>
+        <p>${escapeHtml(row.taskGoal)}</p>
+      </div>
+      ${row.duplicateHint ? `<div class="handoff-note">${escapeHtml(row.duplicateHint)}</div>` : ""}
+    </aside>
   `;
 }
 
@@ -1287,20 +1501,13 @@ function renderTaskPoolFilterSelect(field, options, selectedValue) {
   return `<select data-action="task-pool-filter" data-field="${escapeAttr(field)}">${selectOptions(options, selectedValue)}</select>`;
 }
 
-function renderTaskPoolStandalone() {
+function renderTaskPoolLedger() {
   const rows = taskPoolFilteredRows();
   const counts = taskPoolCounts(excelTaskPoolRows);
   const filteredCounts = taskPoolCounts(rows);
   const selected = rows.find((row) => row.id === state.selectedTaskPoolRowId) ?? rows[0] ?? null;
   return `
-    <section class="task-pool-standalone" aria-label="桌面工位采集任务池">
-      <div class="task-page-toolbar">
-        <button class="secondary" data-action="set-task-management-page" data-page="home">返回</button>
-        <div>
-          <span class="section-kicker">mock/final_2000_tasks_v2.xlsx</span>
-          <h3>任务池</h3>
-        </div>
-      </div>
+    <section class="task-pool-standalone task-pool-main" aria-label="任务池">
       <div class="task-pool-ledger-summary">
         ${metricCard("全部任务", counts.total, "Excel 可采任务")}
         ${metricCard("当前结果", rows.length, "受表头筛选影响", rows.length !== counts.total ? "attention" : "")}
@@ -1312,7 +1519,7 @@ function renderTaskPoolStandalone() {
         <article class="task-pool-ledger-panel">
           <div class="task-pool-ledger-meta">
             <strong>正式任务台账</strong>
-            <span>表头已锁定；筛选和排序集中在标题行。</span>
+            <span>数据源：mock/final_2000_tasks_v2.xlsx；表头已锁定，筛选和排序集中在标题行。</span>
             <button class="secondary" data-action="reset-task-pool-filters">清空筛选</button>
           </div>
           <div class="task-pool-ledger-scroll">
@@ -1574,12 +1781,13 @@ function renderExtractionPreviewRow(candidate) {
   `;
 }
 
-function renderTaskPoolSection(ctx) {
+function renderTaskPoolSection(ctx, options = {}) {
+  const kicker = options.standalone ? "正式任务池" : "Section 2";
   return `
     <article class="task-management-section" aria-labelledby="task-pool-title">
       <div class="task-section-head">
         <div>
-          <span class="section-kicker">Section 2</span>
+          <span class="section-kicker">${kicker}</span>
           <h3 id="task-pool-title">任务池</h3>
           <p>审核通过后进入任务池；保存状态前重新运行 constraint check 和物料 availability check。</p>
         </div>
@@ -1715,7 +1923,6 @@ function renderTaskIntake(ctx) {
       </section>
     `;
   }
-  if (state.taskManagementPage === "pool") return renderTaskPoolStandalone(ctx);
   if (state.taskManagementPage === "single") return renderSingleTaskEntry(ctx);
   if (state.taskManagementPage === "batch") return renderBatchTaskImportPage(ctx);
   return `
@@ -3927,7 +4134,8 @@ function renderSystem() {
   `;
 }
 
-function renderJourneyLibrary() {
+function renderJourneyLibrary(ctx) {
+  if (isVnTabletopProject(ctx)) return "";
   return `
     <footer class="journey-library" id="journey">
       <details>
@@ -5156,14 +5364,14 @@ app.addEventListener("input", (event) => {
 });
 
 app.addEventListener("dragover", (event) => {
-  const zone = event.target.closest('[data-dropzone="material-photo"], [data-dropzone="submission-video"], [data-schedule-drop="true"]');
+  const zone = event.target.closest('[data-dropzone="material-photo"], [data-dropzone="submission-video"], [data-dropzone="batch-task-import"], [data-schedule-drop="true"]');
   if (!zone) return;
   event.preventDefault();
   zone.classList.add(zone.dataset.scheduleDrop ? "calendar-drop-target" : "dragging");
 });
 
 app.addEventListener("dragleave", (event) => {
-  const zone = event.target.closest('[data-dropzone="material-photo"], [data-dropzone="submission-video"], [data-schedule-drop="true"]');
+  const zone = event.target.closest('[data-dropzone="material-photo"], [data-dropzone="submission-video"], [data-dropzone="batch-task-import"], [data-schedule-drop="true"]');
   if (!zone) return;
   zone.classList.remove("dragging", "calendar-drop-target");
 });
@@ -5183,7 +5391,7 @@ app.addEventListener("dragend", () => {
 });
 
 app.addEventListener("drop", (event) => {
-  const zone = event.target.closest('[data-dropzone="material-photo"], [data-dropzone="submission-video"], [data-schedule-drop="true"]');
+  const zone = event.target.closest('[data-dropzone="material-photo"], [data-dropzone="submission-video"], [data-dropzone="batch-task-import"], [data-schedule-drop="true"]');
   if (!zone) return;
   event.preventDefault();
   zone.classList.remove("dragging", "calendar-drop-target");
@@ -5195,6 +5403,7 @@ app.addEventListener("drop", (event) => {
   }
   if (zone.dataset.dropzone === "material-photo") handleMaterialFiles(zone.dataset.id, event.dataTransfer.files);
   if (zone.dataset.dropzone === "submission-video") handleSubmissionVideoFiles(zone.dataset.taskId, event.dataTransfer.files);
+  if (zone.dataset.dropzone === "batch-task-import") simulateTaskImport(event.dataTransfer.files);
   render();
 });
 
@@ -5230,6 +5439,20 @@ app.addEventListener("click", (event) => {
   if (action === "reset-task-pool-filters") {
     resetTaskPoolFilters();
     state.selectedTaskPoolRowId = "";
+  }
+  if (action === "set-batch-import-sheet") {
+    state.batchImportSheet = id;
+    state.batchImportGroup = "all";
+    state.selectedBatchImportRowId = batchImportRowsForSheet()[0]?.id ?? "";
+  }
+  if (action === "set-batch-import-group") {
+    state.batchImportGroup = id;
+    state.selectedBatchImportRowId = batchImportFilteredRows()[0]?.id ?? "";
+  }
+  if (action === "select-batch-import-row") state.selectedBatchImportRowId = id;
+  if (action === "confirm-batch-import") {
+    const readyCount = batchImportRowsForSheet().filter((row) => batchRowGroup(row) === "ready").length;
+    log(`已确认导入 ${readyCount} 条可导入任务；物料待匹配和需确认任务暂不入池。`);
   }
   if (action === "select-single-task-material") {
     const material = state.materials.find((item) => item.id === id);

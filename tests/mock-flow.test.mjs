@@ -19,6 +19,7 @@ import {
   workOrders,
 } from "../mock/mockData.mjs";
 import { excelTaskPoolRows } from "../mock/excelTaskPoolRows.mjs";
+import { taskWorkbookImportRows, taskWorkbookImportSheets } from "../mock/taskWorkbookImportMock.mjs";
 import {
   canReleaseWorkOrder,
   featureClosureComplete,
@@ -247,6 +248,11 @@ test("frontend uses module navigation with role journey jumps", () => {
   assert.match(source, /function ensureModuleForRole/);
   assert.match(source, /accessibleModulesForRole\(state\.roleId\)/);
   assert.match(source, /function renderRoleJourney/);
+  assert.match(source, /function isVnTabletopProject/);
+  assert.match(source, /renderRoleJourney\(ctx\)/);
+  assert.match(source, /renderJourneyLibrary\(ctx\)/);
+  assert.match(source, /vnTabletop \? "" : `<small>\$\{role\.doneWhen\}<\/small>`/);
+  assert.match(source, /if \(isVnTabletopProject\(ctx\)\) return "";/);
   const renderShell = source.slice(source.indexOf("function render()"), source.indexOf("function renderSidebar()"));
   assert.match(renderShell, /renderRoleJourney/);
   assert.match(renderShell, /renderActivityLog/);
@@ -503,9 +509,16 @@ test("task management module contains complete task operations center demo", () 
   const taskIntakeBlock = source.slice(source.indexOf("function renderTaskIntake"), source.indexOf("function renderTaskOpsBody"));
   const vnHomeBlock = source.slice(source.indexOf("function renderTaskManagementHome"), source.indexOf("function renderSingleTaskEntry"));
 
+  assert.ok(existsSync(new URL("../mock/任务.xlsx", import.meta.url)));
   assert.ok(existsSync(new URL("../mock/final_2000_tasks_v2.xlsx", import.meta.url)));
   assert.ok(excelTaskPoolRows.length >= 2000);
   assert.ok(excelTaskPoolRows.some((row) => row.name === "打开面霜罐外盖" && row.materialList === "面霜×1"));
+  assert.ok(taskWorkbookImportSheets.some((sheet) => sheet.name === "已分配A" && sheet.rows === 509));
+  assert.ok(taskWorkbookImportSheets.some((sheet) => sheet.name === "任务总表" && sheet.type === "summary"));
+  assert.equal(taskWorkbookImportRows.length, taskWorkbookImportSheets.filter((sheet) => sheet.type === "task").reduce((sum, sheet) => sum + sheet.rows, 0));
+  assert.equal(taskWorkbookImportRows.filter((row) => row.sourceSheet === "已分配A").length, 509);
+  assert.ok(taskWorkbookImportRows.some((row) => row.sourceSheet === "未分配B" && row.fieldStatus === "需确认字段映射"));
+  assert.ok(taskWorkbookImportRows.some((row) => row.group === "material" && row.materialStatus === "待匹配"));
   assert.ok(taskImportBatches.length >= 3);
   assert.ok(taskCandidates.some((candidate) => candidate.duplicateRisk === "高"));
   assert.ok(taskCandidates.some((candidate) => candidate.validationErrors.length > 0));
@@ -518,9 +531,14 @@ test("task management module contains complete task operations center demo", () 
   assert.ok(tasks.some((task) => task.collectionReadiness === "可采集"));
   assert.ok(tasks.some((task) => task.collectionReadiness === "不可采集"));
   assert.ok(taskDispatches.some((dispatch) => dispatch.status === "异常"));
-  ["任务池", "锁定表头", "表头筛选", "单个任务录入", "批量任务导入", "mock/final_2000_tasks_v2.xlsx", "任务 ID", "任务名称", "任务描述", "目标有效时长", "物料", "SOP", "必填：任务 ID、任务名称、任务描述、目标有效时长、物料", "选填：SOP", "请填写任务 ID", "请填写任务名称", "请填写任务描述", "请填写大于 0 的目标有效时长", "请选择物料", "请先补齐必填字段。", "搜索名称、规格、物料 ID 或复用规则后点选"].forEach((label) => {
+  ["单个任务录入", "批量任务导入", "拖拽 Excel 文件到这里，或点击选择文件", "mock/任务.xlsx", "mock/final_2000_tasks_v2.xlsx", "正式任务台账", "表头已锁定", "清空筛选", "Sheet 识别", "部分需处理", "缺有效时长", "物料待匹配", "需人工确认", "疑似重复", "确认导入可导入任务", "任务 ID", "任务名称", "任务描述", "目标有效时长", "目标有效时长（小时）", "采集结果需要达到的有效视频时长", "物料", "SOP", "必填：任务 ID、任务名称、任务描述、目标有效时长、物料", "批量导入必填：任务 ID、任务名称、任务描述、目标有效时长、物料", "选填：SOP", "请填写任务 ID", "请填写任务名称", "请填写任务描述", "请填写大于 0 的目标有效时长", "请选择物料", "请先补齐必填字段。", "搜索名称、规格、物料 ID 或复用规则后点选"].forEach((label) => {
     assert.match(source, new RegExp(label));
   });
+  assert.match(source, /function batchRowTargetEffectiveHours/);
+  assert.match(source, /function batchRowMissingTargetEffectiveHours/);
+  assert.match(source, /function batchRowGroup/);
+  assert.match(source, /批量导入必须指定目标有效时长/);
+  assert.doesNotMatch(source, /batch-field-panel/);
   ["抽取预览", "工位日历", "批量排期", "上传 Excel", "刷新状态", "编辑状态"].forEach((label) => {
     assert.doesNotMatch(vnHomeBlock, new RegExp(label));
   });
@@ -553,16 +571,23 @@ test("task management module contains complete task operations center demo", () 
     assert.doesNotMatch(userFacingSources, new RegExp(label));
   });
   [
-    "task-management-workbench",
+    "batch-import-workbench",
     "renderTaskManagementHome",
-    "renderTaskPoolStandalone",
+    "renderTaskPoolLedger",
     "renderTaskPoolLedgerRow",
+    "renderTaskPoolDetail",
     "taskPoolFilteredRows",
     "setTaskPoolSort",
     "resetTaskPoolFilters",
     "renderSingleTaskEntry",
     "saveSingleTask",
-    "renderTaskManagementImport",
+    "renderBatchTaskImportPage",
+    "renderBatchSheetCard",
+    "batchSheetComputedStatus",
+    "renderBatchPreviewRow",
+    "renderBatchImportDetail",
+    "batchImportFilteredRows",
+    "batchImportGroupCounts",
     "renderTaskPoolSection",
     "renderTaskScheduleSection",
     "taskReadinessCheck",
@@ -587,13 +612,19 @@ test("task management module contains complete task operations center demo", () 
   assert.match(source, /action: "decide-candidate"/);
   assert.match(source, /action === "save-single-task"/);
   assert.match(source, /action === "set-task-management-page"/);
-  assert.match(source, /data-action="single-task-draft"/);
-  assert.match(source, /data-action="single-task-material-query"/);
-  assert.match(source, /action === "select-single-task-material"/);
   assert.match(source, /data-action="task-pool-query"/);
   assert.match(source, /action === "set-task-pool-sort"/);
   assert.match(source, /action === "select-task-pool-row"/);
   assert.match(source, /action === "reset-task-pool-filters"/);
+  assert.match(source, /data-action="single-task-draft"/);
+  assert.match(source, /data-action="single-task-material-query"/);
+  assert.match(source, /action === "select-single-task-material"/);
+  assert.match(source, /action === "set-batch-import-sheet"/);
+  assert.match(source, /action === "set-batch-import-group"/);
+  assert.match(source, /action === "select-batch-import-row"/);
+  assert.match(source, /action === "confirm-batch-import"/);
+  assert.match(source, /data-dropzone="batch-task-import"/);
+  assert.match(source, /zone\.dataset\.dropzone === "batch-task-import"/);
   assert.match(source, /singleTaskErrors/);
   assert.match(source, /singleTaskReadyToSave/);
   assert.match(source, /required-star/);
@@ -614,13 +645,17 @@ test("task management module contains complete task operations center demo", () 
   assert.match(source, /重开审核/);
   assert.match(styles, /task-ops-center/);
   assert.match(styles, /task-entry-grid/);
+  assert.match(styles, /task-pool-standalone/);
+  assert.match(styles, /task-pool-ledger-table/);
   assert.match(styles, /task-form-grid/);
   assert.match(styles, /required-star/);
   assert.match(styles, /field-error/);
   assert.match(styles, /material-search-picker/);
   assert.match(styles, /material-search-results/);
-  assert.match(styles, /task-pool-ledger-table/);
-  assert.match(styles, /task-pool-ledger-scroll/);
+  assert.match(styles, /batch-import-layout/);
+  assert.match(styles, /batch-import-dropzone/);
+  assert.match(styles, /batch-preview-table/);
+  assert.match(styles, /batch-import-detail/);
   assert.match(styles, /position: sticky/);
   assert.match(styles, /task-management-section/);
   assert.match(styles, /extraction-preview-table/);
