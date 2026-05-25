@@ -671,6 +671,340 @@ main {
   line-height: 1.45;
 }
 
+.vn-schedule-page {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.schedule-main-head,
+.schedule-editor-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 14px;
+  align-items: center;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.schedule-main-head h3,
+.schedule-editor-toolbar h3 {
+  margin: 2px 0 4px;
+  font-size: 20px;
+  line-height: 1.25;
+}
+
+.schedule-main-head p,
+.schedule-editor-toolbar p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.schedule-publish-state {
+  display: grid;
+  gap: 5px;
+  justify-items: end;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.schedule-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.schedule-summary-strip div,
+.schedule-editor-fields div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.schedule-summary-strip span,
+.schedule-editor-fields span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.schedule-summary-strip strong,
+.schedule-editor-fields strong {
+  font-size: 18px;
+  line-height: 1.2;
+}
+
+.schedule-editor-fields {
+  display: grid;
+  grid-template-columns: minmax(240px, 1.2fr) repeat(3, minmax(150px, 0.6fr));
+  gap: 10px;
+}
+
+.schedule-editor-fields label,
+.schedule-hours-editor {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.schedule-editor-layout {
+  display: grid;
+  grid-template-columns: minmax(320px, 0.34fr) minmax(0, 1fr) minmax(260px, 0.28fr);
+  gap: 12px;
+  align-items: start;
+  min-width: 0;
+}
+
+.schedule-task-progress-list,
+.schedule-calendar-panel,
+.schedule-detail-panel,
+.schedule-conflict-panel {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.schedule-task-progress-list {
+  max-height: calc(100vh - 250px);
+  overflow: auto;
+}
+
+.schedule-task-row-v2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: start;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-soft);
+  cursor: grab;
+}
+
+.schedule-task-row-v2:active {
+  cursor: grabbing;
+}
+
+.schedule-task-row-v2 .effective-progress,
+.schedule-task-row-v2 .material-hint {
+  grid-column: 1 / -1;
+}
+
+.effective-progress {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.effective-progress-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.effective-progress-label b {
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.vn-calendar-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.shift-calendar-grid {
+  display: grid;
+  grid-template-columns: 118px repeat(var(--station-count), minmax(188px, 1fr));
+  min-width: calc(118px + var(--station-count) * 188px);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.shift-calendar-corner,
+.shift-calendar-head,
+.shift-date-cell,
+.schedule-calendar-cell {
+  min-width: 0;
+  padding: 9px;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.shift-calendar-corner,
+.shift-calendar-head,
+.shift-date-cell {
+  background: var(--panel-soft);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.shift-date-cell {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  display: grid;
+  align-content: start;
+  gap: 4px;
+}
+
+.shift-date-cell strong {
+  color: var(--ink);
+}
+
+.schedule-calendar-cell {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-height: 216px;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.schedule-calendar-cell.calendar-drop-target {
+  background: #f1f7f0;
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+
+.schedule-assignment-card {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  width: 100%;
+  min-height: 0;
+  padding: 8px;
+  border: 1px solid #cfe0d4;
+  border-radius: 7px;
+  background: #edf5ef;
+  color: var(--ink);
+  text-align: left;
+  cursor: grab;
+}
+
+.schedule-assignment-card.selected {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.schedule-assignment-card strong,
+.schedule-assignment-card small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.schedule-assignment-card small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.schedule-detail-panel h3 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.schedule-detail-list {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+}
+
+.schedule-detail-list div {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 8px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--line);
+}
+
+.schedule-detail-list dt {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.schedule-detail-list dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.schedule-conflict-panel.blocked {
+  border-color: #e1ada6;
+  background: #fff;
+}
+
+.schedule-conflict-panel.passed {
+  border-color: #cfe0d4;
+  background: #f7fbf7;
+}
+
+.schedule-conflict-panel p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.schedule-conflict-list {
+  display: grid;
+  gap: 7px;
+}
+
+.schedule-conflict-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+}
+
+@media (max-width: 1180px) {
+  .schedule-main-head,
+  .schedule-editor-toolbar,
+  .schedule-editor-layout,
+  .schedule-editor-fields,
+  .schedule-summary-strip {
+    grid-template-columns: 1fr;
+  }
+
+  .schedule-publish-state {
+    justify-items: start;
+  }
+
+  .schedule-task-progress-list {
+    max-height: none;
+  }
+}
+
 .schedule-card.editing {
   border-color: var(--primary);
 }

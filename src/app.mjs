@@ -403,6 +403,8 @@ const state = {
   submissionFiles: {},
   editingScheduleId: "",
   scheduleDraft: null,
+  selectedScheduleAssignmentId: "",
+  scheduleConflictReport: null,
   fastWeekProjects: [],
   activityLog: ["已载入演示数据。"],
 };
@@ -702,6 +704,212 @@ function primarySchedulePlan(ctx) {
   return ctx.projectSchedules.find((plan) => plan.id === state.editingScheduleId) ?? ctx.projectSchedules[0] ?? null;
 }
 
+const scheduleShifts = ["白班", "夜班"];
+
+function isVnSchedulePlan(plan) {
+  return plan?.projectId === "vn-tabletop";
+}
+
+function numericHours(value, fallback = 0) {
+  const parsed = Number.parseFloat(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function formatHours(value) {
+  const rounded = Math.round(numericHours(value) * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+function taskTargetEffectiveHours(task) {
+  return Math.max(0.5, numericHours(task?.targetEffectiveHours, estimatePlanItemHours(task?.requiredQuota ?? 1)));
+}
+
+function taskCurrentEffectiveHours(task) {
+  return Math.max(0, numericHours(task?.currentEffectiveHours, 0));
+}
+
+function taskRemainingEffectiveHours(task) {
+  return Math.max(0, taskTargetEffectiveHours(task) - taskCurrentEffectiveHours(task));
+}
+
+function taskEffectiveProgress(task) {
+  return Math.min(100, Math.round((taskCurrentEffectiveHours(task) / Math.max(taskTargetEffectiveHours(task), 0.1)) * 100));
+}
+
+function scheduleAssignmentPlannedHours(assignment) {
+  return Math.max(0, numericHours(assignment?.plannedEffectiveHours, 0));
+}
+
+function defaultPlannedEffectiveHours(task) {
+  const remaining = taskRemainingEffectiveHours(task);
+  if (remaining <= 0) return 0.5;
+  return Math.round(Math.min(2, Math.max(0.5, remaining)) * 10) / 10;
+}
+
+function scheduleAssignmentsForPlan(plan) {
+  if (plan?.scheduleAssignments?.length) {
+    return plan.scheduleAssignments.map((assignment, index) => normalizeScheduleAssignment(assignment, index));
+  }
+  return (plan?.taskItems ?? []).map((item, index) => {
+    const task = taskById(item.taskId);
+    return normalizeScheduleAssignment({
+      id: `assign-${item.taskId}-${index + 1}`,
+      taskId: item.taskId,
+      date: task?.scheduledDate || plan.startDate,
+      shift: index % 2 ? "夜班" : "白班",
+      station: task?.assignedStation || projectWorkstations()[index % projectWorkstations().length],
+      plannedEffectiveHours: defaultPlannedEffectiveHours(task),
+      order: index + 1,
+    }, index);
+  });
+}
+
+function normalizeScheduleAssignment(assignment, index = 0) {
+  return {
+    id: assignment.id || `assign-${assignment.taskId}-${index + 1}`,
+    taskId: assignment.taskId,
+    date: assignment.date,
+    shift: scheduleShifts.includes(assignment.shift) ? assignment.shift : "白班",
+    station: assignment.station || projectWorkstations()[0],
+    plannedEffectiveHours: scheduleAssignmentPlannedHours(assignment) || 0.5,
+    order: Number.parseInt(assignment.order, 10) || index + 1,
+  };
+}
+
+function scheduleDatesForPlan(plan) {
+  const dayCount = Math.min(14, Math.max(1, scheduleDayCount(plan?.startDate, plan?.endDate) || 7));
+  const start = Date.parse(`${plan?.startDate ?? "2026-05-22"}T00:00:00`);
+  return Array.from({ length: dayCount }, (_, index) => {
+    const date = new Date(start + index * 86400000);
+    return date.toISOString().slice(0, 10);
+  });
+}
+
+function vnScheduleDraftFromPlan(plan) {
+  return {
+    mode: "vn-schedule",
+    id: plan.id,
+    title: plan.title,
+    startDate: plan.startDate,
+    endDate: plan.endDate,
+    scheduleAssignments: scheduleAssignmentsForPlan(plan),
+  };
+}
+
+function scheduleAssignmentsByTask(assignments) {
+  return assignments.reduce((map, assignment) => {
+    const rows = map.get(assignment.taskId) ?? [];
+    rows.push(assignment);
+    map.set(assignment.taskId, rows);
+    return map;
+  }, new Map());
+}
+
+function sortedVnScheduleTasks(ctx) {
+  const assignmentMap = scheduleAssignmentsByTask(state.scheduleDraft?.scheduleAssignments ?? scheduleAssignmentsForPlan(primarySchedulePlan(ctx)));
+  return [...ctx.projectTasks].sort((a, b) => {
+    const assignedA = assignmentMap.has(a.id) ? 0 : 1;
+    const assignedB = assignmentMap.has(b.id) ? 0 : 1;
+    return taskRemainingEffectiveHours(a) - taskRemainingEffectiveHours(b)
+      || assignedA - assignedB
+      || a.title.localeCompare(b.title, "zh-Hans-CN");
+  });
+}
+
+function schedulePublishStatus(plan) {
+  if (!plan) return "未保存";
+  if ((plan.savedRevision ?? 0) > (plan.publishedRevision ?? 0)) return "有未发布修改";
+  return plan.publishStatus || plan.status || "已发布";
+}
+
+function canPublishSchedulePlan(plan) {
+  return Boolean(plan && (plan.savedRevision ?? 0) > (plan.publishedRevision ?? 0));
+}
+
+function scheduleAssignmentMaterialDemand(task, assignment, link) {
+  const quotaShare = task.requiredQuota * (scheduleAssignmentPlannedHours(assignment) / taskTargetEffectiveHours(task));
+  return Math.ceil((quotaShare * link.quantityPer100 * (link.lossFactor ?? 1)) / 100);
+}
+
+function validateScheduleDraft(draft, ctx = projectContext()) {
+  const blockers = [];
+  const warnings = [];
+  const assignments = (draft?.scheduleAssignments ?? []).map(normalizeScheduleAssignment);
+  const taskPlanHours = new Map();
+  const materialDailyDemand = new Map();
+
+  assignments.forEach((assignment) => {
+    const task = taskById(assignment.taskId);
+    if (!task) {
+      blockers.push({ type: "物料缺失", message: `任务 ${assignment.taskId} 不存在，不能保存排期。`, assignmentId: assignment.id });
+      return;
+    }
+
+    const plannedHours = scheduleAssignmentPlannedHours(assignment);
+    taskPlanHours.set(task.id, (taskPlanHours.get(task.id) ?? 0) + plannedHours);
+    const links = taskMaterialLinks.filter((link) => link.taskId === task.id);
+    if (!links.length || task.materialMatchStatus === "未匹配") {
+      blockers.push({ type: "物料缺失", taskId: task.id, assignmentId: assignment.id, message: `${task.title} 未匹配物料，不能保存到 ${assignment.date} ${assignment.shift}。` });
+      return;
+    }
+
+    links.forEach((link) => {
+      const material = ctx.projectMaterials.find((item) => item.id === link.materialId);
+      if (!material || materialRisk(material) === "blocked") {
+        blockers.push({
+          type: "物料缺失",
+          taskId: task.id,
+          assignmentId: assignment.id,
+          message: `${task.title} 的物料 ${material?.name ?? link.materialId} 未验收或不存在。`,
+        });
+        return;
+      }
+      const key = `${assignment.date}__${link.materialId}`;
+      const row = materialDailyDemand.get(key) ?? { material, requiredQuantity: 0, allocations: [] };
+      const requiredQuantity = scheduleAssignmentMaterialDemand(task, assignment, link);
+      row.requiredQuantity += requiredQuantity;
+      row.allocations.push({ taskId: task.id, assignmentId: assignment.id, requiredQuantity, date: assignment.date });
+      materialDailyDemand.set(key, row);
+    });
+  });
+
+  taskPlanHours.forEach((plannedHours, taskId) => {
+    const task = taskById(taskId);
+    const projected = taskCurrentEffectiveHours(task) + plannedHours;
+    if (projected > taskTargetEffectiveHours(task) + 0.01) {
+      blockers.push({
+        type: "过度采集",
+        taskId,
+        message: `${task.title} 保存后将达到 ${formatHours(projected)}h，超过目标 ${formatHours(taskTargetEffectiveHours(task))}h。`,
+      });
+    }
+  });
+
+  materialDailyDemand.forEach((row) => {
+    const available = Math.max(0, (row.material.stockQuantity ?? 0) - (row.material.reservedQuantity ?? 0));
+    if (row.requiredQuantity > available) {
+      const date = row.allocations[0]?.date ?? "";
+      blockers.push({
+        type: "物料冲突",
+        materialId: row.material.id,
+        message: `${date} ${row.material.name} 占用 ${row.requiredQuantity}${row.material.unit ?? "件"}，超过可用 ${available}${row.material.unit ?? "件"}。`,
+      });
+    }
+  });
+
+  if (!assignments.length) {
+    warnings.push({ type: "空排期", message: "当前计划还没有任务卡片。" });
+  }
+
+  return { passed: blockers.length === 0, blockers, warnings };
+}
+
+function refreshScheduleDraftValidation(ctx = projectContext()) {
+  if (state.scheduleDraft?.mode === "vn-schedule") {
+    state.scheduleConflictReport = validateScheduleDraft(state.scheduleDraft, ctx);
+  }
+}
+
 function schedulePlanDemandRows(plan, projectMaterials) {
   if (!plan) return [];
   return materialDemandForPlan(plan, projectMaterials, taskMaterialLinks);
@@ -736,13 +944,17 @@ function openScheduleEditor(id) {
   const plan = state.schedulePlans.find((item) => item.id === id);
   if (!plan) return;
   state.editingScheduleId = id;
-  state.scheduleDraft = scheduleDraftFromPlan(plan);
+  state.scheduleDraft = isVnSchedulePlan(plan) ? vnScheduleDraftFromPlan(plan) : scheduleDraftFromPlan(plan);
+  state.selectedScheduleAssignmentId = state.scheduleDraft.scheduleAssignments?.[0]?.id ?? "";
+  refreshScheduleDraftValidation();
   log(`已打开排期编辑：${plan.title}`);
 }
 
 function cancelScheduleEditor() {
   state.editingScheduleId = "";
   state.scheduleDraft = null;
+  state.selectedScheduleAssignmentId = "";
+  state.scheduleConflictReport = null;
   log("已取消排期编辑。");
 }
 
@@ -750,6 +962,50 @@ function saveSchedulePlan(id) {
   const plan = state.schedulePlans.find((item) => item.id === id);
   const draft = state.scheduleDraft?.id === id ? state.scheduleDraft : null;
   if (!plan || !draft) return;
+
+  if (isVnSchedulePlan(plan) && draft.mode === "vn-schedule") {
+    const title = draft.title.trim();
+    if (!title || !draft.startDate || !draft.endDate) {
+      log("计划名称和日期都要填写。");
+      return;
+    }
+    if (!scheduleDayCount(draft.startDate, draft.endDate)) {
+      log("结束日期不能早于开始日期。");
+      return;
+    }
+    const report = validateScheduleDraft(draft, projectContext());
+    state.scheduleConflictReport = report;
+    if (!report.passed) {
+      log(`排期限制检测未通过：${report.blockers.map((item) => item.type).join("、")}。`);
+      return;
+    }
+    const scheduleAssignments = draft.scheduleAssignments.map((assignment, index) => normalizeScheduleAssignment({ ...assignment, order: index + 1 }, index));
+    Object.assign(plan, {
+      title,
+      startDate: draft.startDate,
+      endDate: draft.endDate,
+      scheduleAssignments,
+      plannedHours: Math.round(scheduleAssignments.reduce((sum, assignment) => sum + scheduleAssignmentPlannedHours(assignment), 0) * 10) / 10,
+      savedRevision: (plan.savedRevision ?? 0) + 1,
+      hasUnpublishedChanges: true,
+      publishStatus: "有未发布修改",
+      status: "有未发布修改",
+    });
+    scheduleAssignments.forEach((assignment) => {
+      const task = taskById(assignment.taskId);
+      if (task) {
+        task.status = "已排期";
+        task.assignedStation = assignment.station;
+        task.scheduledDate = assignment.date;
+      }
+    });
+    state.editingScheduleId = "";
+    state.scheduleDraft = null;
+    state.selectedScheduleAssignmentId = "";
+    state.scheduleConflictReport = null;
+    log(`已保存排期计划：${plan.title}，当前 revision ${plan.savedRevision} 待发布。`);
+    return;
+  }
 
   const title = draft.title.trim();
   const executor = draft.executor.trim();
@@ -790,10 +1046,26 @@ function saveSchedulePlan(id) {
   log(`已保存排期计划：${plan.title}，已按 ${taskItems.length} 个任务包生成物料需求。`);
 }
 
+function publishSchedulePlan(id) {
+  const plan = state.schedulePlans.find((item) => item.id === id);
+  if (!plan || !isVnSchedulePlan(plan)) return;
+  if (!canPublishSchedulePlan(plan)) {
+    log("当前没有未发布的保存版本。");
+    return;
+  }
+  Object.assign(plan, {
+    publishedRevision: plan.savedRevision ?? 0,
+    hasUnpublishedChanges: false,
+    publishStatus: "已发布",
+    status: "已发布",
+  });
+  log(`已发布排期计划：${plan.title}，revision ${plan.publishedRevision}。`);
+}
+
 function badgeClass(value) {
   if (["已关闭", "已验收", "已确认", "已入库", "链接可用", "可发布", "通过", "已提交", "可用", "已发布", "已下发", "可提前", "已提入本周", "已采集", "可采集"].includes(value)) return "badge success";
   if (["物料未就绪", "质检不通过", "驳回", "不可发布", "退回", "有问题", "待补采/返工"].includes(value)) return "badge danger";
-  if (["待处理", "待分派", "处理中", "待复核", "质检中", "质检审核中", "审核中", "待采购", "采购中", "待验收", "标注中", "待标注", "采集中", "待提交", "待拖入视频", "部分可发布", "下周候补", "待物料", "未采集", "待排期", "缺SOP", "待审核"].includes(value)) return "badge warning";
+  if (["待处理", "待分派", "处理中", "待复核", "质检中", "质检审核中", "审核中", "待采购", "采购中", "待验收", "标注中", "待标注", "采集中", "待提交", "待拖入视频", "部分可发布", "下周候补", "待物料", "未采集", "待排期", "缺SOP", "待审核", "有未发布修改"].includes(value)) return "badge warning";
   return "badge";
 }
 
@@ -2749,7 +3021,251 @@ function renderAdvanceTaskPanel(ctx) {
   `;
 }
 
+function renderEffectiveHoursProgress(task, extraLabel = "") {
+  const progress = taskEffectiveProgress(task);
+  return `
+    <div class="effective-progress" aria-label="目标有效小时进度">
+      <div class="effective-progress-label">
+        <span>已有有效小时 / 目标小时</span>
+        <b>${formatHours(taskCurrentEffectiveHours(task))}h / ${formatHours(taskTargetEffectiveHours(task))}h${extraLabel ? ` · ${escapeHtml(extraLabel)}` : ""}</b>
+      </div>
+      <div class="progress-line"><span style="width: ${progress}%"></span></div>
+    </div>
+  `;
+}
+
+function renderVnScheduleTaskRow(task, draft) {
+  const assignments = (draft.scheduleAssignments ?? []).filter((assignment) => assignment.taskId === task.id);
+  const plannedHours = assignments.reduce((sum, assignment) => sum + scheduleAssignmentPlannedHours(assignment), 0);
+  const remaining = Math.max(0, taskTargetEffectiveHours(task) - taskCurrentEffectiveHours(task) - plannedHours);
+  const check = taskReadinessCheck(task, projectContext().projectMaterials);
+  const disabledReason = remaining <= 0 ? "该任务已达到目标有效时长。" : "";
+  return `
+    <div class="schedule-task-row-v2" draggable="true" data-schedule-task-id="${escapeAttr(task.id)}">
+      <div class="task-row-main">
+        <strong>${escapeHtml(task.title)}</strong>
+        <small>${escapeHtml(task.sceneL1)} · ${escapeHtml(task.sceneL2)} · ${escapeHtml(task.action)}</small>
+      </div>
+      <span class="${badgeClass(task.status)}">${escapeHtml(task.status)}</span>
+      ${renderEffectiveHoursProgress(task, `剩余 ${formatHours(remaining)}h`)}
+      <small class="material-hint">${escapeHtml(check.reason)}</small>
+      ${actionButton({
+        label: assignments.length ? "继续安排" : "加入日历",
+        action: "add-task-to-schedule",
+        permission: "editSchedule",
+        className: "secondary",
+        attrs: { id: task.id },
+        disabledReason,
+      })}
+    </div>
+  `;
+}
+
+function renderVnScheduleAssignmentCard(assignment, editable = false, selected = false) {
+  const task = taskById(assignment.taskId);
+  const title = task?.title ?? assignment.taskId;
+  const tag = editable ? "button" : "div";
+  const attrs = editable
+    ? `type="button" data-action="select-schedule-assignment" draggable="true" data-id="${escapeAttr(assignment.id)}"`
+    : "";
+  return `
+    <${tag} class="schedule-assignment-card ${selected ? "selected" : ""}" ${attrs} data-schedule-assignment-id="${escapeAttr(assignment.id)}" data-schedule-task-id="${escapeAttr(assignment.taskId)}">
+      <span class="${badgeClass(task?.status ?? "待排期")}">${escapeHtml(task?.status ?? "待排期")}</span>
+      <strong>${escapeHtml(title)}</strong>
+      <small>当天目标 ${formatHours(assignment.plannedEffectiveHours)}h · ${escapeHtml(assignment.shift)}</small>
+      <small>${escapeHtml(assignment.station)} · ${escapeHtml(assignment.date)}</small>
+    </${tag}>
+  `;
+}
+
+function renderVnScheduleCalendarCell(assignments, station, date, shift, editable) {
+  const cellAssignments = assignments
+    .filter((assignment) => assignment.station === station && assignment.date === date && assignment.shift === shift)
+    .sort((a, b) => a.order - b.order || (taskById(a.taskId)?.title ?? a.taskId).localeCompare(taskById(b.taskId)?.title ?? b.taskId, "zh-Hans-CN"));
+  const dropAttrs = editable ? `data-schedule-drop="true" data-station="${escapeAttr(station)}" data-date="${escapeAttr(date)}" data-shift="${escapeAttr(shift)}"` : "";
+  return `
+    <div class="schedule-calendar-cell" ${dropAttrs}>
+      ${cellAssignments.map((assignment) => renderVnScheduleAssignmentCard(assignment, editable, state.selectedScheduleAssignmentId === assignment.id)).join("")}
+    </div>
+  `;
+}
+
+function renderVnScheduleCalendar(model, ctx, { editable = false } = {}) {
+  const assignments = (model?.scheduleAssignments ?? []).map(normalizeScheduleAssignment);
+  const dates = scheduleDatesForPlan(model);
+  const stations = projectWorkstations();
+  return `
+    <div class="schedule-calendar-wrap vn-calendar-wrap" aria-label="日期班次工位日历">
+      <div class="shift-calendar-grid" style="--station-count: ${stations.length}">
+        <div class="shift-calendar-corner">日期 / 班次 / 工位</div>
+        ${stations.map((station) => `<div class="shift-calendar-head">${escapeHtml(station)}</div>`).join("")}
+        ${dates.flatMap((date) => scheduleShifts.map((shift) => `
+          <div class="shift-date-cell">
+            <strong>${escapeHtml(date.slice(5))}</strong>
+            <span>${escapeHtml(shift)}</span>
+          </div>
+          ${stations.map((station) => renderVnScheduleCalendarCell(assignments, station, date, shift, editable)).join("")}
+        `)).join("")}
+      </div>
+    </div>
+  `;
+}
+
+function renderScheduleConflictPanel(report) {
+  const blockers = report?.blockers ?? [];
+  const warnings = report?.warnings ?? [];
+  if (!blockers.length && !warnings.length) {
+    return `
+      <section class="schedule-conflict-panel passed">
+        <div class="schedule-section-head">
+          <strong>排期限制检测</strong>
+          <span class="${badgeClass("通过")}">检测通过</span>
+        </div>
+        <p>物料缺失、物料冲突和过度采集检测均已通过，可以保存计划。</p>
+      </section>
+    `;
+  }
+  return `
+    <section class="schedule-conflict-panel ${blockers.length ? "blocked" : ""}">
+      <div class="schedule-section-head">
+        <strong>排期限制检测</strong>
+        <span class="${badgeClass(blockers.length ? "物料未就绪" : "待处理")}">${blockers.length ? `${blockers.length} 个阻塞项` : `${warnings.length} 个提醒`}</span>
+      </div>
+      <div class="schedule-conflict-list">
+        ${[...blockers, ...warnings].map((item) => `
+          <div class="schedule-conflict-item">
+            <span class="${badgeClass(item.type === "过度采集" ? "不可发布" : "物料未就绪")}">${escapeHtml(item.type)}</span>
+            <p>${escapeHtml(item.message)}</p>
+          </div>
+        `).join("")}
+      </div>
+    </section>
+  `;
+}
+
+function renderScheduleAssignmentDetail(draft) {
+  const assignments = draft.scheduleAssignments ?? [];
+  const selected = assignments.find((assignment) => assignment.id === state.selectedScheduleAssignmentId) ?? assignments[0];
+  if (!selected) return `<aside class="schedule-detail-panel">${empty("点击任务卡片查看任务详情")}</aside>`;
+  const task = taskById(selected.taskId);
+  return `
+    <aside class="schedule-detail-panel" aria-label="任务详情">
+      <div class="schedule-section-head">
+        <strong>任务详情</strong>
+        <span class="${badgeClass(task?.status ?? "待排期")}">${escapeHtml(task?.status ?? "待排期")}</span>
+      </div>
+      <h3>${escapeHtml(task?.title ?? selected.taskId)}</h3>
+      <dl class="schedule-detail-list">
+        <div><dt>日期</dt><dd>${escapeHtml(selected.date)}</dd></div>
+        <div><dt>班次</dt><dd>${escapeHtml(selected.shift)}</dd></div>
+        <div><dt>工位</dt><dd>${escapeHtml(selected.station)}</dd></div>
+        <div><dt>当天应完成采集目标时长</dt><dd>${formatHours(selected.plannedEffectiveHours)}h</dd></div>
+        <div><dt>累计进度</dt><dd>${formatHours(taskCurrentEffectiveHours(task))}h / ${formatHours(taskTargetEffectiveHours(task))}h</dd></div>
+        <div><dt>场景动作</dt><dd>${escapeHtml(task ? `${task.sceneL1} / ${task.sceneL2} / ${task.action}` : "-")}</dd></div>
+      </dl>
+      <label class="schedule-hours-editor">
+        调整当天目标有效时长
+        <input type="number" min="0.5" step="0.5" data-action="schedule-assignment-hours" data-id="${escapeAttr(selected.id)}" value="${escapeAttr(selected.plannedEffectiveHours)}" />
+      </label>
+    </aside>
+  `;
+}
+
+function renderVnScheduleEditor(plan, ctx) {
+  const draft = state.scheduleDraft?.id === plan.id && state.scheduleDraft.mode === "vn-schedule" ? state.scheduleDraft : vnScheduleDraftFromPlan(plan);
+  const report = state.scheduleConflictReport ?? validateScheduleDraft(draft, ctx);
+  const plannedHours = draft.scheduleAssignments.reduce((sum, assignment) => sum + scheduleAssignmentPlannedHours(assignment), 0);
+  return `
+    <div class="vn-schedule-page schedule-editor-page">
+      <section class="schedule-editor-toolbar">
+        <div>
+          <span class="section-kicker">编辑任务排期</span>
+          <h3>${escapeHtml(draft.title)}</h3>
+          <p>单任务列表按剩余有效小时排序；拖拽任务卡到日期、白/夜班和工位格子后保存。</p>
+        </div>
+        <div class="action-row">
+          ${actionButton({ label: "保存计划", action: "save-schedule-plan", permission: "editSchedule", attrs: { id: plan.id }, disabledReason: report.passed ? "" : "排期限制检测未通过，不能保存。" })}
+          <button class="secondary" data-action="cancel-schedule-edit" data-id="${escapeAttr(plan.id)}">返回主页面</button>
+        </div>
+      </section>
+      <section class="schedule-editor-fields">
+        <label>计划名称<input data-action="schedule-draft-input" data-field="title" value="${escapeAttr(draft.title)}" /></label>
+        <label>开始日期<input type="date" data-action="schedule-draft-input" data-field="startDate" value="${escapeAttr(draft.startDate)}" /></label>
+        <label>结束日期<input type="date" data-action="schedule-draft-input" data-field="endDate" value="${escapeAttr(draft.endDate)}" /></label>
+        <div><span>计划有效小时</span><strong>${formatHours(plannedHours)}h</strong></div>
+      </section>
+      <div class="schedule-editor-layout">
+        <aside class="schedule-task-progress-list" aria-label="单任务列表">
+          <div class="schedule-section-head">
+            <strong>单任务列表</strong>
+            <small>按离目标有效小时最近排序</small>
+          </div>
+          ${sortedVnScheduleTasks(ctx).map((task) => renderVnScheduleTaskRow(task, draft)).join("")}
+        </aside>
+        <section class="schedule-calendar-panel">
+          <div class="schedule-section-head">
+            <strong>日期 x 白/夜班 x 工位</strong>
+            <small>格子自动增高，支持同格多任务和鼠标拖拽调整。</small>
+          </div>
+          ${renderVnScheduleCalendar(draft, ctx, { editable: true })}
+          ${renderScheduleConflictPanel(report)}
+        </section>
+        ${renderScheduleAssignmentDetail(draft)}
+      </div>
+    </div>
+  `;
+}
+
+function renderVnScheduleDispatch(ctx) {
+  const plan = primarySchedulePlan(ctx);
+  if (!plan) return empty("还没有排期计划");
+  if (state.editingScheduleId === plan.id && state.scheduleDraft?.mode === "vn-schedule") return renderVnScheduleEditor(plan, ctx);
+  const assignments = scheduleAssignmentsForPlan(plan);
+  const plannedHours = assignments.reduce((sum, assignment) => sum + scheduleAssignmentPlannedHours(assignment), 0);
+  const publishStatus = schedulePublishStatus(plan);
+  const savedModel = { ...plan, scheduleAssignments: assignments };
+  return `
+    <div class="vn-schedule-page">
+      <section class="schedule-main-head">
+        <div>
+          <span class="section-kicker">排期与发布</span>
+          <h3>${escapeHtml(plan.title)}</h3>
+          <p>已保存的日期、班次和工位日历；有未发布修改时才允许发布计划。</p>
+        </div>
+        <div class="schedule-publish-state">
+          <span class="${badgeClass(publishStatus)}">${escapeHtml(publishStatus)}</span>
+          <small>保存 revision ${plan.savedRevision ?? 0} / 已发布 revision ${plan.publishedRevision ?? 0}</small>
+        </div>
+        <div class="action-row">
+          ${actionButton({ label: "编辑计划", action: "edit-schedule-plan", permission: "editSchedule", className: "secondary", attrs: { id: plan.id } })}
+          ${actionButton({
+            label: "发布计划",
+            action: "publish-schedule-plan",
+            permission: "publishWorkOrder",
+            attrs: { id: plan.id },
+            disabledReason: canPublishSchedulePlan(plan) ? "" : "没有未发布的保存版本。",
+          })}
+        </div>
+      </section>
+      <section class="schedule-summary-strip">
+        <div><span>已排任务</span><strong>${new Set(assignments.map((assignment) => assignment.taskId)).size}</strong></div>
+        <div><span>任务卡片</span><strong>${assignments.length}</strong></div>
+        <div><span>计划有效小时</span><strong>${formatHours(plannedHours)}h</strong></div>
+        <div><span>发布状态</span><strong>${escapeHtml(publishStatus)}</strong></div>
+      </section>
+      <section class="schedule-calendar-panel">
+        <div class="schedule-section-head">
+          <strong>保存后的日历视图</strong>
+          <small>日期和白/夜班分行，工位横向展开。</small>
+        </div>
+        ${renderVnScheduleCalendar(savedModel, ctx)}
+      </section>
+    </div>
+  `;
+}
+
 function renderScheduleDispatch(ctx) {
+  if (ctx.project.id === "vn-tabletop") return renderVnScheduleDispatch(ctx);
   return `
     <div class="flow-lanes">
       <article class="lane schedule-plan-lane">
@@ -4765,7 +5281,65 @@ function moveScheduledTask(id, move) {
   log(`已调整排期：${task.title} -> ${task.assignedStation} / ${task.scheduledDate}`);
 }
 
-function dropScheduledTask(id, station, date) {
+function nextScheduleAssignmentId(draft, taskId) {
+  const serial = (draft.scheduleAssignments ?? []).filter((assignment) => assignment.taskId === taskId).length + 1;
+  return `assign-${taskId}-${Date.now()}-${serial}`;
+}
+
+function addTaskToSchedule(taskId, station = projectWorkstations()[0], date = scheduleDatesForPlan(state.scheduleDraft)[0], shift = "白班") {
+  const draft = state.scheduleDraft;
+  const task = taskById(taskId);
+  if (!draft || draft.mode !== "vn-schedule" || !task) return;
+  const assignment = normalizeScheduleAssignment({
+    id: nextScheduleAssignmentId(draft, taskId),
+    taskId,
+    date,
+    shift,
+    station,
+    plannedEffectiveHours: defaultPlannedEffectiveHours(task),
+    order: (draft.scheduleAssignments ?? []).filter((item) => item.date === date && item.shift === shift && item.station === station).length + 1,
+  });
+  draft.scheduleAssignments = [...(draft.scheduleAssignments ?? []), assignment];
+  state.selectedScheduleAssignmentId = assignment.id;
+  refreshScheduleDraftValidation();
+  log(`已加入日历：${task.title} -> ${station} / ${date} / ${shift}`);
+}
+
+function dropVnScheduleAssignment(taskId, station, date, shift, assignmentId = "") {
+  const draft = state.scheduleDraft;
+  if (!draft || draft.mode !== "vn-schedule") return false;
+  const existing = draft.scheduleAssignments.find((assignment) => assignment.id === assignmentId);
+  if (existing) {
+    Object.assign(existing, {
+      station,
+      date,
+      shift,
+      order: draft.scheduleAssignments.filter((item) => item.date === date && item.shift === shift && item.station === station).length + 1,
+    });
+    state.selectedScheduleAssignmentId = existing.id;
+  } else {
+    addTaskToSchedule(taskId, station, date, shift);
+  }
+  refreshScheduleDraftValidation();
+  const task = taskById(taskId);
+  log(`已拖拽排期：${task?.title ?? taskId} -> ${station} / ${date} / ${shift}`);
+  return true;
+}
+
+function updateScheduleAssignmentHours(assignmentId, value) {
+  const draft = state.scheduleDraft;
+  const assignment = draft?.scheduleAssignments?.find((item) => item.id === assignmentId);
+  if (!assignment) return;
+  assignment.plannedEffectiveHours = Math.max(0.5, numericHours(value, assignment.plannedEffectiveHours));
+  state.selectedScheduleAssignmentId = assignmentId;
+  refreshScheduleDraftValidation();
+}
+
+function dropScheduledTask(id, station, date, shift = "", assignmentId = "") {
+  if (shift && state.scheduleDraft?.mode === "vn-schedule") {
+    dropVnScheduleAssignment(id, station, date, shift, assignmentId);
+    return;
+  }
   const task = taskById(id);
   if (!task) return;
   const ctx = projectContext();
@@ -5348,6 +5922,10 @@ app.addEventListener("input", (event) => {
     return;
   } else if (target?.dataset?.action === "schedule-draft-input") {
     if (state.scheduleDraft) state.scheduleDraft[target.dataset.field] = target.value;
+    refreshScheduleDraftValidation();
+    return;
+  } else if (target?.dataset?.action === "schedule-assignment-hours") {
+    updateScheduleAssignmentHours(target.dataset.id, target.value);
     return;
   } else if (target?.dataset?.action === "schedule-task-quota") {
     updateScheduleTaskQuota(target.dataset.taskId, target.value);
@@ -5380,6 +5958,9 @@ app.addEventListener("dragstart", (event) => {
   const taskCard = event.target.closest("[data-schedule-task-id]");
   if (!taskCard) return;
   event.dataTransfer.setData("text/plain", taskCard.dataset.scheduleTaskId);
+  if (taskCard.dataset.scheduleAssignmentId) {
+    event.dataTransfer.setData("application/x-schedule-assignment", taskCard.dataset.scheduleAssignmentId);
+  }
   event.dataTransfer.effectAllowed = "move";
   taskCard.classList.add("dragging-task");
 });
@@ -5397,7 +5978,8 @@ app.addEventListener("drop", (event) => {
   zone.classList.remove("dragging", "calendar-drop-target");
   if (zone.dataset.scheduleDrop) {
     const taskId = event.dataTransfer.getData("text/plain");
-    if (taskId) dropScheduledTask(taskId, zone.dataset.station, zone.dataset.date);
+    const assignmentId = event.dataTransfer.getData("application/x-schedule-assignment");
+    if (taskId) dropScheduledTask(taskId, zone.dataset.station, zone.dataset.date, zone.dataset.shift, assignmentId);
     render();
     return;
   }
@@ -5475,7 +6057,10 @@ app.addEventListener("click", (event) => {
   if (action === "toggle-collector-available") state.collectorOnlyAvailable = !state.collectorOnlyAvailable;
   if (action === "edit-schedule-plan") openScheduleEditor(id);
   if (action === "save-schedule-plan") saveSchedulePlan(id);
+  if (action === "publish-schedule-plan") publishSchedulePlan(id);
   if (action === "cancel-schedule-edit") cancelScheduleEditor();
+  if (action === "add-task-to-schedule") addTaskToSchedule(id);
+  if (action === "select-schedule-assignment") state.selectedScheduleAssignmentId = id;
   if (action === "toggle-review-favorite") {
     state.favoriteReviewCards = state.favoriteReviewCards.includes(id)
       ? state.favoriteReviewCards.filter((item) => item !== id)
