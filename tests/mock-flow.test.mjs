@@ -518,7 +518,7 @@ test("task management module contains complete task operations center demo", () 
   assert.ok(tasks.some((task) => task.collectionReadiness === "可采集"));
   assert.ok(tasks.some((task) => task.collectionReadiness === "不可采集"));
   assert.ok(taskDispatches.some((dispatch) => dispatch.status === "异常"));
-  ["任务池", "锁定表头", "表头筛选", "单个任务录入", "批量任务导入", "mock/final_2000_tasks_v2.xlsx", "任务 ID", "任务名称", "任务描述", "物料", "SOP", "必填：任务 ID、任务名称、任务描述、物料", "选填：SOP", "请填写任务 ID", "请填写任务名称", "请填写任务描述", "请选择物料", "请先补齐必填字段。", "搜索名称、规格、物料 ID 或复用规则后点选"].forEach((label) => {
+  ["任务池", "锁定表头", "表头筛选", "单个任务录入", "批量任务导入", "mock/final_2000_tasks_v2.xlsx", "任务 ID", "任务名称", "任务描述", "目标有效时长", "物料", "SOP", "必填：任务 ID、任务名称、任务描述、目标有效时长、物料", "选填：SOP", "请填写任务 ID", "请填写任务名称", "请填写任务描述", "请填写大于 0 的目标有效时长", "请选择物料", "请先补齐必填字段。", "搜索名称、规格、物料 ID 或复用规则后点选"].forEach((label) => {
     assert.match(source, new RegExp(label));
   });
   ["抽取预览", "工位日历", "批量排期", "上传 Excel", "刷新状态", "编辑状态"].forEach((label) => {

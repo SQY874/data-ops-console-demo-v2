@@ -111,6 +111,7 @@ flowchart LR
 - 二级场景
 - 动作类型
 - 需求量
+- 目标有效时长
 - 物料
 
 选填字段：
@@ -125,6 +126,7 @@ flowchart LR
 
 - 必填字段不完整时不能保存。
 - 任务 ID 在项目内唯一。
+- 目标有效时长必须大于 0，用于定义该任务创建时的有效数据产出目标。
 - 选择物料后，只表示建立任务物料关系，不表示物料已齐套。
 - SOP 可后补，但缺 SOP 的任务不能发布。
 
@@ -325,6 +327,7 @@ stateDiagram-v2
 | `scene_l2` | string | 二级场景 |
 | `action` | string | 动作类型 |
 | `required_quota` | number | 总需求量 |
+| `target_effective_hours` | number | 目标有效时长，单位小时 |
 | `status` | string | 正式任务状态 |
 | `constraint_status` | string | 约束状态 |
 | `material_status` | string | 物料状态 |
@@ -388,7 +391,8 @@ stateDiagram-v2
 后端校验：
 
 - `id` 或系统生成 ID 必须唯一。
-- `title`、`standard_description`、`project_id` 必填。
+- `title`、`standard_description`、`project_id`、`target_effective_hours` 必填。
+- `target_effective_hours` 必须大于 0。
 - 如果绑定物料，需要校验物料存在。
 - 初始状态根据字段完整度判断为 `ready_to_schedule` 或 `blocked`。
 

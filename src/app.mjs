@@ -369,6 +369,7 @@ const state = {
     id: "",
     title: "",
     description: "",
+    targetEffectiveHours: "",
     materialId: "",
     sop: "",
   },
@@ -979,6 +980,7 @@ function resetSingleTaskDraft() {
     id: "",
     title: "",
     description: "",
+    targetEffectiveHours: "",
     materialId: "",
     sop: "",
   };
@@ -987,10 +989,12 @@ function resetSingleTaskDraft() {
 }
 
 function singleTaskErrors(draft = state.singleTaskDraft) {
+  const targetEffectiveHours = Number.parseFloat(draft.targetEffectiveHours);
   return {
     id: draft.id.trim() ? "" : "请填写任务 ID",
     title: draft.title.trim() ? "" : "请填写任务名称",
     description: draft.description.trim() ? "" : "请填写任务描述",
+    targetEffectiveHours: Number.isFinite(targetEffectiveHours) && targetEffectiveHours > 0 ? "" : "请填写大于 0 的目标有效时长",
     materialId: draft.materialId ? "" : "请选择物料",
   };
 }
@@ -1077,7 +1081,7 @@ function renderTaskManagementHome(ctx) {
         </button>
         <button class="task-entry-button" data-action="set-task-management-page" data-page="single">
           <span>单个任务录入</span>
-          <small>填写任务 ID、名称、描述、物料和可选 SOP。</small>
+          <small>填写任务 ID、名称、描述、目标有效时长、物料和可选 SOP。</small>
         </button>
         <button class="task-entry-button" data-action="set-task-management-page" data-page="batch">
           <span>批量任务导入</span>
@@ -1111,6 +1115,7 @@ function renderSingleTaskEntry(ctx) {
         <div class="task-form-grid">
           <label class="${state.singleTaskSubmitted && errors.id ? "invalid" : ""}"><span>${requiredLabel("任务 ID")}</span><input data-action="single-task-draft" data-field="id" value="${escapeAttr(draft.id)}" placeholder="例如 task-vn-new-001" />${singleTaskFieldError(errors, "id")}</label>
           <label class="${state.singleTaskSubmitted && errors.title ? "invalid" : ""}"><span>${requiredLabel("任务名称")}</span><input data-action="single-task-draft" data-field="title" value="${escapeAttr(draft.title)}" placeholder="例如 打开面霜罐外盖" />${singleTaskFieldError(errors, "title")}</label>
+          <label class="${state.singleTaskSubmitted && errors.targetEffectiveHours ? "invalid" : ""}"><span>${requiredLabel("目标有效时长（小时）")}</span><input type="number" min="0.1" step="0.1" data-action="single-task-draft" data-field="targetEffectiveHours" value="${escapeAttr(draft.targetEffectiveHours)}" placeholder="例如 3.5" />${singleTaskFieldError(errors, "targetEffectiveHours")}</label>
           <label class="wide ${state.singleTaskSubmitted && errors.description ? "invalid" : ""}"><span>${requiredLabel("任务描述")}</span><textarea data-action="single-task-draft" data-field="description" placeholder="描述动作、起止状态、采集目标和注意事项">${escapeHtml(draft.description)}</textarea>${singleTaskFieldError(errors, "description")}</label>
           <div class="wide">
             ${renderMaterialSearchPicker(ctx, errors)}
@@ -1120,7 +1125,7 @@ function renderSingleTaskEntry(ctx) {
           </label>
         </div>
         <div class="required-field-note">
-          <span>必填：任务 ID、任务名称、任务描述、物料</span>
+          <span>必填：任务 ID、任务名称、任务描述、目标有效时长、物料</span>
           <span>选填：SOP</span>
         </div>
         <div class="action-row">
@@ -4438,6 +4443,7 @@ function saveSingleTask() {
     projectId: "vn-tabletop",
     title: draft.title.trim(),
     description: draft.description.trim(),
+    targetEffectiveHours: Number.parseFloat(draft.targetEffectiveHours),
     sop: draft.sop.trim(),
     sceneL1: "家庭",
     sceneL2: "桌面",
