@@ -471,7 +471,11 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(source, /function excelTaskToScheduleTask/);
   assert.match(source, /mock\/final_2000_tasks_v2\.xlsx/);
   assert.match(source, /excelScheduleTaskPrefix/);
+  assert.match(source, /vnScheduleStationCount = 20/);
+  assert.match(source, /vnScheduleMinTasksPerCell = 4/);
+  assert.match(source, /vnScheduleMaxTasksPerCell = 8/);
   assert.match(source, /function vnScheduleStations/);
+  assert.match(source, /function vnScheduleMockTaskCountForCell/);
   assert.match(source, /function renderScheduleConflictPanel/);
   assert.match(source, /function validateScheduleDraft/);
   assert.match(source, /function publishSchedulePlan/);
@@ -524,11 +528,11 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(styles, /effective-progress/);
   assert.match(styles, /shift-calendar-grid/);
   assert.match(styles, /shift-calendar-grid\.compact/);
-  assert.match(styles, /minmax\(148px, 1fr\)/);
+  assert.match(styles, /minmax\(276px, 1fr\)/);
   assert.match(styles, /schedule-calendar-cell/);
   assert.match(styles, /schedule-calendar-cell\.compact/);
-  assert.match(styles, /repeat\(auto-fill, minmax\(120px, 1fr\)\)/);
-  assert.match(styles, /min-height: 56px/);
+  assert.match(styles, /repeat\(auto-fill, minmax\(128px, 1fr\)\)/);
+  assert.match(styles, /min-height: 72px/);
   assert.match(styles, /schedule-assignment-card/);
   assert.match(styles, /schedule-assignment-card\.compact/);
   assert.match(styles, /-webkit-line-clamp: 2/);

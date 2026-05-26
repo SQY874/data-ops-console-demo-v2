@@ -428,6 +428,9 @@ function isVnTabletopProject(ctx = projectContext()) {
 }
 
 const excelScheduleTaskPrefix = "excel-task-";
+const vnScheduleStationCount = 20;
+const vnScheduleMinTasksPerCell = 4;
+const vnScheduleMaxTasksPerCell = 8;
 
 function excelTaskRowByTaskId(taskId) {
   if (!String(taskId).startsWith(excelScheduleTaskPrefix)) return null;
@@ -441,7 +444,7 @@ function excelTaskRowIndex(rowId) {
 
 function excelTaskStation(row, index = excelTaskRowIndex(row.id)) {
   const match = row.workstation?.match(/(\d+)$/);
-  const stationNumber = match ? ((Number.parseInt(match[1], 10) - 1) % 8) + 1 : (index % 8) + 1;
+  const stationNumber = match ? ((Number.parseInt(match[1], 10) - 1) % vnScheduleStationCount) + 1 : (index % vnScheduleStationCount) + 1;
   return `工位 ${String(stationNumber).padStart(2, "0")}`;
 }
 
@@ -803,30 +806,60 @@ function defaultPlannedEffectiveHours(task) {
 }
 
 function vnScheduleStations() {
-  return projectWorkstations().slice(0, 8);
+  return Array.from({ length: vnScheduleStationCount }, (_, index) => `工位 ${String(index + 1).padStart(2, "0")}`);
+}
+
+function vnScheduleMockTaskCountForCell(cellIndex) {
+  return vnScheduleMinTasksPerCell + (cellIndex % (vnScheduleMaxTasksPerCell - vnScheduleMinTasksPerCell + 1));
 }
 
 function vnScheduleMockRows(plan) {
+  const requiredRowCount = scheduleDatesForPlan(plan).length * scheduleShifts.length * vnScheduleStations().length * vnScheduleMaxTasksPerCell;
   return excelTaskPoolRows
-    .filter((row) => row.keepRecommendation && row.materialList && row.sop)
-    .slice(0, scheduleDatesForPlan(plan).length * scheduleShifts.length * vnScheduleStations().length);
+    .filter((row) => row.keepRecommendation && row.materialList)
+    .slice(0, requiredRowCount);
 }
 
-function vnScheduleMockAssignments(plan, baseCount = 0) {
+function vnScheduleMockAssignments(plan, baseCount = 0, existingAssignments = []) {
   const dates = scheduleDatesForPlan(plan);
   const stations = vnScheduleStations();
-  return vnScheduleMockRows(plan).map((row, index) => {
-    const task = excelTaskToScheduleTask(row);
-    return normalizeScheduleAssignment({
-      id: `mock-excel-assign-${row.id}`,
-      taskId: task.id,
-      date: dates[index % dates.length],
-      shift: scheduleShifts[Math.floor(index / dates.length / stations.length) % scheduleShifts.length],
-      station: stations[Math.floor(index / dates.length) % stations.length],
-      plannedEffectiveHours: Math.round((0.5 + (index % 4) * 0.25) * 10) / 10,
-      order: baseCount + index + 1,
-    }, baseCount + index);
+  const rows = vnScheduleMockRows(plan);
+  if (!rows.length) return [];
+  const existingCountByCell = existingAssignments.reduce((map, assignment) => {
+    const key = `${assignment.date}__${assignment.shift}__${assignment.station}`;
+    map.set(key, (map.get(key) ?? 0) + 1);
+    return map;
+  }, new Map());
+  const assignments = [];
+  let rowIndex = 0;
+  let cellIndex = 0;
+
+  dates.forEach((date) => {
+    scheduleShifts.forEach((shift) => {
+      stations.forEach((station) => {
+        const cellKey = `${date}__${shift}__${station}`;
+        const targetCount = vnScheduleMockTaskCountForCell(cellIndex);
+        const addCount = Math.max(0, targetCount - (existingCountByCell.get(cellKey) ?? 0));
+        Array.from({ length: addCount }).forEach((_, slotIndex) => {
+          const row = rows[rowIndex % rows.length];
+          const task = excelTaskToScheduleTask(row);
+          const index = baseCount + assignments.length;
+          assignments.push(normalizeScheduleAssignment({
+            id: `mock-excel-assign-${date}-${shift}-${station}-${slotIndex + 1}-${row.id}`.replace(/\s+/g, "-"),
+            taskId: task.id,
+            date,
+            shift,
+            station,
+            plannedEffectiveHours: Math.round((0.4 + ((cellIndex + slotIndex) % 5) * 0.1) * 10) / 10,
+            order: index + 1,
+          }, index));
+          rowIndex += 1;
+        });
+        cellIndex += 1;
+      });
+    });
   });
+  return assignments;
 }
 
 function scheduleAssignmentsForPlan(plan) {
@@ -845,7 +878,7 @@ function scheduleAssignmentsForPlan(plan) {
     }, index);
   });
   if (isVnSchedulePlan(plan) && !planAssignments.some((assignment) => String(assignment.id).startsWith("mock-excel-assign-"))) {
-    return [...planAssignments, ...vnScheduleMockAssignments(plan, planAssignments.length)];
+    return [...planAssignments, ...vnScheduleMockAssignments(plan, planAssignments.length, planAssignments)];
   }
   return planAssignments;
 }

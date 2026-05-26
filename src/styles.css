@@ -897,8 +897,8 @@ main {
 }
 
 .shift-calendar-grid.compact {
-  grid-template-columns: 66px repeat(var(--station-count), minmax(148px, 1fr));
-  min-width: calc(66px + var(--station-count) * 148px);
+  grid-template-columns: 72px repeat(var(--station-count), minmax(276px, 1fr));
+  min-width: calc(72px + var(--station-count) * 276px);
 }
 
 .shift-calendar-corner,
@@ -950,9 +950,9 @@ main {
 }
 
 .schedule-calendar-cell.compact {
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
   gap: 4px;
-  min-height: 56px;
+  min-height: 72px;
   padding: 5px;
 }
 
@@ -980,7 +980,7 @@ main {
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
   gap: 5px;
-  min-height: 30px;
+  min-height: 32px;
   padding: 4px 5px;
   border-radius: 5px;
   font-size: 10px;
