@@ -37,7 +37,9 @@ const modules = [
   { id: "task-intake", name: "任务管理" },
   { id: "schedule-dispatch", name: "排期与发布" },
   { id: "execution", name: "现场执行" },
-  { id: "materials", name: "物料准备" },
+  { id: "materials", name: "物料台账" },
+  { id: "material-inbound", name: "拍照入库" },
+  { id: "material-bindings", name: "任务物料绑定" },
   { id: "submissions", name: "数据提交" },
   { id: "annotation-review", name: "标注与质检" },
   { id: "issues", name: "问题处理" },
@@ -53,6 +55,7 @@ const roleJourneys = {
   "task-admin": [
     ["处理任务管理", "task-intake", "批量导入、任务池和工位排期"],
     ["安排排期", "task-intake", "按工位和日期批量排期"],
+    ["复核物料绑定", "material-bindings", "任务换物料后先通过绑定版本"],
     ["处理任务异常", "issues", "补采、返工、暂停或关闭决策"],
   ],
   "ops-lead": [
@@ -80,7 +83,7 @@ const roleJourneys = {
   ],
   material: [
     ["维护台账", "materials", "看单品物料、可用数量和运营状态"],
-    ["拍照入库", "materials", "上传照片、登记数量并刷新发布检查"],
+    ["拍照入库", "material-inbound", "上传照片、登记数量并刷新发布检查"],
     ["处理物料问题", "issues", "缺口或绑定异常回到问题池"],
   ],
 };
@@ -94,6 +97,8 @@ const moduleRoleActions = {
   "schedule-dispatch": ["task-admin", ...leadRoleIds],
   execution: [...leadRoleIds, "collector"],
   materials: ["task-admin", "material"],
+  "material-inbound": ["task-admin", "material"],
+  "material-bindings": ["task-admin", "material"],
   submissions: ["collector", ...leadRoleIds, "reviewer"],
   "annotation-review": ["annotator", "reviewer", ...leadRoleIds],
   issues: ["task-admin", ...leadRoleIds, "collector", "material", "reviewer", "annotator", "management"],
@@ -102,12 +107,12 @@ const moduleRoleActions = {
 
 const roleModuleAccess = {
   management: modules.map((module) => module.id),
-  "task-admin": ["task-intake", "schedule-dispatch", "materials", "issues"],
+  "task-admin": ["task-intake", "schedule-dispatch", "materials", "material-inbound", "material-bindings", "issues"],
   "ops-lead": leadModuleAccess,
   collector: ["execution", "submissions", "issues"],
   annotator: ["annotation-review", "issues"],
   reviewer: ["task-intake", "submissions", "annotation-review", "issues"],
-  material: ["materials", "issues"],
+  material: ["materials", "material-inbound", "material-bindings", "issues"],
 };
 
 const taskOpsTabs = [
@@ -1518,6 +1523,9 @@ function renderModule(ctx) {
 
 function moduleWorkTitle() {
   if (state.moduleId === "task-intake") return "任务管理";
+  if (state.moduleId === "materials") return "物料台账";
+  if (state.moduleId === "material-inbound") return "拍照入库";
+  if (state.moduleId === "material-bindings") return "任务物料绑定";
   if (state.moduleId === "annotation-review") {
     return {
       all: "任务标注",
@@ -1536,6 +1544,8 @@ function renderModuleBody(ctx) {
   if (state.moduleId === "schedule-dispatch") return renderScheduleDispatch(ctx);
   if (state.moduleId === "execution") return renderExecution(ctx);
   if (state.moduleId === "materials") return renderMaterials(ctx);
+  if (state.moduleId === "material-inbound") return renderMaterialInboundPage(ctx);
+  if (state.moduleId === "material-bindings") return renderMaterialBindingsPage(ctx);
   if (state.moduleId === "submissions") return renderSubmissions(ctx);
   if (state.moduleId === "annotation-review") return renderAnnotationReview(ctx);
   if (state.moduleId === "issues") return renderIssues(ctx);
@@ -4015,11 +4025,22 @@ function priorityWeight(priority) {
 }
 
 function materialStatusLabel(status) {
-  return materialStatusLabels[status] ?? status ?? "空闲";
+  const value = typeof status === "object" ? status?.status : status;
+  return materialStatusLabels[value] ?? value ?? "空闲";
 }
 
 function bindingStatusLabel(status) {
   return bindingStatusLabels[status] ?? status ?? "待审核";
+}
+
+function materialBindingSummary(bindings) {
+  if (!bindings.length) return "未绑定任务";
+  const counts = bindings.reduce((acc, link) => {
+    const label = bindingStatusLabel(link.reviewStatus);
+    acc[label] = (acc[label] ?? 0) + 1;
+    return acc;
+  }, {});
+  return Object.entries(counts).map(([label, count]) => `${label} ${count}`).join("、");
 }
 
 function materialDemandSummary(ctx) {
@@ -4187,11 +4208,24 @@ function renderMaterialFilters(rows) {
   `;
 }
 
+function renderMaterialStatusStrip(rows) {
+  return `
+    <div class="material-status-strip" aria-label="mock 物料状态分布">
+      ${Object.entries(materialStatusLabels).map(([status, label]) => {
+        const count = rows.filter((row) => row.material.status === status).length;
+        return `<span class="${count ? "active" : ""}"><b>${count}</b>${escapeHtml(label)}<small>${escapeHtml(status)}</small></span>`;
+      }).join("")}
+    </div>
+  `;
+}
+
 function renderMaterialLedgerRow(row) {
   const material = row.material;
   const selected = state.selectedMaterialId === material.id;
   const unit = material.unit ?? "件";
   const latestPhoto = material.latestPhotoUrl || material.imageUrl ? "有照片" : "缺照片";
+  const sourceStatus = materialStatusLabel(material.status);
+  const bindingSummary = materialBindingSummary(row.bindings);
   const conflictText = row.conflictRows.length
     ? row.conflictRows.map((conflict) => `${conflict.date} ${conflict.stations.map((station) => station.station).join("、")}`).join("；")
     : "无冲突";
@@ -4203,12 +4237,12 @@ function renderMaterialLedgerRow(row) {
         <small>${escapeHtml(material.id)} · ${escapeHtml(material.specification ?? "未维护规格")}</small>
         <small>${escapeHtml(row.boundTaskTitles)}</small>
       </div>
-      <div><span>可用</span><b>${row.availableQuantity}${escapeHtml(unit)}</b></div>
-      <div><span>计划占用</span><b>${row.demand.reservedQuantity ?? 0}${escapeHtml(unit)}</b></div>
-      <div><span>缺口</span><b>${row.demand.shortageQuantity ?? 0}${escapeHtml(unit)}</b></div>
-      <div><span>最近入库</span><b>${escapeHtml(material.latestInboundAt || "待入库")}</b></div>
-      <div><span>图片</span><b>${latestPhoto}</b></div>
-      <div><span>冲突</span><b>${escapeHtml(conflictText)}</b></div>
+      <div><span>mock 状态</span><b>${escapeHtml(sourceStatus)}</b><small>${escapeHtml(material.status ?? "idle")}</small></div>
+      <div><span>数量 state</span><b>可用 ${row.availableQuantity}${escapeHtml(unit)}</b><small>库存 ${material.stockQuantity ?? 0} / 预留 ${material.reservedQuantity ?? 0} / 需求 ${material.requiredQuantity ?? 0}</small></div>
+      <div><span>绑定 state</span><b>${row.bindings.length} 条</b><small>${escapeHtml(bindingSummary)}</small></div>
+      <div><span>入库 state</span><b>${escapeHtml(material.latestInboundAt || "待入库")}</b><small>${latestPhoto}</small></div>
+      <div><span>运营 state</span><b>${escapeHtml(material.owner ?? "未分配")}</b><small>${material.reusable ? "可复用" : "不可复用"}</small></div>
+      <div><span>冲突 state</span><b>${escapeHtml(conflictText)}</b></div>
     </button>
   `;
 }
@@ -4223,7 +4257,7 @@ function renderMaterialLedger(ctx) {
       <div class="material-panel-head">
         <div>
           <h3>单品物料台账</h3>
-          <small>只展示发布判断需要的可用数量、状态、绑定任务和最近入库照片。</small>
+          <small>数据来源：mock/mockData.mjs 的 materials；这里同时展示 mock 原始状态和发布门禁派生状态。</small>
         </div>
         <div class="material-counts" aria-label="物料概览">
           <span><b>${allRows.length}</b>单品</span>
@@ -4231,17 +4265,18 @@ function renderMaterialLedger(ctx) {
           <span><b>${shortageCount}</b>需补充</span>
         </div>
       </div>
+      ${renderMaterialStatusStrip(allRows)}
       ${renderMaterialFilters(allRows)}
       <div class="material-ledger-table" role="table" aria-label="单品物料台账">
         <div class="material-ledger-head" role="row">
-          <span>状态</span>
+          <span>发布状态</span>
           <span>物料</span>
-          <span>可用</span>
-          <span>占用</span>
-          <span>缺口</span>
-          <span>最近入库</span>
-          <span>图片</span>
-          <span>冲突</span>
+          <span>mock 状态</span>
+          <span>数量 state</span>
+          <span>绑定 state</span>
+          <span>入库 state</span>
+          <span>运营 state</span>
+          <span>冲突 state</span>
         </div>
         ${rows.map((row) => renderMaterialLedgerRow(row)).join("") || empty("没有符合筛选条件的物料")}
       </div>
@@ -4418,10 +4453,18 @@ function renderSelectedMaterialCard(ctx) {
         <span class="${badgeClass(materialStatusLabel(status))}">${materialStatusLabel(status)}</span>
       </div>
       <dl class="compact-dl">
+        <div><dt>mock status</dt><dd>${escapeHtml(material.status ?? "idle")}</dd></div>
+        <div><dt>发布状态</dt><dd>${escapeHtml(materialStatusLabel(status))}</dd></div>
         <div><dt>可用数量</dt><dd>${materialAvailableQuantity(material)}${escapeHtml(material.unit ?? "件")}</dd></div>
+        <div><dt>库存数量</dt><dd>${material.stockQuantity ?? 0}${escapeHtml(material.unit ?? "件")}</dd></div>
+        <div><dt>预留数量</dt><dd>${material.reservedQuantity ?? 0}${escapeHtml(material.unit ?? "件")}</dd></div>
+        <div><dt>任务需求</dt><dd>${material.requiredQuantity ?? 0}${escapeHtml(material.unit ?? "件")}</dd></div>
         <div><dt>最近入库</dt><dd>${escapeHtml(material.latestInboundAt || "待入库")}</dd></div>
         <div><dt>负责人</dt><dd>${escapeHtml(material.owner)}</dd></div>
-        <div><dt>照片</dt><dd>${material.latestPhotoUrl || material.imageUrl ? "已有" : "待补"}</dd></div>
+        <div><dt>主图</dt><dd>${escapeHtml(material.imageUrl || "待补")}</dd></div>
+        <div><dt>入库照片</dt><dd>${escapeHtml(material.latestPhotoUrl || "待补")}</dd></div>
+        <div><dt>绑定任务</dt><dd>${escapeHtml(material.taskIds?.join("、") || "未绑定")}</dd></div>
+        <div><dt>复用</dt><dd>${material.reusable ? "可复用" : "不可复用"}</dd></div>
       </dl>
       <p>${escapeHtml(material.remark || "暂无备注")}${material.reuseRule ? ` · 复用规则：${escapeHtml(material.reuseRule)}` : ""}</p>
       <div class="action-row">
@@ -4440,16 +4483,39 @@ function renderSelectedMaterialCard(ctx) {
 
 function renderMaterials(ctx) {
   return `
-    <div class="material-workspace material-ledger-workspace">
+    <div class="material-page material-ledger-page">
       ${renderMaterialLedger(ctx)}
-      <div class="material-side-stack">
-        ${renderMaterialInboundPanel(ctx)}
+      <div class="content-grid two">
         ${renderSelectedMaterialCard(ctx)}
-      </div>
-      <div class="material-side-stack">
-        ${renderMaterialBindingPanel(ctx)}
         ${renderMaterialConflictPanel(ctx)}
-        ${renderMaterialInboundHistory(ctx)}
+      </div>
+    </div>
+  `;
+}
+
+function renderMaterialInboundPage(ctx) {
+  return `
+    <div class="material-page material-inbound-page">
+      <div class="material-workspace material-inbound-workspace">
+        ${renderMaterialInboundPanel(ctx)}
+        <div class="material-side-stack">
+          ${renderSelectedMaterialCard(ctx)}
+          ${renderMaterialInboundHistory(ctx)}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderMaterialBindingsPage(ctx) {
+  return `
+    <div class="material-page material-bindings-page">
+      <div class="material-workspace material-bindings-workspace">
+        ${renderMaterialBindingPanel(ctx)}
+        <div class="material-side-stack">
+          ${renderMaterialConflictPanel(ctx)}
+          ${renderSelectedMaterialCard(ctx)}
+        </div>
       </div>
     </div>
   `;
@@ -6815,6 +6881,7 @@ app.addEventListener("click", (event) => {
     if (material) {
       state.selectedMaterialId = material.id;
       state.materialInboundDraft.materialName = material.name;
+      if (state.moduleId === "materials") state.moduleId = "material-inbound";
     }
   }
   if (action === "select-submission-task") state.selectedSubmissionTaskId = id;

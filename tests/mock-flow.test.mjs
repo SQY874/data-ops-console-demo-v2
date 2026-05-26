@@ -371,6 +371,9 @@ test("material center uses ledger, inbound photos, binding review, and conflict 
   const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
 
   assert.match(source, /function renderMaterials/);
+  assert.match(source, /\{ id: "materials", name: "物料台账" \}/);
+  assert.match(source, /\{ id: "material-inbound", name: "拍照入库" \}/);
+  assert.match(source, /\{ id: "material-bindings", name: "任务物料绑定" \}/);
   assert.match(source, /单品物料台账/);
   assert.match(source, /拍照入库/);
   assert.match(source, /任务物料绑定/);
@@ -380,6 +383,9 @@ test("material center uses ledger, inbound photos, binding review, and conflict 
   assert.match(source, /bindingStatusLabels/);
   assert.match(source, /function materialLedgerRows/);
   assert.match(source, /function renderMaterialLedger/);
+  assert.match(source, /function renderMaterialStatusStrip/);
+  assert.match(source, /function renderMaterialInboundPage/);
+  assert.match(source, /function renderMaterialBindingsPage/);
   assert.match(source, /function renderMaterialInboundPanel/);
   assert.match(source, /function renderMaterialBindingPanel/);
   assert.match(source, /function renderMaterialConflictPanel/);
@@ -397,6 +403,10 @@ test("material center uses ledger, inbound photos, binding review, and conflict 
   assert.match(source, /data-dropzone="material-inbound-photo"/);
   assert.match(source, /capture="environment"/);
   assert.match(source, /availableQuantity/);
+  assert.match(source, /mock\/mockData\.mjs 的 materials/);
+  assert.match(source, /mock 状态/);
+  assert.match(source, /数量 state/);
+  assert.match(source, /绑定 state/);
   assert.match(source, /bindingVersion/);
   assert.match(source, /reviewStatus/);
   assert.match(source, /materialInboundRecords/);
@@ -407,7 +417,10 @@ test("material center uses ledger, inbound photos, binding review, and conflict 
   assert.doesNotMatch(source, /purchasedMaterialSamples/);
   assert.match(source, /app\.addEventListener\("drop"/);
   assert.match(styles, /upload-dropzone/);
-  assert.match(styles, /material-ledger-workspace/);
+  assert.match(styles, /material-page/);
+  assert.match(styles, /material-inbound-workspace/);
+  assert.match(styles, /material-bindings-workspace/);
+  assert.match(styles, /material-status-strip/);
   assert.match(styles, /material-filter-grid/);
   assert.match(styles, /material-ledger-table/);
   assert.match(styles, /material-inbound-form/);
@@ -576,7 +589,7 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.deepEqual(materialRole.can, ["拍照入库", "维护物料台账", "查看物料问题", "补充缺口处理结论"]);
   assert.ok(!materialRole.scope.includes("发布暂停解除"));
   assert.match(source, /"schedule-dispatch": \["task-admin", \.\.\.leadRoleIds\]/);
-  assert.match(source, /material: \["materials", "issues"\]/);
+  assert.match(source, /material: \["materials", "material-inbound", "material-bindings", "issues"\]/);
   assert.match(source, /function renderScheduleDispatch/);
   assert.match(source, /function renderScheduleEditor/);
   assert.match(source, /function renderSchedulePlanTaskTable/);
@@ -760,11 +773,13 @@ test("task admin stays scoped to task-management responsibilities", () => {
   ["拍照入库", "现场采集执行", "提交采集数据", "通过质检批次", "标注任务"].forEach((forbidden) => {
     assert.ok(taskAdmin.cannot.includes(forbidden));
   });
-  assert.match(source, /"task-admin": \["task-intake", "schedule-dispatch", "materials", "issues"\]/);
-  assert.match(source, /material: \["materials", "issues"\]/);
+  assert.match(source, /"task-admin": \["task-intake", "schedule-dispatch", "materials", "material-inbound", "material-bindings", "issues"\]/);
+  assert.match(source, /material: \["materials", "material-inbound", "material-bindings", "issues"\]/);
   assert.match(source, /dashboard: \["management"\]/);
   assert.match(source, /execution: \[\.\.\.leadRoleIds, "collector"\]/);
   assert.match(source, /materials: \["task-admin", "material"\]/);
+  assert.match(source, /"material-inbound": \["task-admin", "material"\]/);
+  assert.match(source, /"material-bindings": \["task-admin", "material"\]/);
   assert.match(source, /system: \["management"\]/);
   assert.match(source, /\{ id: "uploads", label: "上传回传", roles: \["ops-lead", "reviewer"\] \}/);
   assert.match(source, /\{ id: "quality-review", label: "质检审核", roles: \["ops-lead", "reviewer"\] \}/);
