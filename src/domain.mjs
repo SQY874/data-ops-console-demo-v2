@@ -3,7 +3,21 @@ export function projectProgress(project) {
   return Math.min(100, Math.round((project.collected / project.target) * 100));
 }
 
+function hasOperationalStatus(material) {
+  return Boolean(material?.status);
+}
+
+function materialRawAvailableQuantity(material) {
+  return material?.availableQuantity ?? material?.available_quantity ?? material?.stockQuantity ?? material?.requiredQuantity ?? 0;
+}
+
 export function materialRisk(material) {
+  if (!material) return "blocked";
+  if (hasOperationalStatus(material)) {
+    if (material.status === "unavailable") return "blocked";
+    if (materialRawAvailableQuantity(material) <= 0) return "blocked";
+    return "clear";
+  }
   if (material.purchaseStatus !== "已到货" && material.purchaseStatus !== "链接可用") return "blocked";
   if (material.acceptanceStatus !== "已验收" && material.acceptanceStatus !== "已确认") return "blocked";
   return "clear";
@@ -11,7 +25,7 @@ export function materialRisk(material) {
 
 export function materialAvailableQuantity(material) {
   if (!material || materialRisk(material) === "blocked") return 0;
-  return Number.isFinite(material.stockQuantity) ? material.stockQuantity : material.requiredQuantity ?? 0;
+  return materialRawAvailableQuantity(material);
 }
 
 export function materialSummary(materials) {
@@ -24,18 +38,84 @@ export function materialSummary(materials) {
 }
 
 export function materialDemandForPlan(plan, materials, taskMaterialLinks) {
-  const planItems = plan?.taskItems ?? [];
   const materialMap = new Map(materials.map((material) => [material.id, material]));
+  const scheduleAssignments = (plan?.scheduleAssignments ?? []).filter((assignment) => !["canceled", "已取消"].includes(assignment.status));
+  const planItems = plan?.taskItems ?? [];
+
+  if (scheduleAssignments.length && !planItems.length) {
+    const stationRows = new Map();
+
+    scheduleAssignments.forEach((assignment) => {
+      taskMaterialLinks
+        .filter((link) => link.taskId === assignment.taskId)
+        .filter((link) => !link.reviewStatus || link.reviewStatus === "approved" || link.reviewStatus === "已通过")
+        .forEach((link) => {
+          const material = materialMap.get(link.materialId);
+          if (!material) return;
+          const requiredQuantity = Math.max(1, Math.ceil(link.requiredQuantity ?? link.quantityPer100 ?? 1));
+          const key = `${assignment.date}__${link.materialId}__${assignment.station}`;
+          const row = stationRows.get(key) ?? {
+            material,
+            materialId: material.id,
+            date: assignment.date,
+            station: assignment.station,
+            unit: material.unit ?? "件",
+            requiredQuantity: 0,
+            taskIds: [],
+            assignmentIds: [],
+          };
+          row.requiredQuantity = Math.max(row.requiredQuantity, requiredQuantity);
+          if (!row.taskIds.includes(assignment.taskId)) row.taskIds.push(assignment.taskId);
+          if (!row.assignmentIds.includes(assignment.id)) row.assignmentIds.push(assignment.id);
+          stationRows.set(key, row);
+        });
+    });
+
+    const rows = new Map();
+    stationRows.forEach((stationRow) => {
+      const key = `${stationRow.date}__${stationRow.materialId}`;
+      const row = rows.get(key) ?? {
+        material: stationRow.material,
+        materialId: stationRow.materialId,
+        name: stationRow.material.name,
+        unit: stationRow.unit,
+        date: stationRow.date,
+        requiredQuantity: 0,
+        availableQuantity: materialAvailableQuantity(stationRow.material),
+        shortageQuantity: 0,
+        allocations: [],
+      };
+      row.requiredQuantity += stationRow.requiredQuantity;
+      row.allocations.push({
+        taskId: stationRow.taskIds[0],
+        taskIds: stationRow.taskIds,
+        assignmentIds: stationRow.assignmentIds,
+        station: stationRow.station,
+        date: stationRow.date,
+        requiredQuantity: stationRow.requiredQuantity,
+        priority: "中",
+      });
+      rows.set(key, row);
+    });
+
+    return [...rows.values()].map((row) => ({
+      ...row,
+      reservedQuantity: Math.min(row.requiredQuantity, row.availableQuantity),
+      shortageQuantity: Math.max(row.requiredQuantity - row.availableQuantity, 0),
+    }));
+  }
+
   const rows = new Map();
 
   planItems.forEach((planItem) => {
     taskMaterialLinks
       .filter((link) => link.taskId === planItem.taskId)
+      .filter((link) => !link.reviewStatus || link.reviewStatus === "approved" || link.reviewStatus === "已通过")
       .forEach((link) => {
         const material = materialMap.get(link.materialId);
         if (!material) return;
         const quota = Number.parseInt(planItem.weeklyQuota, 10) || 0;
-        const quantity = Math.ceil((quota / 100) * (link.quantityPer100 ?? 1) * (link.lossFactor ?? material.lossFactor ?? 1));
+        const quantity = Math.ceil((quota / 100) * (link.quantityPer100 ?? link.requiredQuantity ?? 1) * (link.lossFactor ?? material.lossFactor ?? 1));
         const row = rows.get(material.id) ?? {
           material,
           materialId: material.id,
@@ -64,15 +144,24 @@ export function materialDemandForPlan(plan, materials, taskMaterialLinks) {
   }));
 }
 
+function allocationIncludesTask(allocation, taskId) {
+  return allocation.taskId === taskId || allocation.taskIds?.includes(taskId);
+}
+
 export function taskMaterialReady(taskId, plan, materials, taskMaterialLinks) {
+  const taskLinks = taskMaterialLinks.filter((link) => link.taskId === taskId);
+  if (taskLinks.some((link) => link.reviewStatus && link.reviewStatus !== "approved" && link.reviewStatus !== "已通过")) return false;
   const demandRows = materialDemandForPlan(plan, materials, taskMaterialLinks)
-    .filter((row) => row.allocations.some((allocation) => allocation.taskId === taskId));
+    .filter((row) => row.allocations.some((allocation) => allocationIncludesTask(allocation, taskId)));
   if (!demandRows.length) return true;
   return demandRows.every((row) => materialRisk(row.material) === "clear" && row.shortageQuantity === 0);
 }
 
 export function planReleaseSummary(plan, materials, taskMaterialLinks) {
-  const taskItems = plan?.taskItems ?? [];
+  const taskItems = plan?.taskItems?.length
+    ? plan.taskItems
+    : [...new Set((plan?.scheduleAssignments ?? []).map((assignment) => assignment.taskId))]
+      .map((taskId) => ({ taskId }));
   const readyTaskIds = taskItems
     .filter((item) => taskMaterialReady(item.taskId, plan, materials, taskMaterialLinks))
     .map((item) => item.taskId);
