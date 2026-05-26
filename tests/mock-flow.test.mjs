@@ -527,6 +527,11 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(source, /ctx\.project\.id === "vn-tabletop"\) return renderVnScheduleDispatch\(ctx\)/);
   assert.match(mockSource, /scheduleAssignments/);
   assert.match(mockSource, /plannedEffectiveHours/);
+  assert.match(mockSource, /assign-vn-missing-task-demo/);
+  assert.match(mockSource, /assign-vn-unmatched-material-demo/);
+  assert.match(mockSource, /assign-vn-blocked-material-demo/);
+  assert.match(mockSource, /assign-vn-material-conflict-demo/);
+  assert.match(mockSource, /assign-vn-over-collection-demo/);
   assert.match(mockSource, /publishStatus: "有未发布修改"/);
   assert.match(mockSource, /shift: "白班"/);
   assert.match(mockSource, /shift: "夜班"/);
