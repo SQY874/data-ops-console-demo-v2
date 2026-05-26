@@ -404,7 +404,6 @@ const state = {
   editingScheduleId: "",
   scheduleDraft: null,
   scheduleBulkDraft: null,
-  scheduleBulkPreviewRequested: false,
   selectedScheduleAssignmentId: "",
   scheduleConflictReport: null,
   fastWeekProjects: [],
@@ -482,6 +481,8 @@ function excelTaskToScheduleTask(row) {
     constraintScore: 88,
     decisionBand: "能做",
     materialMatchStatus: row.materialList ? "已匹配" : "未匹配",
+    materialList: row.materialList || "",
+    collectionStatus: row.collectionStatus || "未采集",
     collectionReadiness: "可采集",
     readinessReason: `来自 mock/final_2000_tasks_v2.xlsx · ${row.materialList || "待补物料"}`,
     currentEffectiveHours,
@@ -974,7 +975,7 @@ function defaultVnScheduleBulkDraft(plan) {
   return {
     query: "",
     status: "all",
-    material: "all",
+    material: "",
     selectedTaskIds: [],
     startDate: firstDate,
     endDate: plan?.endDate ?? firstDate,
@@ -996,22 +997,32 @@ function vnScheduleBulkTaskPool(ctx) {
     .slice(0, 240)
     .map(excelTaskToScheduleTask);
   const taskMap = new Map([...ctx.projectTasks, ...virtualTasks].map((task) => [task.id, task]));
-  return [...taskMap.values()].sort((a, b) => {
+  return [...taskMap.values()].filter((task) => {
+    return taskRemainingEffectiveHours(task) > 0
+      && taskReadinessCheck(task, ctx.projectMaterials).readiness === "可采集";
+  }).sort((a, b) => {
     return taskRemainingEffectiveHours(a) - taskRemainingEffectiveHours(b)
       || a.title.localeCompare(b.title, "zh-Hans-CN");
   });
 }
 
+function bulkTaskStatus(task) {
+  return task.collectionStatus || task.status || "未采集";
+}
+
+function bulkTaskMaterialText(task, ctx) {
+  return task.materialList || scheduleTaskMaterialNames(task.id, ctx.projectMaterials) || task.readinessReason || "未填写物料";
+}
+
 function filteredVnScheduleBulkTasks(ctx, bulkDraft = state.scheduleBulkDraft) {
   const query = (bulkDraft?.query ?? "").trim().toLowerCase();
+  const materialQuery = (bulkDraft?.material ?? "").trim().toLowerCase();
   return vnScheduleBulkTaskPool(ctx).filter((task) => {
-    const check = taskReadinessCheck(task, ctx.projectMaterials);
-    const haystack = [task.title, task.externalTaskId, task.sceneL1, task.sceneL2, task.action, task.readinessReason].filter(Boolean).join(" ").toLowerCase();
+    const materialText = bulkTaskMaterialText(task, ctx);
+    const haystack = [task.title, task.externalTaskId, task.sceneL1, task.sceneL2, task.action, task.readinessReason, materialText].filter(Boolean).join(" ").toLowerCase();
     const matchesQuery = !query || haystack.includes(query);
-    const matchesStatus = bulkDraft?.status === "all" || task.status === bulkDraft?.status;
-    const matchesMaterial = bulkDraft?.material === "all"
-      || (bulkDraft?.material === "ready" && check.readiness === "可采集")
-      || (bulkDraft?.material === "blocked" && check.readiness !== "可采集");
+    const matchesStatus = bulkDraft?.status === "all" || bulkTaskStatus(task) === bulkDraft?.status;
+    const matchesMaterial = !materialQuery || materialText.toLowerCase().includes(materialQuery);
     return matchesQuery && matchesStatus && matchesMaterial;
   });
 }
@@ -1118,10 +1129,7 @@ function validateScheduleDraft(draft, ctx = projectContext()) {
   assignments.forEach((assignment) => {
     const task = taskById(assignment.taskId);
     if (!task) {
-      const missingLabel = String(assignment.taskId).startsWith(excelScheduleTaskPrefix)
-        ? `Excel 源表任务 ${String(assignment.taskId).slice(excelScheduleTaskPrefix.length)}`
-        : `任务 ${assignment.taskId}`;
-      blockers.push({ type: "物料缺失", message: `${missingLabel} 不存在，不能保存排期。`, assignmentId: assignment.id });
+      blockers.push({ type: "任务状态异常", message: `任务 ${assignment.taskId} 不在可排期任务池中，不能保存排期。`, assignmentId: assignment.id });
       return;
     }
 
@@ -1226,7 +1234,6 @@ function openScheduleEditor(id) {
   state.editingScheduleId = id;
   state.scheduleDraft = isVnSchedulePlan(plan) ? vnScheduleDraftFromPlan(plan) : scheduleDraftFromPlan(plan);
   state.scheduleBulkDraft = isVnSchedulePlan(plan) ? defaultVnScheduleBulkDraft(plan) : null;
-  state.scheduleBulkPreviewRequested = false;
   state.selectedScheduleAssignmentId = state.scheduleDraft.scheduleAssignments?.[0]?.id ?? "";
   refreshScheduleDraftValidation();
   log(`已打开排期编辑：${plan.title}`);
@@ -1236,7 +1243,6 @@ function cancelScheduleEditor() {
   state.editingScheduleId = "";
   state.scheduleDraft = null;
   state.scheduleBulkDraft = null;
-  state.scheduleBulkPreviewRequested = false;
   state.selectedScheduleAssignmentId = "";
   state.scheduleConflictReport = null;
   log("已取消排期编辑。");
@@ -1286,7 +1292,6 @@ function saveSchedulePlan(id) {
     state.editingScheduleId = "";
     state.scheduleDraft = null;
     state.scheduleBulkDraft = null;
-    state.scheduleBulkPreviewRequested = false;
     state.selectedScheduleAssignmentId = "";
     state.scheduleConflictReport = null;
     log(`已保存排期计划：${plan.title}，当前 revision ${plan.savedRevision} 待发布。`);
@@ -2201,6 +2206,14 @@ function taskReadinessCheck(task, projectMaterials) {
     return { readiness: "不可采集", reason: task.constraintStatus ?? "constraint 未通过" };
   }
   if (task.isVirtualExcelTask) {
+    const blockedLink = taskMaterialLinksForTask(task.id).find((link) => {
+      const material = projectMaterials.find((item) => item.id === link.materialId);
+      return !material || materialRisk(material) === "blocked";
+    });
+    if (blockedLink) {
+      const material = projectMaterials.find((item) => item.id === blockedLink.materialId);
+      return { readiness: "不可采集", reason: `${material?.name ?? blockedLink.materialId} 未验收或不可用` };
+    }
     return { readiness: "可采集", reason: task.readinessReason };
   }
   const plan = { projectId: task.projectId, taskItems: [defaultScheduleTaskItem(task)] };
@@ -3326,9 +3339,9 @@ function renderVnScheduleTaskRow(task, draft) {
   const plannedHours = assignments.reduce((sum, assignment) => sum + scheduleAssignmentPlannedHours(assignment), 0);
   const remaining = Math.max(0, taskTargetEffectiveHours(task) - taskCurrentEffectiveHours(task) - plannedHours);
   const check = taskReadinessCheck(task, projectContext().projectMaterials);
-  const disabledReason = remaining <= 0 ? "该任务已达到目标有效时长。" : "";
+  const disabledReason = check.readiness !== "可采集" ? check.reason : remaining <= 0 ? "该任务已达到目标有效时长。" : "";
   return `
-    <div class="schedule-task-row-v2" draggable="true" data-schedule-task-id="${escapeAttr(task.id)}">
+    <div class="schedule-task-row-v2" draggable="${disabledReason ? "false" : "true"}" data-schedule-task-id="${escapeAttr(task.id)}">
       <div class="task-row-main">
         <strong>${escapeHtml(task.title)}</strong>
         <small>${escapeHtml(task.sceneL1)} · ${escapeHtml(task.sceneL2)} · ${escapeHtml(task.action)}</small>
@@ -3351,16 +3364,17 @@ function renderVnScheduleTaskRow(task, draft) {
 function renderVnBulkTaskRow(task, bulkDraft, draft, ctx) {
   const assignments = (draft.scheduleAssignments ?? []).filter((assignment) => assignment.taskId === task.id);
   const plannedHours = assignments.reduce((sum, assignment) => sum + scheduleAssignmentPlannedHours(assignment), 0);
-  const check = taskReadinessCheck(task, ctx.projectMaterials);
   const selected = (bulkDraft.selectedTaskIds ?? []).includes(task.id);
+  const status = bulkTaskStatus(task);
+  const materialText = bulkTaskMaterialText(task, ctx);
   return `
     <label class="schedule-bulk-task-row ${selected ? "selected" : ""}">
       <input type="checkbox" data-action="schedule-bulk-task-toggle" data-task-id="${escapeAttr(task.id)}" ${selected ? "checked" : ""} />
       <div class="task-row-main">
         <strong>${escapeHtml(task.title)}</strong>
-        <small>${escapeHtml(task.sceneL1)} · ${escapeHtml(task.sceneL2)} · ${escapeHtml(task.action)}</small>
+        <small>${escapeHtml(task.sceneL1)} · ${escapeHtml(task.sceneL2)} · ${escapeHtml(task.action)} · 物料：${escapeHtml(materialText)}</small>
       </div>
-      <span class="${badgeClass(check.readiness === "可采集" ? "可发布" : "物料未就绪")}">${escapeHtml(check.readiness)}</span>
+      <span class="${badgeClass(status)}">${escapeHtml(status)}</span>
       <div class="effective-progress">
         <div class="effective-progress-label">
           <span>已有 / 目标</span>
@@ -3373,8 +3387,8 @@ function renderVnBulkTaskRow(task, bulkDraft, draft, ctx) {
 }
 
 function renderBulkSchedulePreview(plan, ctx, bulkDraft) {
-  if (!state.scheduleBulkPreviewRequested && !(bulkDraft.selectedTaskIds ?? []).length) {
-    return `<div class="schedule-bulk-preview muted">选择任务、日期、班次和工位后生成预览。</div>`;
+  if (!(bulkDraft.selectedTaskIds ?? []).length) {
+    return `<div class="schedule-bulk-preview muted">选择任务后会自动生成排入预览和保存前检测结果。</div>`;
   }
   const preview = bulkSchedulePreview(plan, ctx, bulkDraft);
   const firstBlockers = preview.report.blockers.slice(0, 3);
@@ -3399,11 +3413,16 @@ function renderBulkSchedulePreview(plan, ctx, bulkDraft) {
 
 function renderVnScheduleBulkEditor(plan, draft, ctx) {
   const bulkDraft = ensureVnScheduleBulkDraft(plan);
+  const taskPool = vnScheduleBulkTaskPool(ctx);
   const filteredTasks = filteredVnScheduleBulkTasks(ctx, bulkDraft);
   const visibleTasks = filteredTasks.slice(0, 80);
   const selectedCount = (bulkDraft.selectedTaskIds ?? []).length;
   const stations = vnScheduleStations();
   const stationOptions = stations.map((station) => ({ value: station, label: station }));
+  const statusOptions = [
+    { value: "all", label: "全部采集状态" },
+    ...Array.from(new Set(taskPool.map(bulkTaskStatus))).map((status) => ({ value: status, label: status })),
+  ];
   const preview = bulkSchedulePreview(plan, ctx, bulkDraft);
   const addDisabledReason = !selectedCount
     ? "请先选择任务。"
@@ -3413,7 +3432,7 @@ function renderVnScheduleBulkEditor(plan, draft, ctx) {
       <div class="schedule-section-head">
         <div>
           <strong>批量排入任务</strong>
-          <small>默认按离目标有效小时最近排序；多选任务后选择日期、班次和单个工位，先预览再加入下方日历。</small>
+          <small>只展示可排期任务，默认按离目标有效小时最近排序；多选任务后选择日期、班次和单个工位，右侧自动预览。</small>
         </div>
         <div class="action-row">
           <button class="secondary" data-action="select-visible-bulk-schedule-tasks">全选当前结果</button>
@@ -3426,23 +3445,10 @@ function renderVnScheduleBulkEditor(plan, draft, ctx) {
             <label>搜索任务<input data-action="schedule-bulk-input" data-field="query" value="${escapeAttr(bulkDraft.query)}" placeholder="任务名、ID、动作" /></label>
             <label>状态
               <select data-action="schedule-bulk-input" data-field="status">
-                ${selectOptions([
-                  { value: "all", label: "全部状态" },
-                  { value: "已排期", label: "已排期" },
-                  { value: "可排期", label: "可排期" },
-                  { value: "待物料", label: "待物料" },
-                ], bulkDraft.status)}
+                ${selectOptions(statusOptions, bulkDraft.status)}
               </select>
             </label>
-            <label>物料
-              <select data-action="schedule-bulk-input" data-field="material">
-                ${selectOptions([
-                  { value: "all", label: "全部" },
-                  { value: "ready", label: "可采集" },
-                  { value: "blocked", label: "有阻塞" },
-                ], bulkDraft.material)}
-              </select>
-            </label>
+            <label>物料<input data-action="schedule-bulk-input" data-field="material" value="${escapeAttr(bulkDraft.material)}" placeholder="输入物料名" /></label>
           </div>
           <div class="schedule-bulk-list" aria-label="可批量选择任务">
             ${visibleTasks.map((task) => renderVnBulkTaskRow(task, bulkDraft, draft, ctx)).join("") || empty("没有匹配任务")}
@@ -3476,7 +3482,6 @@ function renderVnScheduleBulkEditor(plan, draft, ctx) {
           </div>
           ${renderBulkSchedulePreview(plan, ctx, bulkDraft)}
           <div class="action-row">
-            <button class="secondary" data-action="preview-bulk-schedule">生成预览</button>
             ${actionButton({ label: "加入日历", action: "apply-bulk-schedule", permission: "editSchedule", disabledReason: addDisabledReason })}
           </div>
         </div>
@@ -5714,12 +5719,14 @@ function updateScheduleBulkField(field, value) {
 function toggleBulkScheduleTask(taskId, checked) {
   const plan = schedulePlanById(state.editingScheduleId);
   if (!plan || !isVnSchedulePlan(plan)) return;
+  const ctx = projectContext();
+  const selectableTaskIds = new Set(vnScheduleBulkTaskPool(ctx).map((task) => task.id));
+  if (checked && !selectableTaskIds.has(taskId)) return;
   const bulkDraft = ensureVnScheduleBulkDraft(plan);
   const selected = new Set(bulkDraft.selectedTaskIds ?? []);
   if (checked) selected.add(taskId);
   else selected.delete(taskId);
   bulkDraft.selectedTaskIds = [...selected];
-  state.scheduleBulkPreviewRequested = true;
 }
 
 function selectVisibleBulkScheduleTasks() {
@@ -5730,13 +5737,11 @@ function selectVisibleBulkScheduleTasks() {
   const selected = new Set(bulkDraft.selectedTaskIds ?? []);
   filteredVnScheduleBulkTasks(ctx, bulkDraft).slice(0, 80).forEach((task) => selected.add(task.id));
   bulkDraft.selectedTaskIds = [...selected];
-  state.scheduleBulkPreviewRequested = true;
 }
 
 function clearBulkScheduleTasks() {
   if (!state.scheduleBulkDraft) return;
   state.scheduleBulkDraft.selectedTaskIds = [];
-  state.scheduleBulkPreviewRequested = false;
 }
 
 function applyBulkScheduleToDraft() {
@@ -5746,7 +5751,6 @@ function applyBulkScheduleToDraft() {
   const ctx = projectContext();
   const bulkDraft = ensureVnScheduleBulkDraft(plan);
   const preview = bulkSchedulePreview(plan, ctx, bulkDraft);
-  state.scheduleBulkPreviewRequested = true;
   if (!preview.report.passed) {
     log(`批量排入检测未通过：${preview.report.blockers.map((item) => item.type).join("、")}。`);
     return;
@@ -5763,7 +5767,6 @@ function applyBulkScheduleToDraft() {
   };
   state.selectedScheduleAssignmentId = newAssignments[0]?.id ?? state.selectedScheduleAssignmentId;
   bulkDraft.selectedTaskIds = [];
-  state.scheduleBulkPreviewRequested = false;
   refreshScheduleDraftValidation();
   log(`已批量加入 ${newAssignments.length} 张任务卡，覆盖 ${preview.cellCount} 个日期-班次-工位格子。`);
 }
@@ -5772,6 +5775,11 @@ function addTaskToSchedule(taskId, station = projectWorkstations()[0], date = sc
   const draft = state.scheduleDraft;
   const task = taskById(taskId);
   if (!draft || draft.mode !== "vn-schedule" || !task) return;
+  const check = taskReadinessCheck(task, projectContext().projectMaterials);
+  if (check.readiness !== "可采集") {
+    log(`${task.title} 当前不可排期：${check.reason}`);
+    return;
+  }
   const assignment = normalizeScheduleAssignment({
     id: nextScheduleAssignmentId(draft, taskId),
     taskId,
@@ -6298,7 +6306,6 @@ app.addEventListener("change", (event) => {
   }
   if (target?.dataset?.action === "schedule-bulk-input") {
     updateScheduleBulkField(target.dataset.field, target.value);
-    state.scheduleBulkPreviewRequested = true;
     render();
     return;
   }
@@ -6419,7 +6426,6 @@ app.addEventListener("input", (event) => {
     return;
   } else if (target?.dataset?.action === "schedule-bulk-input") {
     updateScheduleBulkField(target.dataset.field, target.value);
-    state.scheduleBulkPreviewRequested = true;
     render();
     const nextInput = app.querySelector(`[data-action="schedule-bulk-input"][data-field="${target.dataset.field}"]`);
     if (nextInput && "setSelectionRange" in nextInput) {
@@ -6566,7 +6572,6 @@ app.addEventListener("click", (event) => {
   if (action === "select-schedule-assignment") state.selectedScheduleAssignmentId = id;
   if (action === "select-visible-bulk-schedule-tasks") selectVisibleBulkScheduleTasks();
   if (action === "clear-bulk-schedule-tasks") clearBulkScheduleTasks();
-  if (action === "preview-bulk-schedule") state.scheduleBulkPreviewRequested = true;
   if (action === "apply-bulk-schedule") applyBulkScheduleToDraft();
   if (action === "toggle-review-favorite") {
     state.favoriteReviewCards = state.favoriteReviewCards.includes(id)

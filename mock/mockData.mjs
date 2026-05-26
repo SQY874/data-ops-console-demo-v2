@@ -377,22 +377,13 @@ export const schedulePlans = [
     hasUnpublishedChanges: true,
     scheduleAssignments: [
       {
-        id: "assign-vn-missing-task-demo",
-        taskId: "excel-task-39999",
-        date: "2026-05-22",
-        shift: "白班",
-        station: "工位 01",
-        plannedEffectiveHours: 0.5,
-        order: 1,
-      },
-      {
         id: "assign-vn-unmatched-material-demo",
         taskId: "excel-task-30001",
         date: "2026-05-22",
         shift: "白班",
         station: "工位 01",
         plannedEffectiveHours: 0.5,
-        order: 2,
+        order: 1,
       },
       {
         id: "assign-vn-blocked-material-demo",
@@ -401,7 +392,7 @@ export const schedulePlans = [
         shift: "白班",
         station: "工位 01",
         plannedEffectiveHours: 1,
-        order: 3,
+        order: 2,
       },
       {
         id: "assign-vn-material-conflict-demo",

@@ -493,10 +493,16 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(source, /已有有效小时 \/ 目标小时/);
   assert.match(source, /按离目标有效小时最近排序/);
   assert.match(source, /批量排入任务/);
+  assert.match(source, /只展示可排期任务/);
+  assert.match(source, /function bulkTaskStatus/);
+  assert.match(source, /function bulkTaskMaterialText/);
+  assert.match(source, /选择任务后会自动生成排入预览/);
   assert.match(source, /data-action="schedule-bulk-input"/);
   assert.match(source, /data-action="schedule-bulk-task-toggle"/);
   assert.match(source, /data-field="station"/);
   assert.match(source, /action: "apply-bulk-schedule"/);
+  assert.doesNotMatch(source, /preview-bulk-schedule/);
+  assert.doesNotMatch(source, /Excel 源表任务/);
   assert.match(source, /均匀分散/);
   assert.match(source, /日期 x 白\/夜班 x 工位/);
   assert.match(source, /当天应完成采集目标时长/);
@@ -529,7 +535,8 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(source, /ctx\.project\.id === "vn-tabletop"\) return renderVnScheduleDispatch\(ctx\)/);
   assert.match(mockSource, /scheduleAssignments/);
   assert.match(mockSource, /plannedEffectiveHours/);
-  assert.match(mockSource, /assign-vn-missing-task-demo/);
+  assert.doesNotMatch(mockSource, /assign-vn-missing-task-demo/);
+  assert.doesNotMatch(mockSource, /excel-task-39999/);
   assert.match(mockSource, /assign-vn-unmatched-material-demo/);
   assert.match(mockSource, /assign-vn-blocked-material-demo/);
   assert.match(mockSource, /assign-vn-material-conflict-demo/);
