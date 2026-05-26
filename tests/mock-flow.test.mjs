@@ -524,13 +524,14 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(styles, /effective-progress/);
   assert.match(styles, /shift-calendar-grid/);
   assert.match(styles, /shift-calendar-grid\.compact/);
-  assert.match(styles, /minmax\(92px, 1fr\)/);
+  assert.match(styles, /minmax\(148px, 1fr\)/);
   assert.match(styles, /schedule-calendar-cell/);
   assert.match(styles, /schedule-calendar-cell\.compact/);
-  assert.match(styles, /repeat\(auto-fill, minmax\(72px, 1fr\)\)/);
-  assert.match(styles, /min-height: 34px/);
+  assert.match(styles, /repeat\(auto-fill, minmax\(120px, 1fr\)\)/);
+  assert.match(styles, /min-height: 56px/);
   assert.match(styles, /schedule-assignment-card/);
   assert.match(styles, /schedule-assignment-card\.compact/);
+  assert.match(styles, /-webkit-line-clamp: 2/);
   assert.match(styles, /schedule-conflict-panel/);
   assert.match(styles, /schedule-detail-panel/);
   assert.deepEqual(materialRole.can, ["登记到货验收", "查看物料问题", "补充缺口处理结论"]);
