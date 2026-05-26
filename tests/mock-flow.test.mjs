@@ -464,8 +464,12 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
 
   assert.match(source, /function renderVnScheduleDispatch/);
   assert.match(source, /function renderVnScheduleEditor/);
+  assert.match(source, /function renderVnScheduleBulkEditor/);
   assert.match(source, /function renderVnScheduleCalendar/);
   assert.match(source, /function renderVnScheduleTaskRow/);
+  assert.match(source, /function renderVnBulkTaskRow/);
+  assert.match(source, /function buildBulkScheduleAssignments/);
+  assert.match(source, /function applyBulkScheduleToDraft/);
   assert.match(source, /excelTaskPoolRows/);
   assert.match(source, /function vnScheduleMockAssignments/);
   assert.match(source, /function excelTaskToScheduleTask/);
@@ -486,6 +490,11 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(source, /目标有效小时进度/);
   assert.match(source, /已有有效小时 \/ 目标小时/);
   assert.match(source, /按离目标有效小时最近排序/);
+  assert.match(source, /批量排入任务/);
+  assert.match(source, /data-action="schedule-bulk-input"/);
+  assert.match(source, /data-action="schedule-bulk-task-toggle"/);
+  assert.match(source, /action: "apply-bulk-schedule"/);
+  assert.match(source, /均匀分散/);
   assert.match(source, /日期 x 白\/夜班 x 工位/);
   assert.match(source, /当天应完成采集目标时长/);
   assert.match(source, /物料缺失/);
@@ -510,6 +519,7 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(source, /data-shift/);
   assert.match(source, /draggable="true"/);
   assert.match(source, /renderVnScheduleCalendar\(savedModel, ctx, \{ compact: true \}\)/);
+  assert.match(source, /renderVnScheduleCalendar\(draft, ctx, \{ editable: true, compact: true \}\)/);
   assert.match(source, /vn-schedule-main-page/);
   assert.match(source, /日期\/班次/);
   assert.match(source, /dropScheduledTask\(taskId, zone\.dataset\.station, zone\.dataset\.date, zone\.dataset\.shift, assignmentId\)/);
@@ -523,6 +533,9 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(source, /state\.schedulePlans/);
   assert.match(styles, /vn-schedule-page/);
   assert.match(styles, /vn-schedule-main-page/);
+  assert.match(styles, /schedule-bulk-editor/);
+  assert.match(styles, /schedule-bulk-grid/);
+  assert.match(styles, /schedule-editor-calendar-layout/);
   assert.match(styles, /schedule-editor-layout/);
   assert.match(styles, /schedule-task-progress-list/);
   assert.match(styles, /effective-progress/);
