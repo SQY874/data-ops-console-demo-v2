@@ -427,12 +427,68 @@ function isVnTabletopProject(ctx = projectContext()) {
   return ctx.project.id === "vn-tabletop";
 }
 
+const excelScheduleTaskPrefix = "excel-task-";
+
+function excelTaskRowByTaskId(taskId) {
+  if (!String(taskId).startsWith(excelScheduleTaskPrefix)) return null;
+  const rowId = String(taskId).slice(excelScheduleTaskPrefix.length);
+  return excelTaskPoolRows.find((row) => row.id === rowId) ?? null;
+}
+
+function excelTaskRowIndex(rowId) {
+  return Math.max(0, excelTaskPoolRows.findIndex((row) => row.id === rowId));
+}
+
+function excelTaskStation(row, index = excelTaskRowIndex(row.id)) {
+  const match = row.workstation?.match(/(\d+)$/);
+  const stationNumber = match ? ((Number.parseInt(match[1], 10) - 1) % 8) + 1 : (index % 8) + 1;
+  return `工位 ${String(stationNumber).padStart(2, "0")}`;
+}
+
+function excelTaskToScheduleTask(row) {
+  const index = excelTaskRowIndex(row.id);
+  const plannedSeed = 0.5 + (index % 4) * 0.25;
+  const currentEffectiveHours = Math.round((2.4 + (index % 7) * 0.55) * 10) / 10;
+  const targetEffectiveHours = Math.round((currentEffectiveHours + plannedSeed + 1.8 + (index % 3) * 0.5) * 10) / 10;
+  return {
+    id: `${excelScheduleTaskPrefix}${row.id}`,
+    externalTaskId: row.id,
+    projectId: "vn-tabletop",
+    title: row.summaryName || row.name,
+    sceneL1: "家庭",
+    sceneL2: row.materialList?.split(/[×x*]/)[0] || "桌面",
+    action: row.name,
+    requiredQuota: 40 + (index % 6) * 8,
+    status: "已排期",
+    source: "Excel任务池",
+    constraintStatus: "通过",
+    constraintScore: 88,
+    decisionBand: "能做",
+    materialMatchStatus: row.materialList ? "已匹配" : "未匹配",
+    collectionReadiness: "可采集",
+    readinessReason: `来自 mock/final_2000_tasks_v2.xlsx · ${row.materialList || "待补物料"}`,
+    currentEffectiveHours,
+    targetEffectiveHours,
+    assignedStation: excelTaskStation(row, index),
+    scheduledDate: row.collectedAt || "2026-05-22",
+    isVirtualExcelTask: true,
+  };
+}
+
 function taskById(taskId) {
-  return tasks.find((task) => task.id === taskId);
+  return tasks.find((task) => task.id === taskId) ?? (excelTaskRowByTaskId(taskId) ? excelTaskToScheduleTask(excelTaskRowByTaskId(taskId)) : null);
 }
 
 function taskTitle(taskId) {
   return taskById(taskId)?.title ?? taskId;
+}
+
+function taskMaterialLinksForTask(taskId) {
+  const links = taskMaterialLinks.filter((link) => link.taskId === taskId);
+  if (links.length) return links;
+  return excelTaskRowByTaskId(taskId)
+    ? [{ taskId, materialId: "mat-vn-002", quantityPer100: 24, lossFactor: 1.05 }]
+    : [];
 }
 
 function projectTaskMaterialLinks(projectId = state.projectId) {
@@ -746,11 +802,37 @@ function defaultPlannedEffectiveHours(task) {
   return Math.round(Math.min(2, Math.max(0.5, remaining)) * 10) / 10;
 }
 
+function vnScheduleStations() {
+  return projectWorkstations().slice(0, 8);
+}
+
+function vnScheduleMockRows(plan) {
+  return excelTaskPoolRows
+    .filter((row) => row.keepRecommendation && row.materialList && row.sop)
+    .slice(0, scheduleDatesForPlan(plan).length * scheduleShifts.length * vnScheduleStations().length);
+}
+
+function vnScheduleMockAssignments(plan, baseCount = 0) {
+  const dates = scheduleDatesForPlan(plan);
+  const stations = vnScheduleStations();
+  return vnScheduleMockRows(plan).map((row, index) => {
+    const task = excelTaskToScheduleTask(row);
+    return normalizeScheduleAssignment({
+      id: `mock-excel-assign-${row.id}`,
+      taskId: task.id,
+      date: dates[index % dates.length],
+      shift: scheduleShifts[Math.floor(index / dates.length / stations.length) % scheduleShifts.length],
+      station: stations[Math.floor(index / dates.length) % stations.length],
+      plannedEffectiveHours: Math.round((0.5 + (index % 4) * 0.25) * 10) / 10,
+      order: baseCount + index + 1,
+    }, baseCount + index);
+  });
+}
+
 function scheduleAssignmentsForPlan(plan) {
-  if (plan?.scheduleAssignments?.length) {
-    return plan.scheduleAssignments.map((assignment, index) => normalizeScheduleAssignment(assignment, index));
-  }
-  return (plan?.taskItems ?? []).map((item, index) => {
+  const planAssignments = plan?.scheduleAssignments?.length
+    ? plan.scheduleAssignments.map((assignment, index) => normalizeScheduleAssignment(assignment, index))
+    : (plan?.taskItems ?? []).map((item, index) => {
     const task = taskById(item.taskId);
     return normalizeScheduleAssignment({
       id: `assign-${item.taskId}-${index + 1}`,
@@ -762,6 +844,10 @@ function scheduleAssignmentsForPlan(plan) {
       order: index + 1,
     }, index);
   });
+  if (isVnSchedulePlan(plan) && !planAssignments.some((assignment) => String(assignment.id).startsWith("mock-excel-assign-"))) {
+    return [...planAssignments, ...vnScheduleMockAssignments(plan, planAssignments.length)];
+  }
+  return planAssignments;
 }
 
 function normalizeScheduleAssignment(assignment, index = 0) {
@@ -789,6 +875,7 @@ function vnScheduleDraftFromPlan(plan) {
   return {
     mode: "vn-schedule",
     id: plan.id,
+    projectId: plan.projectId,
     title: plan.title,
     startDate: plan.startDate,
     endDate: plan.endDate,
@@ -847,7 +934,7 @@ function validateScheduleDraft(draft, ctx = projectContext()) {
 
     const plannedHours = scheduleAssignmentPlannedHours(assignment);
     taskPlanHours.set(task.id, (taskPlanHours.get(task.id) ?? 0) + plannedHours);
-    const links = taskMaterialLinks.filter((link) => link.taskId === task.id);
+    const links = taskMaterialLinksForTask(task.id);
     if (!links.length || task.materialMatchStatus === "未匹配") {
       blockers.push({ type: "物料缺失", taskId: task.id, assignmentId: assignment.id, message: `${task.title} 未匹配物料，不能保存到 ${assignment.date} ${assignment.shift}。` });
       return;
@@ -1904,7 +1991,7 @@ function candidateCanEnterReview(candidate) {
 
 function hasTaskMaterialMatch(task) {
   if (task.materialMatchStatus === "未匹配") return false;
-  return taskMaterialLinks.some((link) => link.taskId === task.id);
+  return taskMaterialLinksForTask(task.id).length > 0;
 }
 
 function taskReadinessCheck(task, projectMaterials) {
@@ -1913,6 +2000,9 @@ function taskReadinessCheck(task, projectMaterials) {
   }
   if ((task.constraintStatus ?? "通过") !== "通过") {
     return { readiness: "不可采集", reason: task.constraintStatus ?? "constraint 未通过" };
+  }
+  if (task.isVirtualExcelTask) {
+    return { readiness: "可采集", reason: task.readinessReason };
   }
   const plan = { projectId: task.projectId, taskItems: [defaultScheduleTaskItem(task)] };
   const demandRows = materialDemandForPlan(plan, projectMaterials, taskMaterialLinks);
@@ -2715,7 +2805,7 @@ function scheduleTaskReadinessLabel(taskId, plan, projectMaterials) {
 }
 
 function scheduleTaskMaterialNames(taskId, projectMaterials) {
-  const materialIds = taskMaterialLinks.filter((link) => link.taskId === taskId).map((link) => link.materialId);
+  const materialIds = taskMaterialLinksForTask(taskId).map((link) => link.materialId);
   return materialIds
     .map((materialId) => projectMaterials.find((material) => material.id === materialId)?.name ?? materialId)
     .join("、") || "无需物料";
@@ -3061,7 +3151,7 @@ function renderVnScheduleTaskRow(task, draft) {
   `;
 }
 
-function renderVnScheduleAssignmentCard(assignment, editable = false, selected = false) {
+function renderVnScheduleAssignmentCard(assignment, editable = false, selected = false, compact = false) {
   const task = taskById(assignment.taskId);
   const title = task?.title ?? assignment.taskId;
   const tag = editable ? "button" : "div";
@@ -3069,42 +3159,42 @@ function renderVnScheduleAssignmentCard(assignment, editable = false, selected =
     ? `type="button" data-action="select-schedule-assignment" draggable="true" data-id="${escapeAttr(assignment.id)}"`
     : "";
   return `
-    <${tag} class="schedule-assignment-card ${selected ? "selected" : ""}" ${attrs} data-schedule-assignment-id="${escapeAttr(assignment.id)}" data-schedule-task-id="${escapeAttr(assignment.taskId)}">
-      <span class="${badgeClass(task?.status ?? "待排期")}">${escapeHtml(task?.status ?? "待排期")}</span>
+    <${tag} class="schedule-assignment-card ${compact ? "compact" : ""} ${selected ? "selected" : ""}" ${attrs} data-schedule-assignment-id="${escapeAttr(assignment.id)}" data-schedule-task-id="${escapeAttr(assignment.taskId)}">
+      <span class="${badgeClass(task?.status ?? "待排期")}">${compact ? formatHours(assignment.plannedEffectiveHours) + "h" : escapeHtml(task?.status ?? "待排期")}</span>
       <strong>${escapeHtml(title)}</strong>
-      <small>当天目标 ${formatHours(assignment.plannedEffectiveHours)}h · ${escapeHtml(assignment.shift)}</small>
-      <small>${escapeHtml(assignment.station)} · ${escapeHtml(assignment.date)}</small>
+      ${compact ? "" : `<small>当天目标 ${formatHours(assignment.plannedEffectiveHours)}h · ${escapeHtml(assignment.shift)}</small>`}
+      ${compact ? "" : `<small>${escapeHtml(assignment.station)} · ${escapeHtml(assignment.date)}</small>`}
     </${tag}>
   `;
 }
 
-function renderVnScheduleCalendarCell(assignments, station, date, shift, editable) {
+function renderVnScheduleCalendarCell(assignments, station, date, shift, editable, compact = false) {
   const cellAssignments = assignments
     .filter((assignment) => assignment.station === station && assignment.date === date && assignment.shift === shift)
     .sort((a, b) => a.order - b.order || (taskById(a.taskId)?.title ?? a.taskId).localeCompare(taskById(b.taskId)?.title ?? b.taskId, "zh-Hans-CN"));
   const dropAttrs = editable ? `data-schedule-drop="true" data-station="${escapeAttr(station)}" data-date="${escapeAttr(date)}" data-shift="${escapeAttr(shift)}"` : "";
   return `
-    <div class="schedule-calendar-cell" ${dropAttrs}>
-      ${cellAssignments.map((assignment) => renderVnScheduleAssignmentCard(assignment, editable, state.selectedScheduleAssignmentId === assignment.id)).join("")}
+    <div class="schedule-calendar-cell ${compact ? "compact" : ""}" ${dropAttrs}>
+      ${cellAssignments.map((assignment) => renderVnScheduleAssignmentCard(assignment, editable, state.selectedScheduleAssignmentId === assignment.id, compact)).join("")}
     </div>
   `;
 }
 
-function renderVnScheduleCalendar(model, ctx, { editable = false } = {}) {
+function renderVnScheduleCalendar(model, ctx, { editable = false, compact = false } = {}) {
   const assignments = (model?.scheduleAssignments ?? []).map(normalizeScheduleAssignment);
   const dates = scheduleDatesForPlan(model);
-  const stations = projectWorkstations();
+  const stations = isVnSchedulePlan(model) ? vnScheduleStations() : projectWorkstations();
   return `
     <div class="schedule-calendar-wrap vn-calendar-wrap" aria-label="日期班次工位日历">
-      <div class="shift-calendar-grid" style="--station-count: ${stations.length}">
-        <div class="shift-calendar-corner">日期 / 班次 / 工位</div>
+      <div class="shift-calendar-grid ${compact ? "compact" : ""}" style="--station-count: ${stations.length}">
+        <div class="shift-calendar-corner">${compact ? "日期/班次" : "日期 / 班次 / 工位"}</div>
         ${stations.map((station) => `<div class="shift-calendar-head">${escapeHtml(station)}</div>`).join("")}
         ${dates.flatMap((date) => scheduleShifts.map((shift) => `
           <div class="shift-date-cell">
             <strong>${escapeHtml(date.slice(5))}</strong>
             <span>${escapeHtml(shift)}</span>
           </div>
-          ${stations.map((station) => renderVnScheduleCalendarCell(assignments, station, date, shift, editable)).join("")}
+          ${stations.map((station) => renderVnScheduleCalendarCell(assignments, station, date, shift, editable, compact)).join("")}
         `)).join("")}
       </div>
     </div>
@@ -3225,7 +3315,7 @@ function renderVnScheduleDispatch(ctx) {
   const publishStatus = schedulePublishStatus(plan);
   const savedModel = { ...plan, scheduleAssignments: assignments };
   return `
-    <div class="vn-schedule-page">
+    <div class="vn-schedule-page vn-schedule-main-page">
       <section class="schedule-main-head">
         <div>
           <span class="section-kicker">排期与发布</span>
@@ -3258,7 +3348,7 @@ function renderVnScheduleDispatch(ctx) {
           <strong>保存后的日历视图</strong>
           <small>日期和白/夜班分行，工位横向展开。</small>
         </div>
-        ${renderVnScheduleCalendar(savedModel, ctx)}
+        ${renderVnScheduleCalendar(savedModel, ctx, { compact: true })}
       </section>
     </div>
   `;

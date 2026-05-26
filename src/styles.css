@@ -677,6 +677,10 @@ main {
   min-width: 0;
 }
 
+.vn-schedule-main-page {
+  gap: 8px;
+}
+
 .schedule-main-head,
 .schedule-editor-toolbar {
   display: grid;
@@ -689,11 +693,21 @@ main {
   background: #fff;
 }
 
+.vn-schedule-main-page .schedule-main-head {
+  gap: 8px;
+  padding: 10px 12px;
+}
+
 .schedule-main-head h3,
 .schedule-editor-toolbar h3 {
   margin: 2px 0 4px;
   font-size: 20px;
   line-height: 1.25;
+}
+
+.vn-schedule-main-page .schedule-main-head h3 {
+  margin-bottom: 2px;
+  font-size: 17px;
 }
 
 .schedule-main-head p,
@@ -702,6 +716,11 @@ main {
   color: var(--muted);
   font-size: 13px;
   line-height: 1.5;
+}
+
+.vn-schedule-main-page .schedule-main-head p {
+  font-size: 12px;
+  line-height: 1.3;
 }
 
 .schedule-publish-state {
@@ -719,6 +738,10 @@ main {
   gap: 10px;
 }
 
+.vn-schedule-main-page .schedule-summary-strip {
+  gap: 6px;
+}
+
 .schedule-summary-strip div,
 .schedule-editor-fields div {
   display: grid;
@@ -730,6 +753,12 @@ main {
   background: #fff;
 }
 
+.vn-schedule-main-page .schedule-summary-strip div {
+  gap: 2px;
+  padding: 7px 9px;
+  border-radius: 6px;
+}
+
 .schedule-summary-strip span,
 .schedule-editor-fields span {
   color: var(--muted);
@@ -737,10 +766,18 @@ main {
   font-weight: 850;
 }
 
+.vn-schedule-main-page .schedule-summary-strip span {
+  font-size: 11px;
+}
+
 .schedule-summary-strip strong,
 .schedule-editor-fields strong {
   font-size: 18px;
   line-height: 1.2;
+}
+
+.vn-schedule-main-page .schedule-summary-strip strong {
+  font-size: 15px;
 }
 
 .schedule-editor-fields {
@@ -777,6 +814,24 @@ main {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: #fff;
+}
+
+.vn-schedule-main-page .schedule-calendar-panel {
+  gap: 6px;
+  padding: 8px;
+}
+
+.vn-schedule-main-page .schedule-section-head {
+  gap: 6px;
+}
+
+.vn-schedule-main-page .schedule-section-head strong {
+  font-size: 13px;
+}
+
+.vn-schedule-main-page .schedule-section-head small {
+  font-size: 11px;
+  line-height: 1.2;
 }
 
 .schedule-task-progress-list {
@@ -841,6 +896,11 @@ main {
   background: #fff;
 }
 
+.shift-calendar-grid.compact {
+  grid-template-columns: 62px repeat(var(--station-count), minmax(92px, 1fr));
+  min-width: calc(62px + var(--station-count) * 92px);
+}
+
 .shift-calendar-corner,
 .shift-calendar-head,
 .shift-date-cell,
@@ -873,12 +933,27 @@ main {
   color: var(--ink);
 }
 
+.shift-calendar-grid.compact .shift-calendar-corner,
+.shift-calendar-grid.compact .shift-calendar-head,
+.shift-calendar-grid.compact .shift-date-cell {
+  padding: 3px 4px;
+  font-size: 10px;
+  line-height: 1.15;
+}
+
 .schedule-calendar-cell {
   display: grid;
   align-content: start;
   gap: 6px;
   min-height: 216px;
   transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.schedule-calendar-cell.compact {
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 2px;
+  min-height: 34px;
+  padding: 3px;
 }
 
 .schedule-calendar-cell.calendar-drop-target {
@@ -901,6 +976,23 @@ main {
   cursor: grab;
 }
 
+.schedule-assignment-card.compact {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 3px;
+  min-height: 16px;
+  padding: 1px 3px;
+  border-radius: 4px;
+  font-size: 9px;
+}
+
+.schedule-assignment-card.compact .badge {
+  min-height: 13px;
+  padding: 0 3px;
+  font-size: 8px;
+  line-height: 1;
+}
+
 .schedule-assignment-card.selected {
   border-color: var(--primary);
   box-shadow: inset 0 0 0 1px var(--primary);
@@ -918,6 +1010,11 @@ main {
   color: var(--muted);
   font-size: 12px;
   font-weight: 750;
+}
+
+.schedule-assignment-card.compact strong {
+  font-size: 9px;
+  line-height: 1;
 }
 
 .schedule-detail-panel h3 {
