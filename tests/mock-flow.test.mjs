@@ -471,6 +471,8 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(source, /function buildBulkScheduleAssignments/);
   assert.match(source, /function applyBulkScheduleToDraft/);
   assert.match(source, /excelTaskPoolRows/);
+  assert.match(source, /excelScheduleDemoTaskOverrides/);
+  assert.match(source, /excelScheduleDemoMaterialLinks/);
   assert.match(source, /function vnScheduleMockAssignments/);
   assert.match(source, /function excelTaskToScheduleTask/);
   assert.match(source, /mock\/final_2000_tasks_v2\.xlsx/);
@@ -532,6 +534,9 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(mockSource, /assign-vn-blocked-material-demo/);
   assert.match(mockSource, /assign-vn-material-conflict-demo/);
   assert.match(mockSource, /assign-vn-over-collection-demo/);
+  assert.match(mockSource, /excel-task-30001/);
+  assert.match(mockSource, /excel-task-30005/);
+  assert.doesNotMatch(mockSource, /task-vn-007/);
   assert.match(mockSource, /publishStatus: "有未发布修改"/);
   assert.match(mockSource, /shift: "白班"/);
   assert.match(mockSource, /shift: "夜班"/);

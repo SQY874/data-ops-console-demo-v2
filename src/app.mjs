@@ -433,6 +433,17 @@ const excelScheduleTaskPrefix = "excel-task-";
 const vnScheduleStationCount = 20;
 const vnScheduleMinTasksPerCell = 4;
 const vnScheduleMaxTasksPerCell = 8;
+const excelScheduleDemoTaskOverrides = {
+  "30001": {
+    materialMatchStatus: "未匹配",
+    collectionReadiness: "不可采集",
+    readinessReason: "来自 mock/final_2000_tasks_v2.xlsx；排期错误演示：尚未完成物料匹配。",
+  },
+};
+const excelScheduleDemoMaterialLinks = {
+  "30002": [{ materialId: "mat-vn-001", quantityPer100: 24, lossFactor: 1.05 }],
+  "30003": [{ materialId: "mat-vn-002", quantityPer100: 120, lossFactor: 1.1 }],
+};
 
 function excelTaskRowByTaskId(taskId) {
   if (!String(taskId).startsWith(excelScheduleTaskPrefix)) return null;
@@ -455,6 +466,7 @@ function excelTaskToScheduleTask(row) {
   const plannedSeed = 0.5 + (index % 4) * 0.25;
   const currentEffectiveHours = Math.round((2.4 + (index % 7) * 0.55) * 10) / 10;
   const targetEffectiveHours = Math.round((currentEffectiveHours + plannedSeed + 1.8 + (index % 3) * 0.5) * 10) / 10;
+  const overrides = excelScheduleDemoTaskOverrides[row.id] ?? {};
   return {
     id: `${excelScheduleTaskPrefix}${row.id}`,
     externalTaskId: row.id,
@@ -477,6 +489,7 @@ function excelTaskToScheduleTask(row) {
     assignedStation: excelTaskStation(row, index),
     scheduledDate: row.collectedAt || "2026-05-22",
     isVirtualExcelTask: true,
+    ...overrides,
   };
 }
 
@@ -491,9 +504,10 @@ function taskTitle(taskId) {
 function taskMaterialLinksForTask(taskId) {
   const links = taskMaterialLinks.filter((link) => link.taskId === taskId);
   if (links.length) return links;
-  return excelTaskRowByTaskId(taskId)
-    ? [{ taskId, materialId: "mat-vn-002", quantityPer100: 24, lossFactor: 1.05 }]
-    : [];
+  const row = excelTaskRowByTaskId(taskId);
+  if (!row) return [];
+  return (excelScheduleDemoMaterialLinks[row.id] ?? [{ materialId: "mat-vn-002", quantityPer100: 24, lossFactor: 1.05 }])
+    .map((link) => ({ taskId, ...link }));
 }
 
 function projectTaskMaterialLinks(projectId = state.projectId) {
@@ -1104,7 +1118,10 @@ function validateScheduleDraft(draft, ctx = projectContext()) {
   assignments.forEach((assignment) => {
     const task = taskById(assignment.taskId);
     if (!task) {
-      blockers.push({ type: "物料缺失", message: `任务 ${assignment.taskId} 不存在，不能保存排期。`, assignmentId: assignment.id });
+      const missingLabel = String(assignment.taskId).startsWith(excelScheduleTaskPrefix)
+        ? `Excel 源表任务 ${String(assignment.taskId).slice(excelScheduleTaskPrefix.length)}`
+        : `任务 ${assignment.taskId}`;
+      blockers.push({ type: "物料缺失", message: `${missingLabel} 不存在，不能保存排期。`, assignmentId: assignment.id });
       return;
     }
 
