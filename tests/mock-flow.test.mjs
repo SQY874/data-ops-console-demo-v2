@@ -493,6 +493,8 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(source, /批量排入任务/);
   assert.match(source, /data-action="schedule-bulk-input"/);
   assert.match(source, /data-action="schedule-bulk-task-toggle"/);
+  assert.match(source, /data-field="station"/);
+  assert.match(source, /格子容量不足/);
   assert.match(source, /action: "apply-bulk-schedule"/);
   assert.match(source, /均匀分散/);
   assert.match(source, /日期 x 白\/夜班 x 工位/);

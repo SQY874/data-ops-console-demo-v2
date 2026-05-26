@@ -963,10 +963,9 @@ function defaultVnScheduleBulkDraft(plan) {
     material: "all",
     selectedTaskIds: [],
     startDate: firstDate,
-    endDate: firstDate,
+    endDate: plan?.endDate ?? firstDate,
     shiftMode: "白+夜",
-    stationStart: stations[0],
-    stationEnd: stations[Math.min(7, stations.length - 1)] ?? stations[0],
+    station: stations[0],
     plannedEffectiveHours: "0.5",
     distribution: "均匀分散",
     cellLimit: "8",
@@ -1015,12 +1014,10 @@ function datesBetween(startDate, endDate, fallbackPlan) {
 
 function vnScheduleBulkCells(plan, bulkDraft = state.scheduleBulkDraft) {
   const stations = vnScheduleStations();
-  const startIndex = Math.max(0, stations.indexOf(bulkDraft?.stationStart));
-  const endIndex = Math.max(startIndex, stations.indexOf(bulkDraft?.stationEnd));
-  const selectedStations = stations.slice(startIndex, endIndex + 1);
+  const station = stations.includes(bulkDraft?.station) ? bulkDraft.station : stations[0];
   const selectedShifts = bulkDraft?.shiftMode === "白+夜" ? scheduleShifts : [bulkDraft?.shiftMode ?? "白班"];
   return datesBetween(bulkDraft?.startDate, bulkDraft?.endDate, plan).flatMap((date) => (
-    selectedShifts.flatMap((shift) => selectedStations.map((station) => ({ date, shift, station })))
+    selectedShifts.map((shift) => ({ date, shift, station }))
   ));
 }
 
@@ -1082,10 +1079,29 @@ function buildBulkScheduleAssignments(plan, ctx, bulkDraft = state.scheduleBulkD
 function bulkSchedulePreview(plan, ctx, bulkDraft = state.scheduleBulkDraft) {
   const assignments = buildBulkScheduleAssignments(plan, ctx, bulkDraft);
   const cellCount = new Set(assignments.map(cellKeyForSchedule)).size;
+  const maxPerCell = Math.max(1, Number.parseInt(bulkDraft?.cellLimit, 10) || 8);
+  const cells = vnScheduleBulkCells(plan, bulkDraft);
+  const existingCounts = (state.scheduleDraft?.scheduleAssignments ?? []).reduce((map, assignment) => {
+    const key = cellKeyForSchedule(assignment);
+    map.set(key, (map.get(key) ?? 0) + 1);
+    return map;
+  }, new Map());
+  const availableSlots = cells.reduce((sum, cell) => sum + Math.max(0, maxPerCell - (existingCounts.get(cellKeyForSchedule(cell)) ?? 0)), 0);
+  const capacityBlockers = assignments.length > availableSlots
+    ? [{ type: "格子容量不足", message: `当前日期、班次和工位最多还能加入 ${availableSlots} 个任务，请增加日期/班次或减少已选任务。` }]
+    : [];
   const report = assignments.length
     ? validateScheduleDraft({ ...plan, scheduleAssignments: assignments }, ctx)
-    : { passed: false, blockers: [{ type: "未选择任务", message: "请选择任务并设置日期、班次和工位范围。" }], warnings: [] };
-  return { assignments, cellCount, report };
+    : { passed: false, blockers: [{ type: "未选择任务", message: "请选择任务并设置日期、班次和工位。" }], warnings: [] };
+  return {
+    assignments,
+    cellCount,
+    report: {
+      ...report,
+      passed: report.passed && !capacityBlockers.length,
+      blockers: [...capacityBlockers, ...report.blockers],
+    },
+  };
 }
 
 function schedulePublishStatus(plan) {
@@ -3366,7 +3382,7 @@ function renderVnBulkTaskRow(task, bulkDraft, draft, ctx) {
 
 function renderBulkSchedulePreview(plan, ctx, bulkDraft) {
   if (!state.scheduleBulkPreviewRequested && !(bulkDraft.selectedTaskIds ?? []).length) {
-    return `<div class="schedule-bulk-preview muted">选择任务和范围后生成预览。</div>`;
+    return `<div class="schedule-bulk-preview muted">选择任务、日期、班次和工位后生成预览。</div>`;
   }
   const preview = bulkSchedulePreview(plan, ctx, bulkDraft);
   const firstBlockers = preview.report.blockers.slice(0, 3);
@@ -3405,7 +3421,7 @@ function renderVnScheduleBulkEditor(plan, draft, ctx) {
       <div class="schedule-section-head">
         <div>
           <strong>批量排入任务</strong>
-          <small>默认按离目标有效小时最近排序；多选任务后选择日期、班次和工位范围，先预览再加入下方日历。</small>
+          <small>默认按离目标有效小时最近排序；多选任务后选择日期、班次和单个工位，先预览再加入下方日历。</small>
         </div>
         <div class="action-row">
           <button class="secondary" data-action="select-visible-bulk-schedule-tasks">全选当前结果</button>
@@ -3454,8 +3470,7 @@ function renderVnScheduleBulkEditor(plan, draft, ctx) {
                 ], bulkDraft.shiftMode)}
               </select>
             </label>
-            <label>起始工位<select data-action="schedule-bulk-input" data-field="stationStart">${selectOptions(stationOptions, bulkDraft.stationStart)}</select></label>
-            <label>结束工位<select data-action="schedule-bulk-input" data-field="stationEnd">${selectOptions(stationOptions, bulkDraft.stationEnd)}</select></label>
+            <label>工位<select data-action="schedule-bulk-input" data-field="station">${selectOptions(stationOptions, bulkDraft.station)}</select></label>
             <label>每任务目标时长<input type="number" min="0.5" step="0.5" data-action="schedule-bulk-input" data-field="plannedEffectiveHours" value="${escapeAttr(bulkDraft.plannedEffectiveHours)}" /></label>
             <label>分配方式
               <select data-action="schedule-bulk-input" data-field="distribution">
@@ -5711,12 +5726,6 @@ function updateScheduleBulkField(field, value) {
   if (!plan || !isVnSchedulePlan(plan)) return;
   const bulkDraft = ensureVnScheduleBulkDraft(plan);
   bulkDraft[field] = value;
-  if (field === "stationStart" || field === "stationEnd") {
-    const stations = vnScheduleStations();
-    if (stations.indexOf(bulkDraft.stationEnd) < stations.indexOf(bulkDraft.stationStart)) {
-      bulkDraft.stationEnd = bulkDraft.stationStart;
-    }
-  }
 }
 
 function toggleBulkScheduleTask(taskId, checked) {
