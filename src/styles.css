@@ -1099,7 +1099,10 @@ main {
 .schedule-calendar-cell.compact {
   grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
   gap: 4px;
+  max-height: 180px;
   min-height: 72px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 5px;
 }
 

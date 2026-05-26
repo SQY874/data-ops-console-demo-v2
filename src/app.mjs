@@ -968,7 +968,6 @@ function defaultVnScheduleBulkDraft(plan) {
     station: stations[0],
     plannedEffectiveHours: "0.5",
     distribution: "均匀分散",
-    cellLimit: "8",
   };
 }
 
@@ -1032,7 +1031,6 @@ function buildBulkScheduleAssignments(plan, ctx, bulkDraft = state.scheduleBulkD
   const cells = vnScheduleBulkCells(plan, bulkDraft);
   if (!tasksToAssign.length || !cells.length) return [];
 
-  const maxPerCell = Math.max(1, Number.parseInt(bulkDraft?.cellLimit, 10) || 8);
   const existingCounts = (state.scheduleDraft?.scheduleAssignments ?? []).reduce((map, assignment) => {
     const key = cellKeyForSchedule(assignment);
     map.set(key, (map.get(key) ?? 0) + 1);
@@ -1051,14 +1049,10 @@ function buildBulkScheduleAssignments(plan, ctx, bulkDraft = state.scheduleBulkD
   return tasksToAssign.map((task, taskIndex) => {
     let cell;
     if (bulkDraft?.distribution === "顺序填充") {
-      cell = orderedCells[Math.min(sequentialCellIndex, orderedCells.length - 1)];
-      if (cell.count >= maxPerCell && sequentialCellIndex < orderedCells.length - 1) {
-        sequentialCellIndex += 1;
-        cell = orderedCells[sequentialCellIndex];
-      }
+      cell = orderedCells[sequentialCellIndex % orderedCells.length];
+      sequentialCellIndex += 1;
     } else {
       cell = orderedCells.reduce((best, candidate) => {
-        if (candidate.count >= maxPerCell && best.count < maxPerCell) return best;
         return candidate.count < best.count ? candidate : best;
       }, orderedCells[0]);
     }
@@ -1079,29 +1073,10 @@ function buildBulkScheduleAssignments(plan, ctx, bulkDraft = state.scheduleBulkD
 function bulkSchedulePreview(plan, ctx, bulkDraft = state.scheduleBulkDraft) {
   const assignments = buildBulkScheduleAssignments(plan, ctx, bulkDraft);
   const cellCount = new Set(assignments.map(cellKeyForSchedule)).size;
-  const maxPerCell = Math.max(1, Number.parseInt(bulkDraft?.cellLimit, 10) || 8);
-  const cells = vnScheduleBulkCells(plan, bulkDraft);
-  const existingCounts = (state.scheduleDraft?.scheduleAssignments ?? []).reduce((map, assignment) => {
-    const key = cellKeyForSchedule(assignment);
-    map.set(key, (map.get(key) ?? 0) + 1);
-    return map;
-  }, new Map());
-  const availableSlots = cells.reduce((sum, cell) => sum + Math.max(0, maxPerCell - (existingCounts.get(cellKeyForSchedule(cell)) ?? 0)), 0);
-  const capacityBlockers = assignments.length > availableSlots
-    ? [{ type: "格子容量不足", message: `当前日期、班次和工位最多还能加入 ${availableSlots} 个任务，请增加日期/班次或减少已选任务。` }]
-    : [];
   const report = assignments.length
     ? validateScheduleDraft({ ...plan, scheduleAssignments: assignments }, ctx)
     : { passed: false, blockers: [{ type: "未选择任务", message: "请选择任务并设置日期、班次和工位。" }], warnings: [] };
-  return {
-    assignments,
-    cellCount,
-    report: {
-      ...report,
-      passed: report.passed && !capacityBlockers.length,
-      blockers: [...capacityBlockers, ...report.blockers],
-    },
-  };
+  return { assignments, cellCount, report };
 }
 
 function schedulePublishStatus(plan) {
@@ -3479,15 +3454,6 @@ function renderVnScheduleBulkEditor(plan, draft, ctx) {
                   { value: "顺序填充", label: "顺序填充" },
                   { value: "优先空格", label: "优先空格" },
                 ], bulkDraft.distribution)}
-              </select>
-            </label>
-            <label>每格上限
-              <select data-action="schedule-bulk-input" data-field="cellLimit">
-                ${selectOptions([
-                  { value: "4", label: "4 个任务" },
-                  { value: "6", label: "6 个任务" },
-                  { value: "8", label: "8 个任务" },
-                ], bulkDraft.cellLimit)}
               </select>
             </label>
           </div>
