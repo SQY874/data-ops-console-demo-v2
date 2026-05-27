@@ -279,6 +279,12 @@ test("primary navigation stays visually compact", () => {
   assert.doesNotMatch(headerSource, /<p>\$\{module\./);
   assert.doesNotMatch(source, /已隐藏 \$\{hiddenCount\}/);
   assert.doesNotMatch(styles, /sidebar-hint/);
+  assert.match(styles, /\.app-shell \{[\s\S]*height: 100vh;[\s\S]*overflow: hidden;/);
+  assert.match(styles, /main \{[\s\S]*overflow-y: auto;/);
+  assert.match(source, /composingInputKey/);
+  assert.match(source, /function isComposingDraftInput/);
+  assert.match(source, /compositionstart/);
+  assert.match(source, /dispatchEvent\(new Event\("input"/);
 });
 
 test("role identity only changes through explicit role controls and handoff jumps", () => {

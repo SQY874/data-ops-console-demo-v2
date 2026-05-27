@@ -432,6 +432,7 @@ const state = {
     purchaseRequestId: "",
   },
   materialInboundComposing: false,
+  composingInputKey: "",
   materialInboundPhotos: [],
   materialInboundRecords: materials
     .filter((material) => material.latestInboundAt)
@@ -5883,6 +5884,7 @@ function syncReleaseReadinessForProject(projectId) {
 function resetMaterialInbound() {
   state.materialInboundDraft = { materialName: "", inboundQuantity: "", remark: "", purchaseRequestId: "" };
   state.materialInboundComposing = false;
+  state.composingInputKey = "";
   state.materialInboundPhotos = [];
 }
 
@@ -5917,11 +5919,41 @@ function createMaterialPurchaseRequest({ materialName, specification = "", reque
   return request;
 }
 
+function inputCompositionKey(target) {
+  if (!target?.dataset?.action) return "";
+  return [target.dataset.action, target.dataset.field ?? "", target.dataset.id ?? ""].join(":");
+}
+
+function isTextEntryTarget(target) {
+  if (!target?.matches?.("input, textarea")) return false;
+  if (!target.dataset?.action) return false;
+  const type = target.getAttribute("type") ?? "text";
+  return !["checkbox", "date", "datetime-local", "file", "number", "radio", "range"].includes(type);
+}
+
+function isComposingDraftInput(event) {
+  const key = inputCompositionKey(event.target);
+  return Boolean(event.isComposing || (key && state.composingInputKey === key));
+}
+
+function restoreRenderedInput(selector, value) {
+  const nextInput = app.querySelector(selector);
+  if (!nextInput) return;
+  try {
+    nextInput.focus({ preventScroll: true });
+  } catch {
+    nextInput.focus();
+  }
+  if (!("setSelectionRange" in nextInput)) return;
+  try {
+    nextInput.setSelectionRange(value.length, value.length);
+  } catch {
+    // Some native input types expose setSelectionRange but reject it.
+  }
+}
+
 function restoreMaterialInboundInput(field, value) {
-  const nextInput = app.querySelector(`[data-action="material-inbound-input"][data-field="${field}"]`);
-  if (!nextInput || !("setSelectionRange" in nextInput)) return;
-  nextInput.focus();
-  nextInput.setSelectionRange(value.length, value.length);
+  restoreRenderedInput(`[data-action="material-inbound-input"][data-field="${field}"]`, value);
 }
 
 function materialRawQuantity(material) {
@@ -6973,52 +7005,41 @@ app.addEventListener("change", (event) => {
 
 app.addEventListener("input", (event) => {
   const target = event.target;
+  const composing = isComposingDraftInput(event);
   if (target?.dataset?.action === "annotation-search") {
     state.annotationSearch = target.value;
   } else if (target?.dataset?.action === "collector-search") {
     state.collectorSearch = target.value;
   } else if (target?.dataset?.action === "single-task-draft") {
     updateSingleTaskDraft(target.dataset.field, target.value);
+    if (composing) return;
     if (state.singleTaskSubmitted) {
       render();
-      const nextInput = app.querySelector(`[data-action="single-task-draft"][data-field="${target.dataset.field}"]`);
-      if (nextInput) {
-        nextInput.focus();
-        nextInput.setSelectionRange(target.value.length, target.value.length);
-      }
+      restoreRenderedInput(`[data-action="single-task-draft"][data-field="${target.dataset.field}"]`, target.value);
     }
     return;
   } else if (target?.dataset?.action === "single-task-material-query") {
     state.singleTaskMaterialQuery = target.value;
+    if (composing) return;
     render();
-    const nextInput = app.querySelector('[data-action="single-task-material-query"]');
-    if (nextInput) {
-      nextInput.focus();
-      nextInput.setSelectionRange(target.value.length, target.value.length);
-    }
+    restoreRenderedInput('[data-action="single-task-material-query"]', target.value);
     return;
   } else if (target?.dataset?.action === "task-pool-query") {
     state.taskPoolQuery = target.value;
     state.selectedTaskPoolRowId = "";
+    if (composing) return;
     render();
-    const nextInput = app.querySelector('[data-action="task-pool-query"]');
-    if (nextInput) {
-      nextInput.focus();
-      nextInput.setSelectionRange(target.value.length, target.value.length);
-    }
+    restoreRenderedInput('[data-action="task-pool-query"]', target.value);
     return;
   } else if (target?.dataset?.action === "material-ledger-query") {
     state.materialLedgerQuery = target.value;
+    if (composing) return;
     render();
-    const nextInput = app.querySelector('[data-action="material-ledger-query"]');
-    if (nextInput) {
-      nextInput.focus();
-      nextInput.setSelectionRange(target.value.length, target.value.length);
-    }
+    restoreRenderedInput('[data-action="material-ledger-query"]', target.value);
     return;
   } else if (target?.dataset?.action === "material-inbound-input") {
     updateMaterialInboundDraft(target.dataset.field, target.value);
-    if (event.isComposing || state.materialInboundComposing) return;
+    if (composing || state.materialInboundComposing) return;
     render();
     restoreMaterialInboundInput(target.dataset.field, target.value);
     return;
@@ -7027,31 +7048,22 @@ app.addEventListener("input", (event) => {
     return;
   } else if (target?.dataset?.action === "issue-draft-input") {
     state.issueDraft[target.dataset.field] = target.value;
+    if (composing) return;
     render();
-    const nextInput = app.querySelector(`[data-action="issue-draft-input"][data-field="${target.dataset.field}"]`);
-    if (nextInput && "setSelectionRange" in nextInput) {
-      nextInput.focus();
-      nextInput.setSelectionRange(target.value.length, target.value.length);
-    }
+    restoreRenderedInput(`[data-action="issue-draft-input"][data-field="${target.dataset.field}"]`, target.value);
     return;
   } else if (target?.dataset?.action === "issue-resolution-input") {
     const issue = state.issues.find((item) => item.id === target.dataset.id);
     if (issue) issue.resolution = target.value;
+    if (composing) return;
     render();
-    const nextInput = app.querySelector(`[data-action="issue-resolution-input"][data-id="${target.dataset.id}"]`);
-    if (nextInput) {
-      nextInput.focus();
-      nextInput.setSelectionRange(target.value.length, target.value.length);
-    }
+    restoreRenderedInput(`[data-action="issue-resolution-input"][data-id="${target.dataset.id}"]`, target.value);
     return;
   } else if (target?.dataset?.action === "review-reason-input") {
     state.reviewRejectDrafts[target.dataset.id] = target.value;
+    if (composing) return;
     render();
-    const nextInput = app.querySelector(`[data-action="review-reason-input"][data-id="${target.dataset.id}"]`);
-    if (nextInput) {
-      nextInput.focus();
-      nextInput.setSelectionRange(target.value.length, target.value.length);
-    }
+    restoreRenderedInput(`[data-action="review-reason-input"][data-id="${target.dataset.id}"]`, target.value);
     return;
   } else if (target?.dataset?.action === "schedule-draft-input") {
     if (state.scheduleDraft) state.scheduleDraft[target.dataset.field] = target.value;
@@ -7059,12 +7071,9 @@ app.addEventListener("input", (event) => {
     return;
   } else if (target?.dataset?.action === "schedule-bulk-input") {
     updateScheduleBulkField(target.dataset.field, target.value);
+    if (composing) return;
     render();
-    const nextInput = app.querySelector(`[data-action="schedule-bulk-input"][data-field="${target.dataset.field}"]`);
-    if (nextInput && "setSelectionRange" in nextInput) {
-      nextInput.focus();
-      nextInput.setSelectionRange(target.value.length, target.value.length);
-    }
+    restoreRenderedInput(`[data-action="schedule-bulk-input"][data-field="${target.dataset.field}"]`, target.value);
     return;
   } else if (target?.dataset?.action === "schedule-assignment-hours") {
     updateScheduleAssignmentHours(target.dataset.id, target.value);
@@ -7075,27 +7084,24 @@ app.addEventListener("input", (event) => {
   } else {
     return;
   }
+  if (composing) return;
   render();
-  const searchInput = app.querySelector(`[data-action="${target.dataset.action}"]`);
-  if (searchInput) {
-    searchInput.focus();
-    searchInput.setSelectionRange(target.value.length, target.value.length);
-  }
+  restoreRenderedInput(`[data-action="${target.dataset.action}"]`, target.value);
 });
 
 app.addEventListener("compositionstart", (event) => {
   const target = event.target;
-  if (target?.dataset?.action !== "material-inbound-input") return;
-  state.materialInboundComposing = true;
+  if (!isTextEntryTarget(target)) return;
+  state.composingInputKey = inputCompositionKey(target);
+  if (target.dataset.action === "material-inbound-input") state.materialInboundComposing = true;
 });
 
 app.addEventListener("compositionend", (event) => {
   const target = event.target;
-  if (target?.dataset?.action !== "material-inbound-input") return;
-  state.materialInboundComposing = false;
-  updateMaterialInboundDraft(target.dataset.field, target.value);
-  render();
-  restoreMaterialInboundInput(target.dataset.field, target.value);
+  if (!isTextEntryTarget(target)) return;
+  if (target.dataset.action === "material-inbound-input") state.materialInboundComposing = false;
+  state.composingInputKey = "";
+  target.dispatchEvent(new Event("input", { bubbles: true }));
 });
 
 app.addEventListener("dragover", (event) => {
