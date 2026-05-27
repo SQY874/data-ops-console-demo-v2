@@ -3175,6 +3175,107 @@ main {
   font-weight: 850;
 }
 
+.material-duplicate-check {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid rgba(49, 111, 74, 0.22);
+  border-radius: 8px;
+  background: #f7faf5;
+}
+
+.material-duplicate-check > div:first-child {
+  display: grid;
+  gap: 5px;
+}
+
+.material-duplicate-check strong {
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.material-duplicate-check small,
+.material-photo-uploader small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.45;
+}
+
+.material-duplicate-candidates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.material-duplicate-candidates span {
+  max-width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 850;
+  overflow-wrap: anywhere;
+}
+
+.material-inbound-details-grid {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.42fr) minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.material-photo-uploader {
+  display: grid;
+  gap: 10px;
+  min-height: 108px;
+  padding: 12px;
+  border: 1px dashed #97aa99;
+  border-radius: 8px;
+  background: var(--panel-soft);
+}
+
+.material-photo-uploader.dragging {
+  border-color: var(--primary);
+  background: #e6f2ea;
+}
+
+.material-photo-uploader strong {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.material-photo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.material-photo-button {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid var(--primary);
+  border-radius: 8px;
+  background: var(--primary);
+  color: #fff !important;
+  cursor: pointer;
+}
+
+.material-photo-button.secondary {
+  border-color: var(--line-strong);
+  background: #fff;
+  color: var(--primary) !important;
+}
+
+.material-photo-button input {
+  display: none;
+}
+
 .material-binding-row,
 .material-history-item,
 .material-conflict-item {

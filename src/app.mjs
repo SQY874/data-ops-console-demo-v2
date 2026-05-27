@@ -4290,10 +4290,71 @@ function selectedMaterial(ctx) {
 
 function materialInboundMatches(ctx) {
   const query = state.materialInboundDraft.materialName.trim().toLowerCase();
-  if (!query) return ctx.projectMaterials.slice(0, 4);
+  if (!query) return [];
   return ctx.projectMaterials
     .filter((material) => [material.id, material.name, material.specification].filter(Boolean).join(" ").toLowerCase().includes(query))
     .slice(0, 6);
+}
+
+function materialInboundExactMatch(ctx) {
+  const query = state.materialInboundDraft.materialName.trim().toLowerCase();
+  if (!query) return null;
+  return ctx.projectMaterials.find((material) => [material.id, material.name].some((value) => value?.toLowerCase() === query)) ?? null;
+}
+
+function materialInboundDuplicateCheck(ctx, matches) {
+  const materialName = state.materialInboundDraft.materialName.trim();
+  if (!materialName) {
+    return {
+      status: "待输入",
+      title: "输入物料名称后自动查重",
+      description: "可选择已有物料，也可以直接输入新物料名称。",
+      candidates: [],
+    };
+  }
+  const exact = materialInboundExactMatch(ctx);
+  if (exact) {
+    return {
+      status: "已匹配",
+      title: "匹配到已有物料",
+      description: `提交后会把数量累加到 ${exact.name}，并刷新发布前检查。`,
+      candidates: [exact],
+    };
+  }
+  if (matches.length) {
+    return {
+      status: "需确认",
+      title: "发现可能重复物料",
+      description: "请先确认候选物料；如果都不是同一单品，可以继续按新物料名称入库。",
+      candidates: matches.slice(0, 3),
+    };
+  }
+  return {
+    status: "可新建",
+    title: "未发现重复物料",
+    description: "提交后会新建单品物料，并写入本次入库照片和数量。",
+    candidates: [],
+  };
+}
+
+function renderMaterialInboundDuplicateCheck(ctx, matches) {
+  const check = materialInboundDuplicateCheck(ctx, matches);
+  return `
+    <section class="material-duplicate-check material-duplicate-check-${check.status}" aria-label="查重检验结果">
+      <div>
+        <span class="${badgeClass(check.status)}">查重检验结果</span>
+        <strong>${escapeHtml(check.title)}</strong>
+        <small>${escapeHtml(check.description)}</small>
+      </div>
+      ${check.candidates.length ? `
+        <div class="material-duplicate-candidates">
+          ${check.candidates.map((material) => `
+            <span>${escapeHtml(material.name)} · ${escapeHtml(material.id)} · 可用 ${materialAvailableQuantity(material)}${escapeHtml(material.unit ?? "件")}</span>
+          `).join("")}
+        </div>
+      ` : ""}
+    </section>
+  `;
 }
 
 function renderMaterialInboundPanel(ctx) {
@@ -4320,18 +4381,34 @@ function renderMaterialInboundPanel(ctx) {
               <strong>${escapeHtml(material.name)}</strong>
               <small>${escapeHtml(material.id)} · 可用 ${materialAvailableQuantity(material)}${escapeHtml(material.unit ?? "件")}</small>
             </button>
-          `).join("") || `<div class="new-material-note">未命中已有物料，提交时会新建单品物料。</div>`}
+          `).join("") || `<div class="new-material-note">输入物料名称后展示相似物料；未命中时可直接按输入名称新建。</div>`}
         </div>
-        <label>入库数量
-          <input type="number" min="1" data-action="material-inbound-input" data-field="inboundQuantity" value="${escapeAttr(draft.inboundQuantity)}" placeholder="必须大于 0" />
-        </label>
-        <label>备注
-          <textarea data-action="material-inbound-input" data-field="remark" rows="3" placeholder="例如：白色马克杯首次入库">${escapeHtml(draft.remark)}</textarea>
-        </label>
-        <label class="upload-dropzone material-inbound-dropzone" data-dropzone="material-inbound-photo">
-          <input type="file" accept="image/*" capture="environment" multiple data-action="material-inbound-photo-input" />
-          <span>${state.materialInboundPhotos.length ? "继续拍照或上传" : "拍照或上传入库照片"}</span>
-        </label>
+        ${renderMaterialInboundDuplicateCheck(ctx, matches)}
+        <div class="material-inbound-details-grid">
+          <label>入库数量
+            <input type="number" min="1" data-action="material-inbound-input" data-field="inboundQuantity" value="${escapeAttr(draft.inboundQuantity)}" placeholder="必须大于 0" />
+          </label>
+          <label>备注
+            <textarea data-action="material-inbound-input" data-field="remark" rows="3" placeholder="例如：白色马克杯首次入库">${escapeHtml(draft.remark)}</textarea>
+          </label>
+        </div>
+        <div class="material-photo-uploader" data-dropzone="material-inbound-photo">
+          <div>
+            <strong>入库照片</strong>
+            <small>手机端可直接调用相机，也可上传电脑本地文件或手机相册照片。</small>
+          </div>
+          <div class="material-photo-actions">
+            <label class="material-photo-button">
+              <input type="file" accept="image/*" capture="environment" multiple data-action="material-inbound-photo-input" />
+              <span>拍照</span>
+            </label>
+            <label class="material-photo-button secondary">
+              <input type="file" accept="image/*" multiple data-action="material-inbound-photo-input" />
+              <span>上传照片或文件</span>
+            </label>
+          </div>
+          <small>${state.materialInboundPhotos.length ? `已选择 ${state.materialInboundPhotos.length} 张，可继续补充。` : "可拖拽图片到这里，或使用上方按钮选择照片。"}</small>
+        </div>
         ${state.materialInboundPhotos.length ? `
           <div class="uploaded-files">
             ${state.materialInboundPhotos.map((file) => `<span>${escapeHtml(file.name)}</span>`).join("")}
@@ -4468,7 +4545,7 @@ function renderSelectedMaterialCard(ctx) {
       </dl>
       <p>${escapeHtml(material.remark || "暂无备注")}${material.reuseRule ? ` · 复用规则：${escapeHtml(material.reuseRule)}` : ""}</p>
       <div class="action-row">
-        <button class="secondary" data-action="use-material-for-inbound" data-id="${escapeAttr(material.id)}">用于入库</button>
+        <button class="secondary" data-action="use-material-for-inbound" data-id="${escapeAttr(material.id)}">${state.moduleId === "material-inbound" ? "选为入库物料" : "去拍照入库"}</button>
         ${actionButton({
           label: material.status === "unavailable" ? "恢复可用" : "标记不可用",
           action: "toggle-material-availability",
@@ -4503,7 +4580,7 @@ function renderMaterialInboundPage(ctx) {
       <div class="material-workspace material-inbound-workspace">
         ${renderMaterialInboundPanel(ctx)}
         <div class="material-side-stack">
-          ${renderSelectedMaterialCard(ctx)}
+          ${state.selectedMaterialId ? renderSelectedMaterialCard(ctx) : ""}
           ${renderMaterialInboundHistory(ctx)}
         </div>
       </div>
@@ -5636,6 +5713,14 @@ function resetMaterialInbound() {
   state.materialInboundPhotos = [];
 }
 
+function updateMaterialInboundDraft(field, value) {
+  state.materialInboundDraft[field] = value;
+  if (field !== "materialName") return;
+  const query = value.trim().toLowerCase();
+  const exact = state.materials.find((item) => item.projectId === state.projectId && [item.id, item.name].some((candidate) => candidate?.toLowerCase() === query));
+  state.selectedMaterialId = exact?.id ?? "";
+}
+
 function materialRawQuantity(material) {
   return material.availableQuantity ?? material.stockQuantity ?? 0;
 }
@@ -5655,7 +5740,8 @@ function submitMaterialInbound() {
     log("拍照入库至少需要 1 张照片。");
     return;
   }
-  let material = state.materials.find((item) => item.projectId === state.projectId && item.name === materialName);
+  const materialKey = materialName.toLowerCase();
+  let material = state.materials.find((item) => item.projectId === state.projectId && [item.id, item.name].some((candidate) => candidate?.toLowerCase() === materialKey));
   if (!material) {
     material = {
       id: `mat-${state.projectId}-${Date.now()}`,
@@ -6651,7 +6737,7 @@ app.addEventListener("change", (event) => {
     state[target.dataset.field] = target.value;
   }
   if (target?.dataset?.action === "material-inbound-input") {
-    state.materialInboundDraft[target.dataset.field] = target.value;
+    updateMaterialInboundDraft(target.dataset.field, target.value);
   }
   render();
 });
@@ -6702,7 +6788,7 @@ app.addEventListener("input", (event) => {
     }
     return;
   } else if (target?.dataset?.action === "material-inbound-input") {
-    state.materialInboundDraft[target.dataset.field] = target.value;
+    updateMaterialInboundDraft(target.dataset.field, target.value);
     render();
     const nextInput = app.querySelector(`[data-action="material-inbound-input"][data-field="${target.dataset.field}"]`);
     if (nextInput && "setSelectionRange" in nextInput) {

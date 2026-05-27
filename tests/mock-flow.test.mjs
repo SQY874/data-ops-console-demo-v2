@@ -400,10 +400,15 @@ test("material center uses ledger, inbound photos, binding review, and conflict 
   assert.match(source, /action: "toggle-material-availability"/);
   assert.match(source, /data-action="material-ledger-query"/);
   assert.match(source, /data-action="material-ledger-filter"/);
+  assert.match(source, /materialInboundDuplicateCheck/);
+  assert.match(source, /查重检验结果/);
+  assert.match(source, /发现可能重复物料/);
+  assert.match(source, /updateMaterialInboundDraft/);
   assert.match(source, /data-action="material-inbound-input"/);
   assert.match(source, /data-action="material-inbound-photo-input"/);
   assert.match(source, /data-dropzone="material-inbound-photo"/);
   assert.match(source, /capture="environment"/);
+  assert.match(source, /上传照片或文件/);
   assert.match(source, /availableQuantity/);
   assert.match(source, /mock\/mockData\.mjs 的 materials/);
   assert.match(source, /mock 状态/);
@@ -422,6 +427,9 @@ test("material center uses ledger, inbound photos, binding review, and conflict 
   assert.match(styles, /material-page/);
   assert.match(styles, /material-inbound-workspace/);
   assert.match(styles, /material-bindings-workspace/);
+  assert.match(styles, /material-duplicate-check/);
+  assert.match(styles, /material-photo-uploader/);
+  assert.match(styles, /material-photo-button/);
   assert.match(styles, /material-ledger-drawer-layout/);
   assert.match(styles, /material-detail-drawer/);
   assert.match(styles, /\.material-ledger-drawer-layout \.material-ledger-row/);
