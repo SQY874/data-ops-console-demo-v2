@@ -1043,7 +1043,7 @@ main {
 }
 
 .vn-schedule-main-page .vn-calendar-wrap {
-  max-height: clamp(420px, calc(100vh - 420px), 640px);
+  max-height: clamp(560px, calc(100vh - 330px), 760px);
 }
 
 .schedule-editor-page .vn-calendar-wrap {

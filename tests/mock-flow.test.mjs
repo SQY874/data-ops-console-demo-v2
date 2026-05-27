@@ -603,7 +603,7 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(styles, /shift-calendar-grid/);
   assert.match(styles, /shift-calendar-grid\.compact/);
   assert.match(styles, /\.vn-calendar-wrap \{[\s\S]*max-height: clamp\(420px, calc\(100vh - 300px\), 720px\);[\s\S]*overflow: auto;[\s\S]*overscroll-behavior: contain;/);
-  assert.match(styles, /\.vn-schedule-main-page \.vn-calendar-wrap \{[\s\S]*max-height: clamp\(420px, calc\(100vh - 420px\), 640px\);/);
+  assert.match(styles, /\.vn-schedule-main-page \.vn-calendar-wrap \{[\s\S]*max-height: clamp\(560px, calc\(100vh - 330px\), 760px\);/);
   assert.match(styles, /minmax\(276px, 1fr\)/);
   assert.match(styles, /schedule-calendar-cell/);
   assert.match(styles, /schedule-calendar-cell\.compact/);
