@@ -390,6 +390,7 @@ const state = {
     inboundQuantity: "",
     remark: "",
   },
+  materialInboundComposing: false,
   materialInboundPhotos: [],
   materialInboundRecords: materials
     .filter((material) => material.latestInboundAt)
@@ -5710,6 +5711,7 @@ function syncReleaseReadinessForProject(projectId) {
 
 function resetMaterialInbound() {
   state.materialInboundDraft = { materialName: "", inboundQuantity: "", remark: "" };
+  state.materialInboundComposing = false;
   state.materialInboundPhotos = [];
 }
 
@@ -5719,6 +5721,13 @@ function updateMaterialInboundDraft(field, value) {
   const query = value.trim().toLowerCase();
   const exact = state.materials.find((item) => item.projectId === state.projectId && [item.id, item.name].some((candidate) => candidate?.toLowerCase() === query));
   state.selectedMaterialId = exact?.id ?? "";
+}
+
+function restoreMaterialInboundInput(field, value) {
+  const nextInput = app.querySelector(`[data-action="material-inbound-input"][data-field="${field}"]`);
+  if (!nextInput || !("setSelectionRange" in nextInput)) return;
+  nextInput.focus();
+  nextInput.setSelectionRange(value.length, value.length);
 }
 
 function materialRawQuantity(material) {
@@ -6789,12 +6798,9 @@ app.addEventListener("input", (event) => {
     return;
   } else if (target?.dataset?.action === "material-inbound-input") {
     updateMaterialInboundDraft(target.dataset.field, target.value);
+    if (event.isComposing || state.materialInboundComposing) return;
     render();
-    const nextInput = app.querySelector(`[data-action="material-inbound-input"][data-field="${target.dataset.field}"]`);
-    if (nextInput && "setSelectionRange" in nextInput) {
-      nextInput.focus();
-      nextInput.setSelectionRange(target.value.length, target.value.length);
-    }
+    restoreMaterialInboundInput(target.dataset.field, target.value);
     return;
   } else if (target?.dataset?.action === "issue-draft-input") {
     state.issueDraft[target.dataset.field] = target.value;
@@ -6852,6 +6858,21 @@ app.addEventListener("input", (event) => {
     searchInput.focus();
     searchInput.setSelectionRange(target.value.length, target.value.length);
   }
+});
+
+app.addEventListener("compositionstart", (event) => {
+  const target = event.target;
+  if (target?.dataset?.action !== "material-inbound-input") return;
+  state.materialInboundComposing = true;
+});
+
+app.addEventListener("compositionend", (event) => {
+  const target = event.target;
+  if (target?.dataset?.action !== "material-inbound-input") return;
+  state.materialInboundComposing = false;
+  updateMaterialInboundDraft(target.dataset.field, target.value);
+  render();
+  restoreMaterialInboundInput(target.dataset.field, target.value);
 });
 
 app.addEventListener("dragover", (event) => {

@@ -404,6 +404,10 @@ test("material center uses ledger, inbound photos, binding review, and conflict 
   assert.match(source, /查重检验结果/);
   assert.match(source, /发现可能重复物料/);
   assert.match(source, /updateMaterialInboundDraft/);
+  assert.match(source, /materialInboundComposing/);
+  assert.match(source, /compositionstart/);
+  assert.match(source, /compositionend/);
+  assert.match(source, /event\.isComposing/);
   assert.match(source, /data-action="material-inbound-input"/);
   assert.match(source, /data-action="material-inbound-photo-input"/);
   assert.match(source, /data-dropzone="material-inbound-photo"/);
