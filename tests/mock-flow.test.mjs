@@ -239,7 +239,7 @@ test("frontend uses module navigation with role journey jumps", () => {
   ].forEach((moduleId) => assert.match(source, new RegExp(moduleId)));
   assert.match(source, /const roleJourneys/);
   assert.match(source, /const leadRoleIds = \["ops-lead"\]/);
-  assert.match(source, /const leadModuleAccess = \["schedule-dispatch", "execution", "submissions", "annotation-review", "issues", "task-intake"\]/);
+  assert.match(source, /const leadModuleAccess = \["schedule-dispatch", "execution", "issues"\]/);
   assert.match(source, /const roleModuleAccess/);
   assert.match(source, /management: modules\.map\(\(module\) => module\.id\)/);
   assert.match(source, /collector: \["execution", "submissions", "issues"\]/);
@@ -313,11 +313,14 @@ test("frontend renders role permissions as disabled guarded actions", () => {
   assert.match(source, /disabled aria-disabled="true"/);
   assert.match(source, /confirmWorkOrder: \{ label: "确认执行工单", roles: leadRoleIds \}/);
   assert.match(source, /manageStations: \{ label: "管理工位和采集员", roles: leadRoleIds \}/);
-  assert.match(source, /claimCollectionTask: \{ label: "领取采集任务", roles: \["collector", \.\.\.leadRoleIds\] \}/);
-  assert.match(source, /configureCollectionTask: \{ label: "配置采集任务", roles: \["collector", \.\.\.leadRoleIds\] \}/);
-  assert.match(source, /startCollectionTask: \{ label: "开始采集任务", roles: \["collector", \.\.\.leadRoleIds\] \}/);
-  assert.match(source, /submitCollection: \{ label: "提交采集数据", roles: \["collector", \.\.\.leadRoleIds\] \}/);
-  assert.match(source, /submitAnnotation: \{ label: "提交标注", roles: \["annotator", \.\.\.leadRoleIds\] \}/);
+  assert.match(source, /confirmMaterialReceipt: \{ label: "确认工位物料", roles: leadRoleIds \}/);
+  assert.match(source, /requestReplenishment: \{ label: "发起补料请求", roles: leadRoleIds \}/);
+  assert.match(source, /updateStationExecution: \{ label: "更新工位执行", roles: leadRoleIds \}/);
+  assert.match(source, /claimCollectionTask: \{ label: "领取采集任务", roles: \["collector"\] \}/);
+  assert.match(source, /configureCollectionTask: \{ label: "配置采集任务", roles: \["collector"\] \}/);
+  assert.match(source, /startCollectionTask: \{ label: "开始采集任务", roles: \["collector"\] \}/);
+  assert.match(source, /submitCollection: \{ label: "提交采集数据", roles: \["collector"\] \}/);
+  assert.match(source, /submitAnnotation: \{ label: "提交标注", roles: \["annotator"\] \}/);
   assert.match(source, /reviewSubmission: \{ label: "通过或驳回提交", roles: \["reviewer"\] \}/);
   assert.match(source, /submitMaterialInbound: \{ label: "提交拍照入库", roles: \["material"\] \}/);
   assert.match(source, /toggleMaterialAvailability: \{ label: "停用或恢复物料", roles: \["material"\] \}/);
@@ -326,15 +329,24 @@ test("frontend renders role permissions as disabled guarded actions", () => {
   assert.match(styles, /locked-action/);
 });
 
-test("ops lead merges internal and supplier lead capabilities", () => {
+test("ops lead stays scoped to published schedule and station execution", () => {
   const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
   const opsLead = roles.find((role) => role.id === "ops-lead");
 
-  ["提交任务清单", "采集提交", "登记外部交付", "提交标注", "补链或提交复核"].forEach((ability) => {
+  ["查看已发布排期", "单任务调整已下发排期", "确认工单", "确认工位物料", "更新工位执行状态", "发起补料请求", "上报现场问题"].forEach((ability) => {
     assert.ok(opsLead.can.includes(ability));
   });
+  ["审核任务入池", "批量排期", "发布工单", "维护物料台账", "拍照入库", "提交标注", "最终通过或驳回质检"].forEach((forbidden) => {
+    assert.ok(opsLead.cannot.includes(forbidden));
+  });
   assert.match(source, /"ops-lead": leadModuleAccess/);
-  assert.match(source, /"annotation-review": \["annotator", "reviewer", \.\.\.leadRoleIds\]/);
+  assert.match(source, /const leadModuleAccess = \["schedule-dispatch", "execution", "issues"\]/);
+  assert.match(source, /"annotation-review": \["annotator", "reviewer"\]/);
+  assert.match(source, /function renderOpsLeadScheduleDispatch/);
+  assert.match(source, /function renderOpsLeadExecutionWorkbench/);
+  assert.match(source, /确认物料已接收/);
+  assert.match(source, /发起补料请求/);
+  assert.doesNotMatch(source, /ctx\.projectIssues/);
   assert.doesNotMatch(source, /team-lead/);
   assert.doesNotMatch(source, /supplier-lead/);
 });
@@ -457,12 +469,12 @@ test("material center uses ledger, purchase requests, inbound photos, and confli
   assert.match(styles, /material-history-item/);
 });
 
-test("data submission supports project-task video upload by ops lead", () => {
+test("data submission supports project-task video upload by collector", () => {
   const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
   const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
 
-  assert.match(source, /submitTaskVideoBatch: \{ label: "提交任务视频批次", roles: leadRoleIds \}/);
+  assert.match(source, /submitTaskVideoBatch: \{ label: "提交任务视频批次", roles: \["collector"\] \}/);
   assert.match(source, /selectedSubmissionTaskId/);
   assert.match(source, /submissionFiles/);
   assert.match(source, /function renderSubmissionUploadWorkbench/);
@@ -472,7 +484,7 @@ test("data submission supports project-task video upload by ops lead", () => {
   assert.match(source, /function enqueueSubmissionReview/);
   assert.match(source, /function markTaskDispatchesSubmitted/);
   assert.match(source, /按项目-任务提交/);
-  assert.match(source, /运营组长校验后提交到质检/);
+  assert.match(source, /采集员按项目和任务提交到质检/);
   assert.match(source, /data-action="select-submission-task"/);
   assert.match(source, /data-dropzone="submission-video"/);
   assert.match(source, /data-action="submission-video-input"/);
@@ -490,7 +502,7 @@ test("data submission supports project-task video upload by ops lead", () => {
 
 test("module copy keeps role-specific surfaces discoverable inside the system", () => {
   const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
-  ["采集提交与外部交付", "领取任务", "配置采集", "任务标注", "审核看板", "开始审核", "工位与采集员", "发布前检查", "保存计划", "任务包选择", "提前提单"].forEach((text) => {
+  ["采集提交与外部交付", "领取任务", "配置采集", "任务标注", "审核看板", "开始审核", "工位实时状态", "确认物料已接收", "发起补料请求", "单任务调整", "发布前检查", "保存计划", "任务包选择", "提前提单"].forEach((text) => {
     assert.match(source, new RegExp(text));
   });
   assert.match(source, /review-card-grid/);
@@ -811,8 +823,8 @@ test("task admin stays scoped to task-management responsibilities", () => {
   assert.match(source, /materials: \["material"\]/);
   assert.match(source, /"material-inbound": \["material"\]/);
   assert.match(source, /system: \["management"\]/);
-  assert.match(source, /\{ id: "uploads", label: "上传回传", roles: \["ops-lead", "reviewer"\] \}/);
-  assert.match(source, /\{ id: "quality-review", label: "质检审核", roles: \["ops-lead", "reviewer"\] \}/);
+  assert.match(source, /\{ id: "uploads", label: "上传回传", roles: \["reviewer"\] \}/);
+  assert.match(source, /\{ id: "quality-review", label: "质检审核", roles: \["reviewer"\] \}/);
   assert.doesNotMatch(source, /material-bindings/);
   assert.doesNotMatch(source, /reviewMaterialBinding/);
   assert.doesNotMatch(source, /\["跟进现场", "execution"/);

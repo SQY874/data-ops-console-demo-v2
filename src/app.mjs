@@ -57,11 +57,10 @@ const roleJourneys = {
     ["处理任务异常", "issues", "补采、返工、暂停或关闭决策"],
   ],
   "ops-lead": [
-    ["接收工单", "execution", "确认今天要做的任务包"],
-    ["分配执行", "execution", "分配工位和采集员并追进度"],
-    ["提交数据", "submissions", "确认批次进入质检"],
-    ["参与标注质检", "annotation-review", "必要时处理标注和审核"],
-    ["上报问题", "issues", "现场卡点回流给任务管理员"],
+    ["查看已发布排期", "schedule-dispatch", "按日期、班次和工位查看任务卡"],
+    ["接收工单和物料", "execution", "确认工单、工位物料和现场风险"],
+    ["组织现场执行", "execution", "跟踪每个工位当前任务和采集状态"],
+    ["上报现场问题", "issues", "缺料、设备或执行卡点回流给责任人"],
   ],
   collector: [
     ["查看任务", "execution", "只看任务说明和采集规范"],
@@ -88,17 +87,17 @@ const roleJourneys = {
 };
 
 const leadRoleIds = ["ops-lead"];
-const leadModuleAccess = ["schedule-dispatch", "execution", "submissions", "annotation-review", "issues", "task-intake"];
+const leadModuleAccess = ["schedule-dispatch", "execution", "issues"];
 
 const moduleRoleActions = {
   dashboard: ["management"],
-  "task-intake": ["task-admin", ...leadRoleIds],
+  "task-intake": ["task-admin"],
   "schedule-dispatch": ["task-admin", ...leadRoleIds],
   execution: [...leadRoleIds, "collector"],
   materials: ["material"],
   "material-inbound": ["material"],
-  submissions: ["collector", ...leadRoleIds, "reviewer"],
-  "annotation-review": ["annotator", "reviewer", ...leadRoleIds],
+  submissions: ["collector", "reviewer"],
+  "annotation-review": ["annotator", "reviewer"],
   issues: ["task-admin", ...leadRoleIds, "collector", "material", "reviewer", "annotator", "management"],
   system: ["management"],
 };
@@ -114,14 +113,14 @@ const roleModuleAccess = {
 };
 
 const taskOpsTabs = [
-  { id: "overview", label: "总览", roles: ["management", "task-admin", "ops-lead", "reviewer"] },
-  { id: "pool", label: "任务池", roles: ["management", "task-admin", "ops-lead"] },
-  { id: "import", label: "导入查重", roles: ["task-admin", "ops-lead"] },
+  { id: "overview", label: "总览", roles: ["management", "task-admin", "reviewer"] },
+  { id: "pool", label: "任务池", roles: ["management", "task-admin"] },
+  { id: "import", label: "导入查重", roles: ["task-admin"] },
   { id: "task-review", label: "任务审核", roles: ["task-admin"] },
-  { id: "dispatch", label: "下发工单", roles: ["task-admin", "ops-lead"] },
-  { id: "uploads", label: "上传回传", roles: ["ops-lead", "reviewer"] },
-  { id: "quality-review", label: "质检审核", roles: ["ops-lead", "reviewer"] },
-  { id: "exceptions", label: "异常闭环", roles: ["management", "task-admin", "ops-lead", "reviewer"] },
+  { id: "dispatch", label: "下发工单", roles: ["task-admin"] },
+  { id: "uploads", label: "上传回传", roles: ["reviewer"] },
+  { id: "quality-review", label: "质检审核", roles: ["reviewer"] },
+  { id: "exceptions", label: "异常闭环", roles: ["management", "task-admin", "reviewer"] },
 ];
 
 const reviewBacklogSamples = [
@@ -180,26 +179,29 @@ const materialPurchaseRequestSeeds = [
 const actionPolicies = {
   approveTask: { label: "审核任务", roles: ["task-admin"] },
   decideCandidate: { label: "审核候选任务", roles: ["task-admin"] },
-  submitTaskList: { label: "提交任务清单", roles: leadRoleIds },
+  submitTaskList: { label: "提交任务清单", roles: ["task-admin"] },
   editSchedule: { label: "编辑排期", roles: ["task-admin"] },
   publishWorkOrder: { label: "发布工单", roles: ["task-admin"] },
   releaseDispatches: { label: "生成派工任务", roles: ["task-admin"] },
   bulkDispatchAction: { label: "批量处理派工任务", roles: ["task-admin"] },
   confirmWorkOrder: { label: "确认执行工单", roles: leadRoleIds },
   manageStations: { label: "管理工位和采集员", roles: leadRoleIds },
+  confirmMaterialReceipt: { label: "确认工位物料", roles: leadRoleIds },
+  requestReplenishment: { label: "发起补料请求", roles: leadRoleIds },
+  updateStationExecution: { label: "更新工位执行", roles: leadRoleIds },
   reportIssue: { label: "登记问题", roles: ["task-admin", ...leadRoleIds, "collector", "material", "reviewer", "annotator"] },
   submitMaterialInbound: { label: "提交拍照入库", roles: ["material"] },
   toggleMaterialAvailability: { label: "停用或恢复物料", roles: ["material"] },
-  claimCollectionTask: { label: "领取采集任务", roles: ["collector", ...leadRoleIds] },
-  configureCollectionTask: { label: "配置采集任务", roles: ["collector", ...leadRoleIds] },
-  startCollectionTask: { label: "开始采集任务", roles: ["collector", ...leadRoleIds] },
-  submitCollection: { label: "提交采集数据", roles: ["collector", ...leadRoleIds] },
-  submitTaskVideoBatch: { label: "提交任务视频批次", roles: leadRoleIds },
-  submitExternalBatch: { label: "登记外部交付", roles: leadRoleIds },
-  startAnnotation: { label: "开始标注", roles: ["annotator", ...leadRoleIds] },
+  claimCollectionTask: { label: "领取采集任务", roles: ["collector"] },
+  configureCollectionTask: { label: "配置采集任务", roles: ["collector"] },
+  startCollectionTask: { label: "开始采集任务", roles: ["collector"] },
+  submitCollection: { label: "提交采集数据", roles: ["collector"] },
+  submitTaskVideoBatch: { label: "提交任务视频批次", roles: ["collector"] },
+  submitExternalBatch: { label: "登记外部交付", roles: ["reviewer"] },
+  startAnnotation: { label: "开始标注", roles: ["annotator"] },
   startReview: { label: "开始审核", roles: ["reviewer"] },
-  submitAnnotation: { label: "提交标注", roles: ["annotator", ...leadRoleIds] },
-  returnAnnotation: { label: "退回标注问题", roles: ["annotator", ...leadRoleIds] },
+  submitAnnotation: { label: "提交标注", roles: ["annotator"] },
+  returnAnnotation: { label: "退回标注问题", roles: ["annotator"] },
   reviewSubmission: { label: "通过或驳回提交", roles: ["reviewer"] },
   retryUploadVerify: { label: "重新校验上传", roles: ["reviewer"] },
   reopenReview: { label: "重开审核", roles: ["reviewer"] },
@@ -324,6 +326,19 @@ const issueSourceTemplates = {
   },
 };
 
+const initialUrlParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : new URLSearchParams();
+const initialProjectId = projects.some((project) => project.id === initialUrlParams.get("project"))
+  ? initialUrlParams.get("project")
+  : "vn-tabletop";
+const initialRoleId = roles.some((role) => role.id === initialUrlParams.get("role"))
+  ? initialUrlParams.get("role")
+  : "task-admin";
+const initialModuleId = (() => {
+  const requestedModuleId = initialUrlParams.get("module");
+  const accessible = roleModuleAccess[initialRoleId] ?? [];
+  return accessible.includes(requestedModuleId) ? requestedModuleId : accessible[0] ?? "dashboard";
+})();
+
 function issueDraftFromTemplate(type = "运营登记") {
   const route = lightweightIssueRoutes[type];
   if (route) {
@@ -356,9 +371,9 @@ function issueDraftFromTemplate(type = "运营登记") {
 }
 
 const state = {
-  projectId: "vn-tabletop",
-  roleId: "task-admin",
-  moduleId: "task-intake",
+  projectId: initialProjectId,
+  roleId: initialRoleId,
+  moduleId: initialModuleId,
   materials: structuredClone(materials),
   schedulePlans: structuredClone(schedulePlans),
   issues: structuredClone(issues),
@@ -419,6 +434,9 @@ const state = {
   configuredCollectionTasks: [],
   startedCollectionTasks: [],
   issueDraft: issueDraftFromTemplate(),
+  selectedExecutionDispatchId: "",
+  materialReceiptStatus: {},
+  stationExecutionNotes: {},
   selectedMaterialId: "mat-vn-001",
   materialLedgerQuery: "",
   materialLedgerStatusFilter: "all",
@@ -470,6 +488,11 @@ function currentModule() {
 
 function currentRole() {
   return roles.find((role) => role.id === state.roleId) ?? roles[0];
+}
+
+function moduleDisplayName(module, roleId = state.roleId) {
+  if (roleId === "ops-lead" && module.id === "schedule-dispatch") return "已发布排期";
+  return module.name;
 }
 
 function isVnTabletopProject(ctx = projectContext()) {
@@ -597,7 +620,7 @@ const taskOpsStageOwners = {
   "task-review": "task-admin",
   pool: "task-admin",
   dispatch: "task-admin",
-  uploads: "ops-lead",
+  uploads: "reviewer",
   "quality-review": "reviewer",
   exceptions: "task-admin",
 };
@@ -1491,7 +1514,7 @@ function renderSidebar() {
       <nav class="module-nav" aria-label="系统功能模块">
         ${availableModules.map((module) => `
           <button class="${module.id === state.moduleId ? "active" : ""}" data-action="select-module" data-id="${module.id}">
-            <strong>${module.name}</strong>
+            <strong>${moduleDisplayName(module)}</strong>
           </button>
         `).join("")}
       </nav>
@@ -1504,7 +1527,7 @@ function renderHeader(ctx) {
   return `
     <header class="command-header ${isVnTabletopProject(ctx) ? "vn-command-header" : ""}">
       <div>
-        <h2>${module.name}</h2>
+        <h2>${moduleDisplayName(module)}</h2>
       </div>
       <label class="control-field">
         项目
@@ -3039,7 +3062,7 @@ function renderSubmissionUploadWorkbench(ctx) {
       <div class="submission-panel-head">
         <div>
           <h3>按项目-任务提交</h3>
-          <small>${escapeHtml(ctx.project.name)} · 运营组长校验后提交到质检</small>
+          <small>${escapeHtml(ctx.project.name)} · 采集员按项目和任务提交到质检</small>
         </div>
         <span class="${badgeClass(canSubmit ? "待处理" : "采集中")}">${canSubmit ? "待提交" : "待拖入视频"}</span>
       </div>
@@ -3133,7 +3156,7 @@ function renderSubmissionStatusPanel(ctx) {
 function renderTaskOpsUploads(ctx) {
   return `
     <div class="submission-page">
-      ${state.roleId === "ops-lead" ? renderSubmissionUploadWorkbench(ctx) : renderSubmissionStatusPanel(ctx)}
+      ${state.roleId === "collector" ? renderSubmissionUploadWorkbench(ctx) : renderSubmissionStatusPanel(ctx)}
       <div class="content-grid two">
       <article class="panel-card">
         <h3>上传回传</h3>
@@ -3714,12 +3737,14 @@ function renderVnScheduleBulkEditor(plan, draft, ctx) {
   `;
 }
 
-function renderVnScheduleAssignmentCard(assignment, editable = false, selected = false, compact = false) {
+function renderVnScheduleAssignmentCard(assignment, editable = false, selected = false, compact = false, selectable = false) {
   const task = taskById(assignment.taskId);
   const title = task?.title ?? assignment.taskId;
-  const tag = editable ? "button" : "div";
+  const tag = editable || selectable ? "button" : "div";
   const attrs = editable
     ? `type="button" data-action="select-schedule-assignment" draggable="true" data-id="${escapeAttr(assignment.id)}"`
+    : selectable
+      ? `type="button" data-action="select-schedule-assignment" data-id="${escapeAttr(assignment.id)}"`
     : "";
   return `
     <${tag} class="schedule-assignment-card ${compact ? "compact" : ""} ${selected ? "selected" : ""}" ${attrs} data-schedule-assignment-id="${escapeAttr(assignment.id)}" data-schedule-task-id="${escapeAttr(assignment.taskId)}">
@@ -3731,19 +3756,19 @@ function renderVnScheduleAssignmentCard(assignment, editable = false, selected =
   `;
 }
 
-function renderVnScheduleCalendarCell(assignments, station, date, shift, editable, compact = false) {
+function renderVnScheduleCalendarCell(assignments, station, date, shift, editable, compact = false, selectable = false) {
   const cellAssignments = assignments
     .filter((assignment) => assignment.station === station && assignment.date === date && assignment.shift === shift)
     .sort((a, b) => a.order - b.order || (taskById(a.taskId)?.title ?? a.taskId).localeCompare(taskById(b.taskId)?.title ?? b.taskId, "zh-Hans-CN"));
   const dropAttrs = editable ? `data-schedule-drop="true" data-station="${escapeAttr(station)}" data-date="${escapeAttr(date)}" data-shift="${escapeAttr(shift)}"` : "";
   return `
     <div class="schedule-calendar-cell ${compact ? "compact" : ""}" ${dropAttrs}>
-      ${cellAssignments.map((assignment) => renderVnScheduleAssignmentCard(assignment, editable, state.selectedScheduleAssignmentId === assignment.id, compact)).join("")}
+      ${cellAssignments.map((assignment) => renderVnScheduleAssignmentCard(assignment, editable, state.selectedScheduleAssignmentId === assignment.id, compact, selectable)).join("")}
     </div>
   `;
 }
 
-function renderVnScheduleCalendar(model, ctx, { editable = false, compact = false } = {}) {
+function renderVnScheduleCalendar(model, ctx, { editable = false, compact = false, selectable = false } = {}) {
   const assignments = (model?.scheduleAssignments ?? []).map(normalizeScheduleAssignment);
   const dates = scheduleDatesForPlan(model);
   const stations = isVnSchedulePlan(model) ? vnScheduleStations() : projectWorkstations();
@@ -3757,7 +3782,7 @@ function renderVnScheduleCalendar(model, ctx, { editable = false, compact = fals
             <strong>${escapeHtml(date.slice(5))}</strong>
             <span>${escapeHtml(shift)}</span>
           </div>
-          ${stations.map((station) => renderVnScheduleCalendarCell(assignments, station, date, shift, editable, compact)).join("")}
+          ${stations.map((station) => renderVnScheduleCalendarCell(assignments, station, date, shift, editable, compact, selectable)).join("")}
         `)).join("")}
       </div>
     </div>
@@ -3866,6 +3891,7 @@ function renderVnScheduleEditor(plan, ctx) {
 function renderVnScheduleDispatch(ctx) {
   const plan = primarySchedulePlan(ctx);
   if (!plan) return empty("还没有排期计划");
+  if (state.roleId === "ops-lead") return renderOpsLeadScheduleDispatch(ctx, plan);
   if (state.editingScheduleId === plan.id && state.scheduleDraft?.mode === "vn-schedule") return renderVnScheduleEditor(plan, ctx);
   const assignments = scheduleAssignmentsForPlan(plan);
   const plannedHours = assignments.reduce((sum, assignment) => sum + scheduleAssignmentPlannedHours(assignment), 0);
@@ -3906,6 +3932,68 @@ function renderVnScheduleDispatch(ctx) {
           <small>日期和白/夜班分行，工位横向展开。</small>
         </div>
         ${renderVnScheduleCalendar(savedModel, ctx, { compact: true })}
+      </section>
+    </div>
+  `;
+}
+
+function renderOpsLeadScheduleDispatch(ctx, plan) {
+  const assignments = scheduleAssignmentsForPlan(plan);
+  const plannedHours = assignments.reduce((sum, assignment) => sum + scheduleAssignmentPlannedHours(assignment), 0);
+  const savedModel = { ...plan, scheduleAssignments: assignments };
+  const selected = assignments.find((assignment) => assignment.id === state.selectedScheduleAssignmentId) ?? assignments[0];
+  const selectedTask = selected ? taskById(selected.taskId) : null;
+  const impactedMaterials = selectedTask ? scheduleTaskMaterialNames(selectedTask.id, ctx.projectMaterials) : "选择任务卡后查看";
+  const activeIssues = ctx.openIssues.filter((issue) => ["现场执行问题", "现场问题", "物料问题"].includes(issue.type) && issue.status !== "已关闭").length;
+  return `
+    <div class="vn-schedule-page vn-schedule-main-page ops-schedule-page">
+      <section class="schedule-main-head">
+        <div>
+          <span class="section-kicker">已发布排期</span>
+          <h3>${escapeHtml(plan.title)}</h3>
+          <p>运营组长只查看已发布日历并做单任务级调整；批量排期、保存 revision 和发布工单由任务管理员处理。</p>
+        </div>
+        <div class="schedule-publish-state">
+          <span class="${badgeClass("已发布")}">已发布</span>
+          <small>revision ${plan.publishedRevision ?? 0} · 单任务调整需留原因</small>
+        </div>
+        <div class="action-row">
+          <button class="secondary" data-action="jump" data-module="execution">进入现场执行</button>
+          ${actionButton({ label: "上报现场问题", action: "create-issue", permission: "reportIssue", attrs: { type: "现场问题" } })}
+        </div>
+      </section>
+      <section class="schedule-summary-strip">
+        <div><span>已排任务</span><strong>${new Set(assignments.map((assignment) => assignment.taskId)).size}</strong></div>
+        <div><span>任务卡片</span><strong>${assignments.length}</strong></div>
+        <div><span>计划有效小时</span><strong>${formatHours(plannedHours)}h</strong></div>
+        <div><span>现场问题</span><strong>${activeIssues}</strong></div>
+      </section>
+      <section class="schedule-calendar-panel">
+        <div class="schedule-section-head">
+          <strong>已发布日历视图</strong>
+          <small>日期和白/夜班分行，工位横向展开；点击任务卡后在下方查看单任务调整影响。</small>
+        </div>
+        ${renderVnScheduleCalendar(savedModel, ctx, { compact: true, selectable: true })}
+      </section>
+      <section class="panel-card ops-adjustment-panel">
+        <div class="schedule-section-head">
+          <strong>单任务调整</strong>
+          <span class="${badgeClass(selected ? "待处理" : "待排期")}">${selected ? "可提交调整" : "未选择任务"}</span>
+        </div>
+        ${selected ? `
+          <dl class="compact-dl">
+            <div><dt>任务</dt><dd>${escapeHtml(selectedTask?.title ?? selected.taskId)}</dd></div>
+            <div><dt>原排期</dt><dd>${escapeHtml(`${selected.date} ${selected.shift} ${selected.station}`)}</dd></div>
+            <div><dt>目标小时</dt><dd>${formatHours(selected.plannedEffectiveHours)}h</dd></div>
+            <div><dt>涉及物料</dt><dd>${escapeHtml(impactedMaterials)}</dd></div>
+          </dl>
+          <p class="gate-note">运营组长只能提交单个任务的拖拽、添加或删除调整；系统需要检查物料补发、退回、换料或缺料影响，并保留调整原因。</p>
+          <div class="action-row">
+            <button class="secondary" data-action="ops-schedule-adjustment" data-kind="move" data-id="${escapeAttr(selected.id)}">提交拖拽调整</button>
+            <button class="secondary" data-action="ops-schedule-adjustment" data-kind="add" data-id="${escapeAttr(selected.id)}">添加单个任务</button>
+            <button class="secondary" data-action="ops-schedule-adjustment" data-kind="remove" data-id="${escapeAttr(selected.id)}">删除单个任务</button>
+          </div>
+        ` : empty("请选择日历里的一个任务卡")}
       </section>
     </div>
   `;
@@ -3955,6 +4043,7 @@ function renderScheduleDispatch(ctx) {
 
 function renderExecution(ctx) {
   if (state.roleId === "collector") return renderCollectorTaskBoard(ctx);
+  if (state.roleId === "ops-lead") return renderOpsLeadExecutionWorkbench(ctx);
   return `
     <div class="content-grid two">
       <article class="panel-card">
@@ -3974,6 +4063,186 @@ function renderExecution(ctx) {
       </article>
       ${renderExecutionDispatchBoard(ctx)}
     </div>
+  `;
+}
+
+function activeExecutionDispatches(ctx) {
+  return ctx.projectDispatches.filter((dispatch) => !["待生成", "已取消", "已过期"].includes(dispatch.status));
+}
+
+function executionDispatchLabel(dispatch, index) {
+  const task = taskById(dispatch.taskId);
+  return task?.title ?? formatDispatchTitle(dispatch, index);
+}
+
+function materialReceiptKey(dispatch) {
+  return `receipt:${dispatch.id}`;
+}
+
+function materialReceiptStatus(dispatch) {
+  const stored = state.materialReceiptStatus[materialReceiptKey(dispatch)];
+  if (stored) return stored;
+  if (dispatch.status === "异常") return "接收异常";
+  if (["执行中", "已提交"].includes(dispatch.status)) return "工位已接收";
+  return "已下发";
+}
+
+function stationExecutionStatus(dispatch) {
+  if (dispatch.status === "已提交") return "结果已回流";
+  if (dispatch.status === "执行中") return "采集中";
+  if (dispatch.status === "异常") return "报错";
+  return "待开始";
+}
+
+function selectedExecutionDispatch(ctx, activeDispatches = activeExecutionDispatches(ctx)) {
+  const selected = activeDispatches.find((dispatch) => dispatch.id === state.selectedExecutionDispatchId) ?? activeDispatches[0] ?? null;
+  if (selected && state.selectedExecutionDispatchId !== selected.id) state.selectedExecutionDispatchId = selected.id;
+  return selected;
+}
+
+function renderOpsLeadExecutionWorkbench(ctx) {
+  const activeDispatches = activeExecutionDispatches(ctx);
+  const selected = selectedExecutionDispatch(ctx, activeDispatches);
+  const activeOrders = ctx.projectOrders.filter((order) => ["已发布", "已下发", "采集中"].includes(order.status));
+  const issueCount = ctx.openIssues.filter((issue) => ["现场执行问题", "现场问题", "物料问题"].includes(issue.type) && issue.status !== "已关闭").length;
+  const receiptExceptions = activeDispatches.filter((dispatch) => ["缺料", "接收异常"].includes(materialReceiptStatus(dispatch))).length;
+  return `
+    <div class="ops-execution-page">
+      <section class="ops-execution-hero panel-card">
+        <div>
+          <span class="section-kicker">运营组长工作台</span>
+          <h3>现场执行</h3>
+          <p>接收已发布工单，确认工位物料，跟踪每个工位当前任务、采集状态、报错和补料请求。</p>
+        </div>
+        <div class="action-row">
+          ${actionButton({ label: "上报现场问题", action: "create-issue", permission: "reportIssue", attrs: { type: "现场问题" } })}
+          <button class="secondary" data-action="jump" data-module="schedule-dispatch">查看已发布排期</button>
+        </div>
+      </section>
+      <section class="ops-execution-kpis">
+        ${metricCard("已发布工单", activeOrders.length, "可接收和组织执行")}
+        ${metricCard("工位任务", activeDispatches.length, "派工到具体工位")}
+        ${metricCard("物料异常", receiptExceptions, "缺料或接收异常", receiptExceptions ? "attention" : "")}
+        ${metricCard("现场问题", issueCount, "未关闭问题", issueCount ? "attention" : "")}
+      </section>
+      <div class="ops-execution-layout">
+        ${renderOpsLeadWorkOrders(ctx, activeOrders)}
+        ${renderOpsLeadStationBoard(ctx, activeDispatches)}
+        ${renderOpsLeadStationDetail(ctx, selected)}
+      </div>
+    </div>
+  `;
+}
+
+function renderOpsLeadWorkOrders(ctx, activeOrders) {
+  return `
+    <article class="panel-card ops-workorder-panel">
+      <div class="material-panel-head">
+        <div>
+          <h3>今日工单</h3>
+          <small>只接收和推进已发布工单，不发布工单。</small>
+        </div>
+        <span class="${badgeClass("已发布")}">${activeOrders.length} 单</span>
+      </div>
+      ${activeOrders.map((order) => {
+        const orderDispatches = dispatchesForOrder(order.id).filter((dispatch) => !["待生成", "已取消", "已过期"].includes(dispatch.status));
+        const done = orderDispatches.filter((dispatch) => dispatch.status === "已提交").length;
+        return `
+          <div class="work-card">
+            <span class="${badgeClass(order.status)}">${escapeHtml(order.status)}</span>
+            <strong>${escapeHtml(order.title)}</strong>
+            <small>${escapeHtml(order.target)} · ${orderDispatches.length} 个工位任务 · ${done} 个已回流</small>
+            ${progressBar(Math.round((done / Math.max(orderDispatches.length, 1)) * 100))}
+            <div class="action-row">
+              ${actionButton({ label: "确认接收工单", action: "confirm-work-order", permission: "confirmWorkOrder", attrs: { id: order.id } })}
+            </div>
+          </div>
+        `;
+      }).join("") || empty("当前项目没有已发布工单")}
+    </article>
+  `;
+}
+
+function renderOpsLeadStationBoard(ctx, activeDispatches) {
+  return `
+    <article class="panel-card ops-station-panel">
+      <div class="material-panel-head">
+        <div>
+          <h3>工位实时状态</h3>
+          <small>按工位查看当前任务、采集状态、物料接收和报错。</small>
+        </div>
+        <span class="${badgeClass(activeDispatches.length ? "采集中" : "待处理")}">${activeDispatches.length} 个工位任务</span>
+      </div>
+      <div class="ops-station-grid">
+        ${activeDispatches.map((dispatch, index) => renderOpsLeadStationCard(ctx, dispatch, index)).join("") || empty("还没有派发到工位的任务")}
+      </div>
+    </article>
+  `;
+}
+
+function renderOpsLeadStationCard(ctx, dispatch, index) {
+  const task = taskById(dispatch.taskId);
+  const selected = state.selectedExecutionDispatchId === dispatch.id;
+  const receipt = materialReceiptStatus(dispatch);
+  const status = stationExecutionStatus(dispatch);
+  return `
+    <button class="ops-station-card ${selected ? "selected" : ""}" data-action="select-execution-dispatch" data-id="${escapeAttr(dispatch.id)}">
+      <div>
+        <span class="${badgeClass(status === "报错" ? "有问题" : status)}">${escapeHtml(status)}</span>
+        <span class="${badgeClass(receipt === "工位已接收" ? "已确认" : receipt === "已下发" ? "待处理" : "物料未就绪")}">${escapeHtml(receipt)}</span>
+      </div>
+      <strong>${escapeHtml(dispatch.assignee || `工位 ${String(index + 1).padStart(2, "0")}`)}</strong>
+      <small>${escapeHtml(task?.title ?? dispatch.taskId)}</small>
+      <small>${escapeHtml(scheduleTaskMaterialNames(dispatch.taskId, ctx.projectMaterials))}</small>
+      <div class="progress-cell">
+        ${progressBar(Math.round((dispatch.completedQuota / Math.max(dispatch.targetQuota, 1)) * 100))}
+        <span>${dispatch.completedQuota}/${dispatch.targetQuota}</span>
+      </div>
+    </button>
+  `;
+}
+
+function renderOpsLeadStationDetail(ctx, dispatch) {
+  if (!dispatch) {
+    return `
+      <aside class="panel-card ops-station-detail">
+        <h3>工位详情</h3>
+        ${empty("选择一个工位查看任务、物料和操作")}
+      </aside>
+    `;
+  }
+  const task = taskById(dispatch.taskId);
+  const receipt = materialReceiptStatus(dispatch);
+  const status = stationExecutionStatus(dispatch);
+  const note = state.stationExecutionNotes[dispatch.id] ?? "";
+  return `
+    <aside class="panel-card ops-station-detail">
+      <div class="material-panel-head">
+        <div>
+          <h3>${escapeHtml(dispatch.assignee)}</h3>
+          <small>${escapeHtml(dispatch.team)} · ${escapeHtml(dispatch.device)}</small>
+        </div>
+        <span class="${badgeClass(status)}">${escapeHtml(status)}</span>
+      </div>
+      <strong>${escapeHtml(task?.title ?? dispatch.taskId)}</strong>
+      <dl class="compact-dl">
+        <div><dt>目标</dt><dd>${dispatch.completedQuota}/${dispatch.targetQuota}</dd></div>
+        <div><dt>任务状态</dt><dd>${escapeHtml(task?.status ?? dispatch.status)}</dd></div>
+        <div><dt>物料接收</dt><dd>${escapeHtml(receipt)}</dd></div>
+        <div><dt>涉及物料</dt><dd>${escapeHtml(scheduleTaskMaterialNames(dispatch.taskId, ctx.projectMaterials))}</dd></div>
+      </dl>
+      <div class="gate-note">SOP：${escapeHtml(task?.sop || task?.standardDescription || "按任务说明执行，异常时登记现场问题。")}</div>
+      <label class="ops-station-note">
+        现场备注
+        <textarea data-action="station-execution-note" data-id="${escapeAttr(dispatch.id)}" placeholder="记录设备、场景、缺料、报错或补料说明">${escapeHtml(note)}</textarea>
+      </label>
+      <div class="action-row">
+        ${actionButton({ label: "确认物料已接收", action: "confirm-dispatch-material", permission: "confirmMaterialReceipt", attrs: { id: dispatch.id }, disabledReason: receipt === "工位已接收" ? "该工位已确认接收。" : "" })}
+        ${actionButton({ label: "发起补料请求", action: "request-dispatch-replenishment", permission: "requestReplenishment", className: "secondary", attrs: { id: dispatch.id } })}
+        ${actionButton({ label: "标记开始", action: "start-dispatch-execution", permission: "updateStationExecution", className: "secondary", attrs: { id: dispatch.id }, disabledReason: dispatch.status === "已提交" ? "任务已回流。" : "" })}
+        ${actionButton({ label: "标记完成回流", action: "complete-dispatch-execution", permission: "updateStationExecution", className: "secondary", attrs: { id: dispatch.id }, disabledReason: dispatch.status === "已提交" ? "任务已回流。" : "" })}
+      </div>
+    </aside>
   `;
 }
 
@@ -4778,7 +5047,7 @@ function renderMaterialInboundPage(ctx) {
 function renderSubmissions(ctx) {
   return `
     <div class="submission-page">
-      ${state.roleId === "ops-lead" ? renderSubmissionUploadWorkbench(ctx) : renderSubmissionStatusPanel(ctx)}
+      ${state.roleId === "collector" ? renderSubmissionUploadWorkbench(ctx) : renderSubmissionStatusPanel(ctx)}
       <div class="content-grid two">
       <article class="panel-card">
         <h3>提交批次</h3>
@@ -4804,7 +5073,7 @@ function renderSubmissions(ctx) {
           </div>
         `).join("") || empty("按任务提交后会在这里形成质检记录")}
         <div class="action-row">
-          ${currentProject().kind === "field" && state.roleId === "ops-lead"
+          ${currentProject().kind === "field" && state.roleId === "reviewer"
             ? actionButton({ label: "登记外部链接", action: "submit-external-batch", permission: "submitExternalBatch", className: "secondary" })
             : ""}
           ${state.roleId === "collector"
@@ -4975,7 +5244,7 @@ function renderReviewTaskCard(card) {
   const hasAnnotationJob = Boolean(card.jobId);
   const hasReviewRecord = Boolean(card.reviewId);
   const rejectReason = card.reviewId ? state.reviewRejectDrafts[card.reviewId] ?? "" : "";
-  const annotationActions = state.roleId === "annotator" || state.roleId === "ops-lead"
+  const annotationActions = state.roleId === "annotator"
     ? [
         hasAnnotationJob || card.pendingAnnotation > 0 ? actionButton({
           label: "开始标注",
@@ -6646,6 +6915,69 @@ function confirmWorkOrder(id) {
   log(`运营组长已接收工单：${order.title}；当前可领取派工任务 ${activeDispatches.length} 条。`);
 }
 
+function logOpsScheduleAdjustment(kind, assignmentId) {
+  const plan = primarySchedulePlan(projectContext());
+  const assignment = scheduleAssignmentsForPlan(plan).find((item) => item.id === assignmentId);
+  const actionText = { move: "拖拽调整", add: "添加单个任务", remove: "删除单个任务" }[kind] ?? "单任务调整";
+  if (!assignment) {
+    log(`已记录${actionText}意向；请选择具体任务卡后提交调整原因。`);
+    return;
+  }
+  const task = taskById(assignment.taskId);
+  const materials = scheduleTaskMaterialNames(assignment.taskId, projectContext().projectMaterials);
+  createIssue("现场问题", assignment.taskId, "任务管理员", {
+    summary: `${actionText}待确认：${task?.title ?? assignment.taskId}`,
+    impact: `${assignment.date} ${assignment.shift} ${assignment.station}；影响物料：${materials}`,
+    evidence: state.stationExecutionNotes[assignment.id] || "运营组长从已发布排期发起单任务调整，需要检查物料补发、退回或换料。",
+    nextAction: "任务管理员确认调整是否生效；如影响物料，物料管理员按工位/班次补发或回收。",
+  });
+  log(`已提交${actionText}：${task?.title ?? assignment.taskId}，等待任务管理员确认。`);
+}
+
+function confirmDispatchMaterial(dispatchId) {
+  const dispatch = dispatchById(dispatchId);
+  if (!dispatch) return;
+  state.materialReceiptStatus[materialReceiptKey(dispatch)] = "工位已接收";
+  state.selectedExecutionDispatchId = dispatch.id;
+  log(`${dispatch.assignee} 已确认物料接收。`);
+}
+
+function requestDispatchReplenishment(dispatchId) {
+  const dispatch = dispatchById(dispatchId);
+  if (!dispatch) return;
+  const task = taskById(dispatch.taskId);
+  state.materialReceiptStatus[materialReceiptKey(dispatch)] = "缺料";
+  state.selectedExecutionDispatchId = dispatch.id;
+  createIssue("物料问题", dispatch.taskId, "物料采购员", {
+    summary: `${dispatch.assignee} 发起补料请求：${task?.title ?? dispatch.taskId}`,
+    impact: `${dispatch.team} · ${dispatch.assignee} 当前采集可能暂停。`,
+    evidence: `${scheduleTaskMaterialNames(dispatch.taskId, projectContext().projectMaterials)}；${state.stationExecutionNotes[dispatch.id] || "现场反馈缺件、规格不符或物料损坏。"}`,
+    nextAction: "物料管理员按日期、班次、工位补发、换料或确认替代物料。",
+  });
+  log(`${dispatch.assignee} 已发起补料请求。`);
+}
+
+function startDispatchExecution(dispatchId) {
+  const dispatch = dispatchById(dispatchId);
+  if (!dispatch || dispatch.status === "已提交") return;
+  dispatch.status = "执行中";
+  const task = taskById(dispatch.taskId);
+  if (task) task.status = "采集中";
+  state.selectedExecutionDispatchId = dispatch.id;
+  log(`${dispatch.assignee} 已开始采集：${task?.title ?? dispatch.taskId}`);
+}
+
+function completeDispatchExecution(dispatchId) {
+  const dispatch = dispatchById(dispatchId);
+  if (!dispatch) return;
+  dispatch.status = "已提交";
+  dispatch.completedQuota = dispatch.targetQuota;
+  const task = taskById(dispatch.taskId);
+  if (task) task.status = "质检审核中";
+  state.selectedExecutionDispatchId = dispatch.id;
+  log(`${dispatch.assignee} 已完成并回流：${task?.title ?? dispatch.taskId}`);
+}
+
 function claimCollectionTask(taskId, title, dispatchId = "") {
   const key = collectionActionKey(taskId, dispatchId);
   if (!state.claimedCollectionTasks.includes(key)) state.claimedCollectionTasks.push(key);
@@ -7006,7 +7338,14 @@ app.addEventListener("change", (event) => {
 app.addEventListener("input", (event) => {
   const target = event.target;
   const composing = isComposingDraftInput(event);
-  if (target?.dataset?.action === "annotation-search") {
+  if (target?.dataset?.action === "select-project") {
+    state.projectId = target.value;
+    state.taskManagementPage = "home";
+  } else if (target?.dataset?.action === "select-role-view") {
+    state.roleId = target.value;
+    state.moduleId = defaultModuleForRole();
+    state.taskManagementPage = "home";
+  } else if (target?.dataset?.action === "annotation-search") {
     state.annotationSearch = target.value;
   } else if (target?.dataset?.action === "collector-search") {
     state.collectorSearch = target.value;
@@ -7045,6 +7384,9 @@ app.addEventListener("input", (event) => {
     return;
   } else if (target?.dataset?.action === "task-material-edit-input") {
     state.taskMaterialEditDraft[target.dataset.field] = target.value;
+    return;
+  } else if (target?.dataset?.action === "station-execution-note") {
+    state.stationExecutionNotes[target.dataset.id] = target.value;
     return;
   } else if (target?.dataset?.action === "issue-draft-input") {
     state.issueDraft[target.dataset.field] = target.value;
@@ -7268,6 +7610,7 @@ app.addEventListener("click", (event) => {
   if (action === "cancel-schedule-edit") cancelScheduleEditor();
   if (action === "add-task-to-schedule") addTaskToSchedule(id);
   if (action === "select-schedule-assignment") state.selectedScheduleAssignmentId = id;
+  if (action === "ops-schedule-adjustment") logOpsScheduleAdjustment(target.dataset.kind, id);
   if (action === "select-visible-bulk-schedule-tasks") selectVisibleBulkScheduleTasks();
   if (action === "clear-bulk-schedule-tasks") clearBulkScheduleTasks();
   if (action === "apply-bulk-schedule") applyBulkScheduleToDraft();
@@ -7324,6 +7667,11 @@ app.addEventListener("click", (event) => {
   if (action === "advance-next-week-task") advanceNextWeekTask(id, target.dataset.planId);
   if (action === "bulk-dispatch-action") bulkDispatchAction(target.dataset.kind);
   if (action === "confirm-work-order") confirmWorkOrder(id);
+  if (action === "select-execution-dispatch") state.selectedExecutionDispatchId = id;
+  if (action === "confirm-dispatch-material") confirmDispatchMaterial(id);
+  if (action === "request-dispatch-replenishment") requestDispatchReplenishment(id);
+  if (action === "start-dispatch-execution") startDispatchExecution(id);
+  if (action === "complete-dispatch-execution") completeDispatchExecution(id);
   if (action === "claim-collection-task") claimCollectionTask(id, target.dataset.title, target.dataset.dispatchId);
   if (action === "configure-collection-task") configureCollectionTask(id, target.dataset.title, target.dataset.dispatchId);
   if (action === "start-collection-task") startCollectionTask(id, target.dataset.title, target.dataset.dispatchId);
