@@ -39,7 +39,6 @@ const modules = [
   { id: "execution", name: "现场执行" },
   { id: "materials", name: "物料台账" },
   { id: "material-inbound", name: "拍照入库" },
-  { id: "material-bindings", name: "任务物料绑定" },
   { id: "submissions", name: "数据提交" },
   { id: "annotation-review", name: "标注与质检" },
   { id: "issues", name: "问题处理" },
@@ -54,8 +53,7 @@ const roleJourneys = {
   ],
   "task-admin": [
     ["处理任务管理", "task-intake", "批量导入、任务池和工位排期"],
-    ["安排排期", "task-intake", "按工位和日期批量排期"],
-    ["复核物料绑定", "material-bindings", "任务换物料后先通过绑定版本"],
+    ["安排排期", "schedule-dispatch", "按工位和日期批量排期"],
     ["处理任务异常", "issues", "补采、返工、暂停或关闭决策"],
   ],
   "ops-lead": [
@@ -83,8 +81,9 @@ const roleJourneys = {
   ],
   material: [
     ["维护台账", "materials", "看单品物料、可用数量和运营状态"],
+    ["处理待采购", "materials", "承接任务新增或导入产生的新物料需求"],
     ["拍照入库", "material-inbound", "上传照片、登记数量并刷新发布检查"],
-    ["处理物料问题", "issues", "缺口或绑定异常回到问题池"],
+    ["处理物料问题", "issues", "缺口、待采购或入库异常回到问题池"],
   ],
 };
 
@@ -96,9 +95,8 @@ const moduleRoleActions = {
   "task-intake": ["task-admin", ...leadRoleIds],
   "schedule-dispatch": ["task-admin", ...leadRoleIds],
   execution: [...leadRoleIds, "collector"],
-  materials: ["task-admin", "material"],
-  "material-inbound": ["task-admin", "material"],
-  "material-bindings": ["task-admin", "material"],
+  materials: ["material"],
+  "material-inbound": ["material"],
   submissions: ["collector", ...leadRoleIds, "reviewer"],
   "annotation-review": ["annotator", "reviewer", ...leadRoleIds],
   issues: ["task-admin", ...leadRoleIds, "collector", "material", "reviewer", "annotator", "management"],
@@ -107,12 +105,12 @@ const moduleRoleActions = {
 
 const roleModuleAccess = {
   management: modules.map((module) => module.id),
-  "task-admin": ["task-intake", "schedule-dispatch", "materials", "material-inbound", "material-bindings", "issues"],
+  "task-admin": ["task-intake", "schedule-dispatch", "issues"],
   "ops-lead": leadModuleAccess,
   collector: ["execution", "submissions", "issues"],
   annotator: ["annotation-review", "issues"],
   reviewer: ["task-intake", "submissions", "annotation-review", "issues"],
-  material: ["materials", "material-inbound", "material-bindings", "issues"],
+  material: ["materials", "material-inbound", "issues"],
 };
 
 const taskOpsTabs = [
@@ -148,6 +146,37 @@ const collectionBacklogSamples = [
   { id: "collect-vn-box-open", projectId: "vn-tabletop", title: "纸盒开合取物", scene: "家庭 · 桌面", quota: 110, done: 37, duration: "16 分钟", device: "iPhone + 深度相机", difficulty: "标准" },
 ];
 
+const materialPurchaseRequestSeeds = [
+  {
+    id: "mpr-vn-ceramic-bowl",
+    projectId: "vn-tabletop",
+    materialName: "浅口陶瓷碗",
+    specification: "白色或浅色，无反光图案，口径约 12cm",
+    requestedQuantity: 2,
+    neededBy: "2026-05-23 10:00",
+    taskIds: ["task-vn-import-021", "task-vn-import-044"],
+    status: "待采购",
+    source: "批量导入未匹配",
+    owner: "物料采购员",
+    createdBy: "任务管理员",
+    linkedMaterialId: "",
+  },
+  {
+    id: "mpr-vn-measuring-spoon",
+    projectId: "vn-tabletop",
+    materialName: "金属量勺",
+    specification: "小号不锈钢量勺，需支持桌面抓取和倒取动作",
+    requestedQuantity: 1,
+    neededBy: "2026-05-24 14:00",
+    taskIds: ["task-vn-new-spoon"],
+    status: "采购中",
+    source: "单个任务新增",
+    owner: "物料采购员",
+    createdBy: "任务管理员",
+    linkedMaterialId: "",
+  },
+];
+
 const actionPolicies = {
   approveTask: { label: "审核任务", roles: ["task-admin"] },
   decideCandidate: { label: "审核候选任务", roles: ["task-admin"] },
@@ -160,8 +189,7 @@ const actionPolicies = {
   manageStations: { label: "管理工位和采集员", roles: leadRoleIds },
   reportIssue: { label: "登记问题", roles: ["task-admin", ...leadRoleIds, "collector", "material", "reviewer", "annotator"] },
   submitMaterialInbound: { label: "提交拍照入库", roles: ["material"] },
-  reviewMaterialBinding: { label: "审核物料绑定", roles: ["task-admin"] },
-  toggleMaterialAvailability: { label: "停用或恢复物料", roles: ["task-admin", "material"] },
+  toggleMaterialAvailability: { label: "停用或恢复物料", roles: ["material"] },
   claimCollectionTask: { label: "领取采集任务", roles: ["collector", ...leadRoleIds] },
   configureCollectionTask: { label: "配置采集任务", roles: ["collector", ...leadRoleIds] },
   startCollectionTask: { label: "开始采集任务", roles: ["collector", ...leadRoleIds] },
@@ -209,7 +237,7 @@ const lightweightIssueRoutes = {
     owner: "物料采购员",
     route: "物料/入库与绑定",
     severity: "高",
-    nextAction: "物料采购员补拍照入库、可用状态、绑定复核或风险说明。",
+    nextAction: "物料采购员补拍照入库、可用状态、待采购处理或风险说明。",
     dueAt: "发布前",
     hint: "关键物料缺库存、不可用、未绑定或规格不符。",
   },
@@ -258,7 +286,7 @@ const issueSourceTemplates = {
     summary: "物料缺口导致工单不能发布",
     impact: "影响发布前检查和工位排期。",
     evidence: "填写物料名称、规格、缺口数量、当前可用数量和入库照片。",
-    nextAction: "物料采购员补拍照入库、可用状态或绑定复核；系统自动刷新发布前检查，任务管理员再发布。",
+    nextAction: "物料采购员补拍照入库、可用状态或待采购处理；系统自动刷新发布前检查，任务管理员再发布。",
     dueAt: "发布前",
   },
   上传问题: {
@@ -361,10 +389,21 @@ const state = {
     description: "",
     targetEffectiveHours: "",
     materialId: "",
+    requestedMaterialName: "",
+    requestedMaterialSpec: "",
+    requestedMaterialQuantity: "1",
+    materialNeededBy: "2026-05-23T10:00",
     sop: "",
   },
   singleTaskMaterialQuery: "",
   singleTaskSubmitted: false,
+  taskMaterialEditDraft: {
+    rowId: "",
+    materialName: "",
+    requestedQuantity: "1",
+    neededBy: "2026-05-23T10:00",
+  },
+  taskMaterialOverrides: {},
   editingTaskId: "",
   taskStatusDrafts: {},
   annotationSearch: "",
@@ -385,10 +424,12 @@ const state = {
   materialLedgerStatusFilter: "all",
   materialLedgerOwnerFilter: "all",
   materialLedgerBindingFilter: "all",
+  materialPurchaseRequests: structuredClone(materialPurchaseRequestSeeds),
   materialInboundDraft: {
     materialName: "",
     inboundQuantity: "",
     remark: "",
+    purchaseRequestId: "",
   },
   materialInboundComposing: false,
   materialInboundPhotos: [],
@@ -1162,10 +1203,10 @@ function validateScheduleDraft(draft, ctx = projectContext()) {
       const material = ctx.projectMaterials.find((item) => item.id === link.materialId);
       if (link.reviewStatus && link.reviewStatus !== "approved" && link.reviewStatus !== "已通过") {
         blockers.push({
-          type: "物料绑定待复核",
+          type: "任务物料待确认",
           taskId: task.id,
           assignmentId: assignment.id,
-          message: `${task.title} 的物料绑定版本 ${link.bindingVersion ?? 1} 仍是${link.reviewStatus}，复核通过前不能保存。`,
+          message: `${task.title} 的任务物料关系 ${link.bindingVersion ?? 1} 仍是${link.reviewStatus}，确认前不能保存。`,
         });
         return;
       }
@@ -1526,7 +1567,6 @@ function moduleWorkTitle() {
   if (state.moduleId === "task-intake") return "任务管理";
   if (state.moduleId === "materials") return "物料台账";
   if (state.moduleId === "material-inbound") return "拍照入库";
-  if (state.moduleId === "material-bindings") return "任务物料绑定";
   if (state.moduleId === "annotation-review") {
     return {
       all: "任务标注",
@@ -1546,7 +1586,6 @@ function renderModuleBody(ctx) {
   if (state.moduleId === "execution") return renderExecution(ctx);
   if (state.moduleId === "materials") return renderMaterials(ctx);
   if (state.moduleId === "material-inbound") return renderMaterialInboundPage(ctx);
-  if (state.moduleId === "material-bindings") return renderMaterialBindingsPage(ctx);
   if (state.moduleId === "submissions") return renderSubmissions(ctx);
   if (state.moduleId === "annotation-review") return renderAnnotationReview(ctx);
   if (state.moduleId === "issues") return renderIssues(ctx);
@@ -1608,6 +1647,10 @@ function resetSingleTaskDraft() {
     description: "",
     targetEffectiveHours: "",
     materialId: "",
+    requestedMaterialName: "",
+    requestedMaterialSpec: "",
+    requestedMaterialQuantity: "1",
+    materialNeededBy: "2026-05-23T10:00",
     sop: "",
   };
   state.singleTaskMaterialQuery = "";
@@ -1616,12 +1659,17 @@ function resetSingleTaskDraft() {
 
 function singleTaskErrors(draft = state.singleTaskDraft) {
   const targetEffectiveHours = Number.parseFloat(draft.targetEffectiveHours);
+  const requestedQuantity = Number.parseInt(draft.requestedMaterialQuantity, 10);
+  const hasExistingMaterial = Boolean(draft.materialId);
+  const hasNewMaterialRequest = Boolean(draft.requestedMaterialName.trim());
   return {
     id: draft.id.trim() ? "" : "请填写任务 ID",
     title: draft.title.trim() ? "" : "请填写任务名称",
     description: draft.description.trim() ? "" : "请填写任务描述",
     targetEffectiveHours: Number.isFinite(targetEffectiveHours) && targetEffectiveHours > 0 ? "" : "请填写大于 0 的目标有效时长",
-    materialId: draft.materialId ? "" : "请选择物料",
+    materialId: hasExistingMaterial || hasNewMaterialRequest ? "" : "请选择已有物料或填写新物料需求",
+    requestedMaterialQuantity: !hasNewMaterialRequest || (Number.isFinite(requestedQuantity) && requestedQuantity > 0) ? "" : "请填写大于 0 的需求数量",
+    materialNeededBy: !hasNewMaterialRequest || draft.materialNeededBy ? "" : "请填写需要入库时间",
   };
 }
 
@@ -1635,6 +1683,14 @@ function singleTaskFieldError(errors, field) {
 
 function singleTaskReadyToSave(errors = singleTaskErrors()) {
   return Object.values(errors).every((error) => !error);
+}
+
+function updateSingleTaskDraft(field, value) {
+  state.singleTaskDraft[field] = value;
+  if (field === "requestedMaterialName" && value.trim()) {
+    state.singleTaskDraft.materialId = "";
+    state.singleTaskMaterialQuery = value;
+  }
 }
 
 function materialSearchResults(ctx) {
@@ -1660,11 +1716,13 @@ function materialSearchResults(ctx) {
 function renderMaterialSearchPicker(ctx, errors) {
   const selected = ctx.projectMaterials.find((material) => material.id === state.singleTaskDraft.materialId);
   const results = materialSearchResults(ctx);
+  const draft = state.singleTaskDraft;
+  const hasNewMaterialRequest = Boolean(draft.requestedMaterialName.trim());
   return `
     <div class="material-search-picker ${state.singleTaskSubmitted && errors.materialId ? "invalid" : ""}">
       <div class="material-search-head">
-        <span>${requiredLabel("物料")}</span>
-        <small>搜索名称、规格、物料 ID 或复用规则后点选</small>
+        <span>${requiredLabel("任务物料")}</span>
+        <small>优先选择已有物料；找不到时填写新物料需求，系统流转给物料采购员。</small>
       </div>
       <input data-action="single-task-material-query" value="${escapeAttr(state.singleTaskMaterialQuery)}" placeholder="输入关键词搜索物料，例如 桌面、收纳盒、mat-vn-002" />
       ${selected ? `
@@ -1683,7 +1741,31 @@ function renderMaterialSearchPicker(ctx, errors) {
             <strong>${escapeHtml(material.name)}</strong>
             <small>${escapeHtml(material.id)} · ${escapeHtml(material.specification)}</small>
           </button>
-        `).join("") || `<div class="empty-state">没有匹配物料，可换关键词或后续进入物料匹配。</div>`}
+        `).join("") || `<div class="empty-state">没有匹配物料，可以在下方登记新物料需求。</div>`}
+      </div>
+      <div class="new-material-request ${hasNewMaterialRequest ? "active" : ""}">
+        <div class="material-search-head">
+          <span>新物料需求</span>
+          <small>任务可以先入池；物料采购员会在物料台账看到采购和入库截止时间。</small>
+        </div>
+        <div class="new-material-request-grid">
+          <label>需求物料名称
+            <input data-action="single-task-draft" data-field="requestedMaterialName" value="${escapeAttr(draft.requestedMaterialName)}" placeholder="例如 浅口陶瓷碗" />
+            ${singleTaskFieldError(errors, "materialId")}
+          </label>
+          <label>需求数量
+            <input type="number" min="1" data-action="single-task-draft" data-field="requestedMaterialQuantity" value="${escapeAttr(draft.requestedMaterialQuantity)}" />
+            ${singleTaskFieldError(errors, "requestedMaterialQuantity")}
+          </label>
+          <label>需要入库时间
+            <input type="datetime-local" data-action="single-task-draft" data-field="materialNeededBy" value="${escapeAttr(draft.materialNeededBy)}" />
+            ${singleTaskFieldError(errors, "materialNeededBy")}
+          </label>
+          <label class="wide">规格或备注
+            <input data-action="single-task-draft" data-field="requestedMaterialSpec" value="${escapeAttr(draft.requestedMaterialSpec)}" placeholder="颜色、尺寸、禁用材质、是否可替代" />
+          </label>
+        </div>
+        ${hasNewMaterialRequest ? `<div class="handoff-note">保存后生成“待采购物料”需求，物料采购员负责采购和拍照入库。</div>` : ""}
       </div>
     </div>
   `;
@@ -1734,7 +1816,7 @@ function renderSingleTaskEntry(ctx) {
           </label>
         </div>
         <div class="required-field-note">
-          <span>必填：任务 ID、任务名称、任务描述、目标有效时长、物料</span>
+          <span>必填：任务 ID、任务名称、任务描述、目标有效时长、已有物料或新物料需求</span>
           <span>选填：SOP</span>
         </div>
         <div class="action-row">
@@ -1791,7 +1873,7 @@ function renderBatchTaskImportPage(ctx) {
               ${renderBatchGroupButton("all", "全部", counts.all)}
               ${renderBatchGroupButton("ready", "可导入", counts.ready)}
               ${renderBatchGroupButton("duration", "缺有效时长", counts.duration)}
-              ${renderBatchGroupButton("material", "物料待匹配", counts.material)}
+              ${renderBatchGroupButton("material", "待人工匹配物料", counts.material)}
               ${renderBatchGroupButton("review", "需人工确认", counts.review)}
               ${renderBatchGroupButton("duplicate", "疑似重复", counts.duplicate)}
             </div>
@@ -1886,7 +1968,7 @@ function batchGroupLabel(group) {
   return {
     ready: "可导入",
     duration: "缺有效时长",
-    material: "物料待匹配",
+    material: "待人工匹配物料",
     review: "需人工确认",
     duplicate: "疑似重复",
   }[group] ?? "待处理";
@@ -1988,18 +2070,67 @@ function taskPoolCounts(rows) {
     collected: rows.filter((row) => row.collectionStatus === "已采集").length,
     pending: rows.filter((row) => row.collectionStatus !== "已采集").length,
     missingSop: rows.filter((row) => !row.sop).length,
-    missingMaterial: rows.filter((row) => !row.materialList).length,
+    missingMaterial: rows.filter((row) => !taskPoolMaterialList(row)).length,
     assignedStation: rows.filter((row) => row.workstation).length,
   };
 }
 
 function taskPoolReadiness(row) {
   if (!row.keepRecommendation) return "待审核";
-  if (!row.materialList) return "待物料";
+  if (!taskPoolMaterialList(row)) return "待物料";
   if (!row.sop) return "缺SOP";
   if (row.collectionStatus === "已采集") return "已采集";
   if (row.workstation) return "可采集";
   return "待排期";
+}
+
+function taskPoolMaterialList(row) {
+  return state.taskMaterialOverrides[row.id]?.materialList ?? row.materialList ?? "";
+}
+
+function taskPoolMaterialStatus(row) {
+  return state.taskMaterialOverrides[row.id]?.status ?? (taskPoolMaterialList(row) ? "已自动匹配物料" : "待人工匹配物料");
+}
+
+function openTaskMaterialEdit(row) {
+  state.taskMaterialEditDraft = {
+    rowId: row.id,
+    materialName: taskPoolMaterialList(row),
+    requestedQuantity: "1",
+    neededBy: "2026-05-23T10:00",
+  };
+}
+
+function saveTaskMaterialEdit(rowId) {
+  const row = excelTaskPoolRows.find((item) => item.id === rowId);
+  if (!row) return;
+  const name = state.taskMaterialEditDraft.materialName.trim();
+  if (!name) {
+    log("请填写任务物料名称。");
+    return;
+  }
+  const exactMaterial = state.materials.find((material) => material.projectId === state.projectId && [material.name, material.id].some((value) => value?.toLowerCase() === name.toLowerCase()));
+  if (exactMaterial) {
+    state.taskMaterialOverrides[rowId] = {
+      materialList: exactMaterial.name,
+      status: "物料已确认",
+    };
+    log(`${row.summaryName || row.name} 已改为引用已有物料：${exactMaterial.name}。`);
+  } else {
+    state.taskMaterialOverrides[rowId] = {
+      materialList: `${name}（待采购）`,
+      status: "待采购物料",
+    };
+    createMaterialPurchaseRequest({
+      materialName: name,
+      requestedQuantity: state.taskMaterialEditDraft.requestedQuantity,
+      neededBy: state.taskMaterialEditDraft.neededBy,
+      taskId: rowId,
+      source: "任务台账编辑",
+    });
+    log(`${row.summaryName || row.name} 已生成待采购物料需求：${name}。`);
+  }
+  state.taskMaterialEditDraft = { rowId: "", materialName: "", requestedQuantity: "1", neededBy: "2026-05-23T10:00" };
 }
 
 function taskPoolStatusOptions() {
@@ -2042,7 +2173,7 @@ function taskPoolSortValue(row, key) {
   if (key === "status") return row.collectionStatus || "";
   if (key === "task") return row.summaryName || row.name || "";
   if (key === "description") return row.standardDescription || "";
-  if (key === "material") return row.materialList || "";
+  if (key === "material") return taskPoolMaterialList(row);
   if (key === "sop") return row.sop ? 1 : 0;
   if (key === "station") return row.workstation || "";
   if (key === "date") return row.collectedAt || "";
@@ -2062,7 +2193,7 @@ function taskPoolFilteredRows() {
   return excelTaskPoolRows
     .filter((row) => {
       if (query) {
-        const haystack = [row.id, row.name, row.summaryName, row.standardDescription, row.materialList, row.sop, row.workstation]
+        const haystack = [row.id, row.name, row.summaryName, row.standardDescription, taskPoolMaterialList(row), row.sop, row.workstation]
           .filter(Boolean)
           .join(" ")
           .toLowerCase();
@@ -2073,8 +2204,8 @@ function taskPoolFilteredRows() {
         const stationKey = row.workstation || "unassigned";
         if (stationKey !== state.taskPoolStationFilter) return false;
       }
-      if (state.taskPoolMaterialFilter === "with-material" && !row.materialList) return false;
-      if (state.taskPoolMaterialFilter === "missing-material" && row.materialList) return false;
+      if (state.taskPoolMaterialFilter === "with-material" && !taskPoolMaterialList(row)) return false;
+      if (state.taskPoolMaterialFilter === "missing-material" && taskPoolMaterialList(row)) return false;
       if (state.taskPoolSopFilter === "with-sop" && !row.sop) return false;
       if (state.taskPoolSopFilter === "missing-sop" && row.sop) return false;
       return true;
@@ -2177,7 +2308,10 @@ function renderTaskPoolLedgerRow(row, selectedId) {
         <small>#${escapeHtml(row.id)} · ${escapeHtml(row.name)}</small>
       </td>
       <td class="task-pool-desc-cell">${escapeHtml(row.standardDescription || "未填写标准描述")}</td>
-      <td class="task-pool-material-cell">${escapeHtml(row.materialList || "缺物料")}</td>
+      <td class="task-pool-material-cell">
+        <span class="${badgeClass(taskPoolMaterialList(row) ? "可用" : "待处理")}">${escapeHtml(taskPoolMaterialStatus(row))}</span>
+        <small>${escapeHtml(taskPoolMaterialList(row) || "缺物料")}</small>
+      </td>
       <td><span class="${badgeClass(row.sop ? "可用" : "待处理")}">${row.sop ? "有 SOP" : "缺 SOP"}</span></td>
       <td>${escapeHtml(row.workstation || "未排工位")}</td>
       <td>${escapeHtml(row.collectedAt || "未采集")}</td>
@@ -2194,6 +2328,7 @@ function renderTaskPoolDetail(row) {
       </aside>
     `;
   }
+  const materialEditOpen = state.taskMaterialEditDraft.rowId === row.id;
   return `
     <aside class="task-pool-detail-panel" aria-label="任务详情">
       <div class="task-pool-detail-head">
@@ -2214,17 +2349,48 @@ function renderTaskPoolDetail(row) {
       </div>
       <div class="task-pool-detail-block">
         <strong>物料清单</strong>
-        <p>${escapeHtml(row.materialList || "缺物料")}</p>
+        <p>${escapeHtml(taskPoolMaterialList(row) || "缺物料")}</p>
+        <small>${escapeHtml(taskPoolMaterialStatus(row))}</small>
       </div>
+      ${materialEditOpen ? renderTaskMaterialEditForm(row) : ""}
       <div class="task-pool-detail-block">
         <strong>SOP</strong>
         <p>${escapeHtml(row.sop || "缺 SOP，发布前需要补齐采集步骤和失败判定。")}</p>
       </div>
       <div class="action-row">
+        <button class="secondary" data-action="open-task-material-edit" data-id="${escapeAttr(row.id)}">${materialEditOpen ? "收起物料编辑" : "编辑任务物料"}</button>
         <button data-action="jump" data-module="schedule-dispatch">去排期</button>
         <button class="secondary" data-action="mock-log" data-message="已在任务池详情里标记该任务需要管理员复核。">标记复核</button>
       </div>
     </aside>
+  `;
+}
+
+function renderTaskMaterialEditForm(row) {
+  const draft = state.taskMaterialEditDraft;
+  const materialName = draft.materialName || taskPoolMaterialList(row);
+  return `
+    <div class="task-material-edit-card">
+      <div class="material-search-head">
+        <span>编辑任务物料</span>
+        <small>填写已有物料名会更新任务引用；未命中会生成待采购需求给物料采购员。</small>
+      </div>
+      <div class="new-material-request-grid">
+        <label>物料名称
+          <input data-action="task-material-edit-input" data-field="materialName" value="${escapeAttr(materialName)}" placeholder="输入已有物料或新物料名称" />
+        </label>
+        <label>需求数量
+          <input type="number" min="1" data-action="task-material-edit-input" data-field="requestedQuantity" value="${escapeAttr(draft.requestedQuantity)}" />
+        </label>
+        <label>需要入库时间
+          <input type="datetime-local" data-action="task-material-edit-input" data-field="neededBy" value="${escapeAttr(draft.neededBy)}" />
+        </label>
+      </div>
+      <div class="action-row">
+        <button data-action="save-task-material-edit" data-id="${escapeAttr(row.id)}">保存任务物料</button>
+        <button class="secondary" data-action="cancel-task-material-edit">取消</button>
+      </div>
+    </div>
   `;
 }
 
@@ -2257,7 +2423,7 @@ function taskReadinessCheck(task, projectMaterials) {
   }
   const pendingBinding = taskMaterialLinksForTask(task.id).find((link) => link.reviewStatus && link.reviewStatus !== "approved" && link.reviewStatus !== "已通过");
   if (pendingBinding) {
-    return { readiness: "不可采集", reason: `物料绑定 v${pendingBinding.bindingVersion ?? 1} ${bindingStatusLabel(pendingBinding.reviewStatus)}` };
+    return { readiness: "不可采集", reason: `任务物料 v${pendingBinding.bindingVersion ?? 1} ${bindingStatusLabel(pendingBinding.reviewStatus)}` };
   }
   if ((task.constraintStatus ?? "通过") !== "通过") {
     return { readiness: "不可采集", reason: task.constraintStatus ?? "constraint 未通过" };
@@ -2399,7 +2565,7 @@ function renderExtractionPreviewRow(candidate) {
       </div>
       <div>
         <span class="${badgeClass(candidate.materialMatchStatus === "已匹配" ? "可用" : "不可发布")}">${escapeHtml(candidate.materialMatchStatus ?? "未匹配")}</span>
-        <small>${candidate.materialMatchStatus === "已匹配" ? "可进入物料可用性检查" : "入池前保持不可采集"}</small>
+        <small>${candidate.materialMatchStatus === "已匹配" ? "可进入物料可用性检查" : "入池前打待人工匹配物料 tag"}</small>
       </div>
       <div class="row-actions">
         ${actionButton({ label: extractionFailed ? "人工修正" : "确认", action: "confirm-candidate-extraction", permission: "decideCandidate", className: "secondary", attrs: { id: candidate.id } })}
@@ -3297,7 +3463,7 @@ function renderMaterialGate(ctx) {
         <div class="gate-card-head">
           <span class="${badgeClass("可发布")}">可发布</span>
           <strong>准备条件已通过，可由任务管理员发布</strong>
-          <small>${release.readyTaskCount}/${release.totalTaskCount} 个任务可发布，系统根据可用数量、占用和绑定状态自动放行，物料采购员无需再回排期确认。</small>
+          <small>${release.readyTaskCount}/${release.totalTaskCount} 个任务可发布，系统根据可用数量、占用和任务物料状态自动放行，物料采购员无需再回排期确认。</small>
         </div>
         ${renderGateMetrics(release)}
         <div class="gate-note">下一步只看右侧工单是否发布；物料模块继续保留入库照片、数量和绑定留痕。</div>
@@ -4362,6 +4528,7 @@ function renderMaterialInboundPanel(ctx) {
   const selected = selectedMaterial(ctx);
   const draft = state.materialInboundDraft;
   const matches = materialInboundMatches(ctx);
+  const selectedRequest = state.materialPurchaseRequests.find((request) => request.id === draft.purchaseRequestId);
   return `
     <article class="panel-card material-inbound-panel">
       <div class="material-panel-head">
@@ -4372,6 +4539,16 @@ function renderMaterialInboundPanel(ctx) {
         <span class="${badgeClass("待处理")}">${state.materialInboundPhotos.length} 张照片</span>
       </div>
       <div class="material-inbound-form">
+        ${selectedRequest ? `
+          <section class="selected-purchase-request">
+            <span class="${badgeClass(selectedRequest.status)}">${escapeHtml(selectedRequest.status)}</span>
+            <div>
+              <strong>${escapeHtml(selectedRequest.materialName)}</strong>
+              <small>来自 ${escapeHtml(selectedRequest.source)} · 任务 ${escapeHtml(selectedRequest.taskIds.join("、") || "未关联")} · 需要 ${escapeHtml(selectedRequest.neededBy)}</small>
+            </div>
+            <button class="secondary" data-action="clear-purchase-request-inbound">取消关联</button>
+          </section>
+        ` : ""}
         <label>物料名称
           <input data-action="material-inbound-input" data-field="materialName" value="${escapeAttr(draft.materialName)}" placeholder="${selected ? escapeAttr(selected.name) : "输入物料名称"}" />
         </label>
@@ -4424,47 +4601,6 @@ function renderMaterialInboundPanel(ctx) {
   `;
 }
 
-function renderMaterialBindingPanel(ctx) {
-  const rows = ctx.projectTaskLinks.map((link) => {
-    const material = ctx.projectMaterials.find((item) => item.id === link.materialId);
-    return { link, material, task: taskById(link.taskId) };
-  });
-  return `
-    <article class="panel-card material-binding-panel">
-      <div class="material-panel-head">
-        <div>
-          <h3>任务物料绑定</h3>
-          <small>任务换物料会产生新绑定版本，复核通过前不能进入发布前检查。</small>
-        </div>
-        <span class="${badgeClass(rows.some((row) => row.link.reviewStatus !== "approved") ? "待审核" : "已通过")}">${rows.length} 条</span>
-      </div>
-      <div class="material-binding-list">
-        ${rows.map(({ link, material, task }) => {
-          const approved = link.reviewStatus === "approved" || link.reviewStatus === "已通过";
-          return `
-            <div class="material-binding-row">
-              <span class="${badgeClass(bindingStatusLabel(link.reviewStatus))}">${bindingStatusLabel(link.reviewStatus)}</span>
-              <div>
-                <strong>${escapeHtml(task?.title ?? link.taskId)}</strong>
-                <small>${escapeHtml(material?.name ?? link.materialId)} · 需要 ${link.requiredQuantity ?? 1}${escapeHtml(material?.unit ?? "件")} · v${link.bindingVersion ?? 1}</small>
-                <small>${escapeHtml(link.reviewReason ?? "待补审核说明")}</small>
-              </div>
-              ${actionButton({
-                label: approved ? "已复核" : "审核通过",
-                action: "approve-material-binding",
-                permission: "reviewMaterialBinding",
-                className: "secondary",
-                attrs: { "task-id": link.taskId, "material-id": link.materialId },
-                disabledReason: approved ? "绑定版本已通过审核。" : "",
-              })}
-            </div>
-          `;
-        }).join("") || empty("当前项目还没有任务物料绑定")}
-      </div>
-    </article>
-  `;
-}
-
 function renderMaterialInboundHistory(ctx) {
   const records = state.materialInboundRecords
     .filter((record) => record.projectId === ctx.project.id)
@@ -4487,6 +4623,54 @@ function renderMaterialInboundHistory(ctx) {
             <small>${escapeHtml(record.photoUrls?.length ? `${record.photoUrls.length} 张照片` : "无照片")} · ${escapeHtml(record.remark || "无备注")}</small>
           </div>
         `).join("") || empty("还没有入库记录")}
+      </div>
+    </article>
+  `;
+}
+
+function projectMaterialPurchaseRequests(ctx) {
+  return state.materialPurchaseRequests.filter((request) => request.projectId === ctx.project.id);
+}
+
+function materialPurchaseRequestBadge(status) {
+  if (status === "已入库") return "已通过";
+  if (status === "不可采购") return "不可用";
+  if (status === "需要澄清") return "待处理";
+  return status || "待采购";
+}
+
+function renderMaterialPurchaseRequests(ctx) {
+  const requests = projectMaterialPurchaseRequests(ctx);
+  const activeRequests = requests.filter((request) => request.status !== "已入库");
+  return `
+    <article class="panel-card material-purchase-panel">
+      <div class="material-panel-head">
+        <div>
+          <h3>待采购需求</h3>
+          <small>来自任务新增、任务编辑或批量导入未匹配物料；物料采购员只处理采购和入库。</small>
+        </div>
+        <span class="${badgeClass(activeRequests.length ? "待采购" : "已通过")}">${activeRequests.length} 项待处理</span>
+      </div>
+      <div class="material-purchase-list">
+        ${requests.map((request) => `
+          <div class="material-purchase-item">
+            <span class="${badgeClass(materialPurchaseRequestBadge(request.status))}">${escapeHtml(request.status)}</span>
+            <div>
+              <strong>${escapeHtml(request.materialName)}</strong>
+              <small>${escapeHtml(request.specification || "待确认规格")}</small>
+              <small>来源任务 ${escapeHtml(request.taskIds.join("、") || "未关联")} · 需求 ${request.requestedQuantity} 件 · ${escapeHtml(request.source)}</small>
+            </div>
+            <div>
+              <small>需要入库</small>
+              <strong>${escapeHtml(request.neededBy || "待确认")}</strong>
+              <small>${escapeHtml(request.owner)}</small>
+            </div>
+            <div class="row-actions">
+              <button class="secondary" data-action="use-purchase-request-for-inbound" data-id="${escapeAttr(request.id)}" ${request.status === "已入库" ? "disabled" : ""}>拍照入库</button>
+              <button class="secondary" data-action="mark-purchase-request-clarify" data-id="${escapeAttr(request.id)}" ${request.status === "已入库" ? "disabled" : ""}>需要澄清</button>
+            </div>
+          </div>
+        `).join("") || empty("当前没有待采购需求")}
       </div>
     </article>
   `;
@@ -4564,6 +4748,7 @@ function renderMaterials(ctx) {
     <div class="material-page material-ledger-page">
       <div class="material-ledger-drawer-layout">
         <div class="material-ledger-main-column">
+          ${renderMaterialPurchaseRequests(ctx)}
           ${renderMaterialLedger(ctx)}
           ${renderMaterialConflictPanel(ctx)}
         </div>
@@ -4583,20 +4768,6 @@ function renderMaterialInboundPage(ctx) {
         <div class="material-side-stack">
           ${state.selectedMaterialId ? renderSelectedMaterialCard(ctx) : ""}
           ${renderMaterialInboundHistory(ctx)}
-        </div>
-      </div>
-    </div>
-  `;
-}
-
-function renderMaterialBindingsPage(ctx) {
-  return `
-    <div class="material-page material-bindings-page">
-      <div class="material-workspace material-bindings-workspace">
-        ${renderMaterialBindingPanel(ctx)}
-        <div class="material-side-stack">
-          ${renderMaterialConflictPanel(ctx)}
-          ${renderSelectedMaterialCard(ctx)}
         </div>
       </div>
     </div>
@@ -5710,7 +5881,7 @@ function syncReleaseReadinessForProject(projectId) {
 }
 
 function resetMaterialInbound() {
-  state.materialInboundDraft = { materialName: "", inboundQuantity: "", remark: "" };
+  state.materialInboundDraft = { materialName: "", inboundQuantity: "", remark: "", purchaseRequestId: "" };
   state.materialInboundComposing = false;
   state.materialInboundPhotos = [];
 }
@@ -5721,6 +5892,29 @@ function updateMaterialInboundDraft(field, value) {
   const query = value.trim().toLowerCase();
   const exact = state.materials.find((item) => item.projectId === state.projectId && [item.id, item.name].some((candidate) => candidate?.toLowerCase() === query));
   state.selectedMaterialId = exact?.id ?? "";
+}
+
+function displayDateTime(value) {
+  return value ? value.replace("T", " ") : "";
+}
+
+function createMaterialPurchaseRequest({ materialName, specification = "", requestedQuantity = 1, neededBy = "", taskId = "", source = "任务新增" }) {
+  const request = {
+    id: `mpr-${Date.now()}`,
+    projectId: state.projectId,
+    materialName: materialName.trim(),
+    specification: specification.trim() || "待物料采购员确认规格",
+    requestedQuantity: Number.parseInt(requestedQuantity, 10) || 1,
+    neededBy: displayDateTime(neededBy) || "待确认",
+    taskIds: taskId ? [taskId] : [],
+    status: "待采购",
+    source,
+    owner: "物料采购员",
+    createdBy: "任务管理员",
+    linkedMaterialId: "",
+  };
+  state.materialPurchaseRequests.unshift(request);
+  return request;
 }
 
 function restoreMaterialInboundInput(field, value) {
@@ -5793,6 +5987,31 @@ function submitMaterialInbound() {
     submittedBy: "物料采购员",
     submittedAt: "刚刚",
   });
+  const purchaseRequest = state.materialPurchaseRequests.find((request) => request.id === state.materialInboundDraft.purchaseRequestId);
+  if (purchaseRequest) {
+    purchaseRequest.status = "已入库";
+    purchaseRequest.linkedMaterialId = material.id;
+    purchaseRequest.taskIds.forEach((taskId) => {
+      const task = tasks.find((item) => item.id === taskId);
+      if (task) {
+        task.materialMatchStatus = "已匹配";
+        task.readinessReason = "物料已入库，等待可用性检查";
+      }
+      const hasLink = taskMaterialLinks.some((link) => link.taskId === taskId && link.materialId === material.id);
+      if (!hasLink) {
+        taskMaterialLinks.push({
+          taskId,
+          materialId: material.id,
+          requiredQuantity: purchaseRequest.requestedQuantity,
+          quantityPer100: 100,
+          lossFactor: 1.1,
+          reviewStatus: "approved",
+          bindingVersion: 1,
+          reviewReason: "待采购需求入库后由系统自动关联。",
+        });
+      }
+    });
+  }
   state.issues
     .filter((issue) => issue.relatedId === material.id && issue.status !== "已关闭")
     .forEach((issue) => {
@@ -5803,19 +6022,6 @@ function submitMaterialInbound() {
   syncReleaseReadinessForProject(material.projectId);
   resetMaterialInbound();
   log(`物料 ${material.name} 已入库 ${inboundQuantity}${material.unit ?? "件"}，发布前检查已自动刷新。`);
-}
-
-function approveMaterialBinding(taskId, materialId) {
-  const link = taskMaterialLinks.find((item) => item.taskId === taskId && item.materialId === materialId);
-  if (!link) return;
-  link.reviewStatus = "approved";
-  link.reviewedBy = "任务管理员";
-  link.reviewedAt = "刚刚";
-  link.reviewReason = "物料与任务 SOP 匹配，绑定版本已通过。";
-  const task = taskById(taskId);
-  if (task) refreshTaskReadiness(task, state.materials.filter((material) => material.projectId === task.projectId));
-  syncReleaseReadinessForProject(state.projectId);
-  log(`${taskTitle(taskId)} 的物料绑定已审核通过。`);
 }
 
 function toggleMaterialAvailability(id) {
@@ -5840,7 +6046,7 @@ function registerReleaseBlocker(order) {
     createIssue("物料未就绪", material.id, "物料采购员", {
       summary: `${order.title} 因物料未就绪暂停发布`,
       evidence: `${material.name}：需求 ${row.requiredQuantity}${row.unit}，可用 ${row.availableQuantity}${row.unit}，状态 ${materialStatusLabel(material)}，最近入库 ${material.latestInboundAt || "待入库"}`,
-      nextAction: "物料采购员补拍照入库、可用状态或绑定复核；系统刷新发布前检查后由任务管理员发布。",
+      nextAction: "物料采购员补拍照入库、可用状态或待采购处理；系统刷新发布前检查后由任务管理员发布。",
     });
     return;
   }
@@ -5995,19 +6201,33 @@ function saveSingleTask() {
     constraintStatus: "通过",
     constraintScore: 80,
     decisionBand: "能做",
-    materialMatchStatus: "已匹配",
+    materialMatchStatus: draft.materialId ? "已匹配" : "待采购物料",
     collectionReadiness: "不可采集",
-    readinessReason: "等待物料可用性检查",
+    readinessReason: draft.materialId ? "等待物料可用性检查" : `待采购物料：${draft.requestedMaterialName.trim()}`,
     assignedStation: "",
     scheduledDate: "",
   };
-  taskMaterialLinks.push({
-    taskId: newTask.id,
-    materialId: draft.materialId,
-    quantityPer100: 100,
-    lossFactor: 1.1,
-  });
-  refreshTaskReadiness(newTask, state.materials.filter((material) => material.projectId === "vn-tabletop"));
+  if (draft.materialId) {
+    taskMaterialLinks.push({
+      taskId: newTask.id,
+      materialId: draft.materialId,
+      quantityPer100: 100,
+      lossFactor: 1.1,
+      reviewStatus: "approved",
+      bindingVersion: 1,
+      reviewReason: "任务新增时选择已有物料，系统自动生成关系。",
+    });
+    refreshTaskReadiness(newTask, state.materials.filter((material) => material.projectId === "vn-tabletop"));
+  } else {
+    createMaterialPurchaseRequest({
+      materialName: draft.requestedMaterialName,
+      specification: draft.requestedMaterialSpec,
+      requestedQuantity: draft.requestedMaterialQuantity,
+      neededBy: draft.materialNeededBy,
+      taskId: newTask.id,
+      source: "单个任务新增",
+    });
+  }
   tasks.unshift(newTask);
   resetSingleTaskDraft();
   state.taskManagementPage = "home";
@@ -6739,7 +6959,7 @@ app.addEventListener("change", (event) => {
     state.taskManagementPage = "home";
   }
   if (target?.dataset?.action === "single-task-draft") {
-    state.singleTaskDraft[target.dataset.field] = target.value;
+    updateSingleTaskDraft(target.dataset.field, target.value);
     if (state.singleTaskSubmitted) render();
   }
   if (target?.dataset?.action === "material-ledger-filter") {
@@ -6758,7 +6978,7 @@ app.addEventListener("input", (event) => {
   } else if (target?.dataset?.action === "collector-search") {
     state.collectorSearch = target.value;
   } else if (target?.dataset?.action === "single-task-draft") {
-    state.singleTaskDraft[target.dataset.field] = target.value;
+    updateSingleTaskDraft(target.dataset.field, target.value);
     if (state.singleTaskSubmitted) {
       render();
       const nextInput = app.querySelector(`[data-action="single-task-draft"][data-field="${target.dataset.field}"]`);
@@ -6801,6 +7021,9 @@ app.addEventListener("input", (event) => {
     if (event.isComposing || state.materialInboundComposing) return;
     render();
     restoreMaterialInboundInput(target.dataset.field, target.value);
+    return;
+  } else if (target?.dataset?.action === "task-material-edit-input") {
+    state.taskMaterialEditDraft[target.dataset.field] = target.value;
     return;
   } else if (target?.dataset?.action === "issue-draft-input") {
     state.issueDraft[target.dataset.field] = target.value;
@@ -6952,6 +7175,16 @@ app.addEventListener("click", (event) => {
   if (action === "save-single-task") saveSingleTask();
   if (action === "set-task-pool-sort") setTaskPoolSort(target.dataset.key);
   if (action === "select-task-pool-row") state.selectedTaskPoolRowId = id;
+  if (action === "open-task-material-edit") {
+    if (state.taskMaterialEditDraft.rowId === id) {
+      state.taskMaterialEditDraft = { rowId: "", materialName: "", requestedQuantity: "1", neededBy: "2026-05-23T10:00" };
+    } else {
+      const row = excelTaskPoolRows.find((item) => item.id === id);
+      if (row) openTaskMaterialEdit(row);
+    }
+  }
+  if (action === "save-task-material-edit") saveTaskMaterialEdit(id);
+  if (action === "cancel-task-material-edit") state.taskMaterialEditDraft = { rowId: "", materialName: "", requestedQuantity: "1", neededBy: "2026-05-23T10:00" };
   if (action === "reset-task-pool-filters") {
     resetTaskPoolFilters();
     state.selectedTaskPoolRowId = "";
@@ -6968,13 +7201,16 @@ app.addEventListener("click", (event) => {
   if (action === "select-batch-import-row") state.selectedBatchImportRowId = id;
   if (action === "confirm-batch-import") {
     const readyCount = batchImportRowsForSheet().filter((row) => batchRowGroup(row) === "ready").length;
-    log(`已确认导入 ${readyCount} 条可导入任务；物料待匹配和需确认任务暂不入池。`);
+    const materialCount = batchImportRowsForSheet().filter((row) => batchRowGroup(row) === "material").length;
+    log(`已确认导入 ${readyCount} 条高置信任务；${materialCount} 条打上待人工匹配物料 tag，待任务管理员在任务台账编辑。`);
   }
   if (action === "select-single-task-material") {
     const material = state.materials.find((item) => item.id === id);
     if (material) {
       state.singleTaskDraft.materialId = material.id;
       state.singleTaskMaterialQuery = material.name;
+      state.singleTaskDraft.requestedMaterialName = "";
+      state.singleTaskDraft.requestedMaterialSpec = "";
     }
   }
   if (action === "clear-single-task-material") {
@@ -6993,6 +7229,29 @@ app.addEventListener("click", (event) => {
       state.selectedMaterialId = material.id;
       state.materialInboundDraft.materialName = material.name;
       if (state.moduleId === "materials") state.moduleId = "material-inbound";
+    }
+  }
+  if (action === "use-purchase-request-for-inbound") {
+    const request = state.materialPurchaseRequests.find((item) => item.id === id);
+    if (request) {
+      state.materialInboundDraft.purchaseRequestId = request.id;
+      state.materialInboundDraft.materialName = request.materialName;
+      state.materialInboundDraft.inboundQuantity = String(request.requestedQuantity || 1);
+      state.materialInboundDraft.remark = `${request.source} · 任务 ${request.taskIds.join("、") || "未关联"} · ${request.specification}`;
+      state.moduleId = "material-inbound";
+    }
+  }
+  if (action === "clear-purchase-request-inbound") state.materialInboundDraft.purchaseRequestId = "";
+  if (action === "mark-purchase-request-clarify") {
+    const request = state.materialPurchaseRequests.find((item) => item.id === id);
+    if (request) {
+      request.status = "需要澄清";
+      createIssue("物料未就绪", id, "任务管理员", {
+        summary: `${request.materialName} 需求需要任务管理员澄清`,
+        impact: `影响任务：${request.taskIds.join("、") || "未关联"}`,
+        evidence: `${request.specification || "缺少规格说明"}；需要入库时间 ${request.neededBy || "待确认"}`,
+        nextAction: "任务管理员在任务台账编辑任务物料需求后，物料采购员继续采购入库。",
+      });
     }
   }
   if (action === "select-submission-task") state.selectedSubmissionTaskId = id;
@@ -7052,7 +7311,6 @@ app.addEventListener("click", (event) => {
   if (action === "decide-candidate") decideCandidate(id, target.dataset.decision);
   if (action === "submit-material-inbound") submitMaterialInbound();
   if (action === "reset-material-inbound") resetMaterialInbound();
-  if (action === "approve-material-binding") approveMaterialBinding(target.dataset.taskId, target.dataset.materialId);
   if (action === "toggle-material-availability") toggleMaterialAvailability(id);
   if (action === "publish-work-order") publishWorkOrder(id);
   if (action === "release-dispatches") releaseDispatches(id);

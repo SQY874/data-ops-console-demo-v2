@@ -2913,16 +2913,11 @@ main {
   grid-template-columns: minmax(420px, 0.85fr) minmax(0, 1fr);
 }
 
-.material-bindings-workspace {
-  grid-template-columns: minmax(560px, 1fr) minmax(360px, 0.7fr);
-}
-
 .material-task-panel,
 .material-processing-panel,
 .purchased-panel,
 .material-ledger-panel,
 .material-inbound-panel,
-.material-binding-panel,
 .material-conflict-panel,
 .material-history-panel,
 .selected-material-card {
@@ -3093,7 +3088,6 @@ main {
 .material-ledger-row span:not(.badge),
 .material-ledger-row small,
 .material-history-item small,
-.material-binding-row small,
 .material-conflict-item small {
   color: var(--muted);
   font-size: 11px;
@@ -3104,7 +3098,6 @@ main {
 .material-ledger-row b,
 .material-ledger-row strong,
 .material-history-item strong,
-.material-binding-row strong,
 .material-conflict-item strong {
   display: block;
   min-width: 0;
@@ -3123,7 +3116,6 @@ main {
 }
 
 .material-match-list,
-.material-binding-list,
 .material-history-list,
 .material-conflict-list {
   display: grid;
@@ -3173,6 +3165,75 @@ main {
   color: var(--muted);
   font-size: 12px;
   font-weight: 850;
+}
+
+.new-material-request,
+.task-material-edit-card,
+.selected-purchase-request {
+  display: grid;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.new-material-request.active,
+.task-material-edit-card {
+  border-color: rgba(49, 111, 74, 0.28);
+  background: #f7faf5;
+}
+
+.new-material-request-grid {
+  display: grid;
+  grid-template-columns: minmax(190px, 1fr) minmax(110px, 0.45fr) minmax(170px, 0.6fr);
+  gap: 10px;
+}
+
+.new-material-request-grid .wide {
+  grid-column: 1 / -1;
+}
+
+.selected-purchase-request {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.material-purchase-panel {
+  gap: 12px;
+}
+
+.material-purchase-list {
+  display: grid;
+  gap: 8px;
+}
+
+.material-purchase-item {
+  display: grid;
+  grid-template-columns: auto minmax(240px, 1fr) minmax(150px, 0.42fr) auto;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--warning);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.material-purchase-item strong,
+.selected-purchase-request strong {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.material-purchase-item small,
+.selected-purchase-request small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.45;
 }
 
 .material-duplicate-check {
@@ -3276,7 +3337,6 @@ main {
   display: none;
 }
 
-.material-binding-row,
 .material-history-item,
 .material-conflict-item {
   display: grid;
@@ -3287,13 +3347,6 @@ main {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: #fff;
-}
-
-.material-binding-row button {
-  grid-column: 2;
-  justify-self: end;
-  min-height: 32px;
-  padding: 6px 10px;
 }
 
 .material-history-item,
@@ -4776,14 +4829,12 @@ th {
   .material-status-strip,
   .material-ledger-row,
   .material-match-list button,
-  .material-binding-row,
   .material-history-item,
   .material-conflict-item {
     grid-template-columns: 1fr;
   }
 
-  .material-match-list small,
-  .material-binding-row button {
+  .material-match-list small {
     grid-column: auto;
   }
 }

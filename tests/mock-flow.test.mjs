@@ -314,8 +314,7 @@ test("frontend renders role permissions as disabled guarded actions", () => {
   assert.match(source, /submitAnnotation: \{ label: "提交标注", roles: \["annotator", \.\.\.leadRoleIds\] \}/);
   assert.match(source, /reviewSubmission: \{ label: "通过或驳回提交", roles: \["reviewer"\] \}/);
   assert.match(source, /submitMaterialInbound: \{ label: "提交拍照入库", roles: \["material"\] \}/);
-  assert.match(source, /reviewMaterialBinding: \{ label: "审核物料绑定", roles: \["task-admin"\] \}/);
-  assert.match(source, /toggleMaterialAvailability: \{ label: "停用或恢复物料", roles: \["task-admin", "material"\] \}/);
+  assert.match(source, /toggleMaterialAvailability: \{ label: "停用或恢复物料", roles: \["material"\] \}/);
   assert.match(source, /if \(!target \|\| target\.disabled\) return/);
   assert.match(styles, /button:disabled/);
   assert.match(styles, /locked-action/);
@@ -366,17 +365,20 @@ test("collector cannot jump into quality review", () => {
   assert.match(styles, /handoff-note/);
 });
 
-test("material center uses ledger, inbound photos, binding review, and conflict checks", () => {
+test("material center uses ledger, purchase requests, inbound photos, and conflict checks", () => {
   const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
   const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
 
   assert.match(source, /function renderMaterials/);
   assert.match(source, /\{ id: "materials", name: "物料台账" \}/);
   assert.match(source, /\{ id: "material-inbound", name: "拍照入库" \}/);
-  assert.match(source, /\{ id: "material-bindings", name: "任务物料绑定" \}/);
   assert.match(source, /单品物料台账/);
+  assert.match(source, /待采购需求/);
+  assert.match(source, /materialPurchaseRequests/);
+  assert.match(source, /createMaterialPurchaseRequest/);
+  assert.match(source, /use-purchase-request-for-inbound/);
+  assert.match(source, /mark-purchase-request-clarify/);
   assert.match(source, /拍照入库/);
-  assert.match(source, /任务物料绑定/);
   assert.match(source, /排期物料冲突/);
   assert.match(source, /入库记录/);
   assert.match(source, /materialStatusLabels/);
@@ -385,18 +387,15 @@ test("material center uses ledger, inbound photos, binding review, and conflict 
   assert.match(source, /function renderMaterialLedger/);
   assert.match(source, /function renderMaterialStatusStrip/);
   assert.match(source, /function renderMaterialInboundPage/);
-  assert.match(source, /function renderMaterialBindingsPage/);
   assert.match(source, /function renderMaterialInboundPanel/);
-  assert.match(source, /function renderMaterialBindingPanel/);
+  assert.match(source, /function renderMaterialPurchaseRequests/);
   assert.match(source, /function renderMaterialConflictPanel/);
   assert.match(source, /material-ledger-drawer-layout/);
   assert.match(source, /material-detail-drawer/);
   assert.match(source, /function submitMaterialInbound/);
-  assert.match(source, /function approveMaterialBinding/);
   assert.match(source, /function toggleMaterialAvailability/);
   assert.match(source, /materialTaskTitle\(material\)/);
   assert.match(source, /action: "submit-material-inbound"/);
-  assert.match(source, /action: "approve-material-binding"/);
   assert.match(source, /action: "toggle-material-availability"/);
   assert.match(source, /data-action="material-ledger-query"/);
   assert.match(source, /data-action="material-ledger-filter"/);
@@ -430,7 +429,9 @@ test("material center uses ledger, inbound photos, binding review, and conflict 
   assert.match(styles, /upload-dropzone/);
   assert.match(styles, /material-page/);
   assert.match(styles, /material-inbound-workspace/);
-  assert.match(styles, /material-bindings-workspace/);
+  assert.match(styles, /material-purchase-panel/);
+  assert.match(styles, /material-purchase-item/);
+  assert.match(styles, /selected-purchase-request/);
   assert.match(styles, /material-duplicate-check/);
   assert.match(styles, /material-photo-uploader/);
   assert.match(styles, /material-photo-button/);
@@ -442,7 +443,7 @@ test("material center uses ledger, inbound photos, binding review, and conflict 
   assert.match(styles, /material-filter-grid/);
   assert.match(styles, /material-ledger-table/);
   assert.match(styles, /material-inbound-form/);
-  assert.match(styles, /material-binding-row/);
+  assert.match(styles, /new-material-request/);
   assert.match(styles, /material-conflict-item/);
   assert.match(styles, /material-history-item/);
 });
@@ -604,10 +605,10 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(styles, /-webkit-line-clamp: 2/);
   assert.match(styles, /schedule-conflict-panel/);
   assert.match(styles, /schedule-detail-panel/);
-  assert.deepEqual(materialRole.can, ["拍照入库", "维护物料台账", "查看物料问题", "补充缺口处理结论"]);
+  assert.deepEqual(materialRole.can, ["拍照入库", "维护物料台账", "处理待采购需求", "查看物料问题", "补充缺口处理结论"]);
   assert.ok(!materialRole.scope.includes("发布暂停解除"));
   assert.match(source, /"schedule-dispatch": \["task-admin", \.\.\.leadRoleIds\]/);
-  assert.match(source, /material: \["materials", "material-inbound", "material-bindings", "issues"\]/);
+  assert.match(source, /material: \["materials", "material-inbound", "issues"\]/);
   assert.match(source, /function renderScheduleDispatch/);
   assert.match(source, /function renderScheduleEditor/);
   assert.match(source, /function renderSchedulePlanTaskTable/);
@@ -646,7 +647,7 @@ test("task management module contains complete task operations center demo", () 
   assert.ok(tasks.some((task) => task.collectionReadiness === "可采集"));
   assert.ok(tasks.some((task) => task.collectionReadiness === "不可采集"));
   assert.ok(taskDispatches.some((dispatch) => dispatch.status === "异常"));
-  ["单个任务录入", "批量任务导入", "拖拽 Excel 文件到这里，或点击选择文件", "mock/任务.xlsx", "mock/final_2000_tasks_v2.xlsx", "正式任务台账", "表头已锁定", "清空筛选", "Sheet 识别", "部分需处理", "缺有效时长", "物料待匹配", "需人工确认", "疑似重复", "确认导入可导入任务", "任务 ID", "任务名称", "任务描述", "目标有效时长", "目标有效时长（小时）", "采集结果需要达到的有效视频时长", "物料", "SOP", "必填：任务 ID、任务名称、任务描述、目标有效时长、物料", "批量导入必填：任务 ID、任务名称、任务描述、目标有效时长、物料", "选填：SOP", "请填写任务 ID", "请填写任务名称", "请填写任务描述", "请填写大于 0 的目标有效时长", "请选择物料", "请先补齐必填字段。", "搜索名称、规格、物料 ID 或复用规则后点选"].forEach((label) => {
+  ["单个任务录入", "批量任务导入", "拖拽 Excel 文件到这里，或点击选择文件", "mock/任务.xlsx", "mock/final_2000_tasks_v2.xlsx", "正式任务台账", "表头已锁定", "清空筛选", "Sheet 识别", "部分需处理", "缺有效时长", "待人工匹配物料", "需人工确认", "疑似重复", "确认导入可导入任务", "任务 ID", "任务名称", "任务描述", "目标有效时长", "目标有效时长（小时）", "采集结果需要达到的有效视频时长", "任务物料", "新物料需求", "需要入库时间", "编辑任务物料", "SOP", "必填：任务 ID、任务名称、任务描述、目标有效时长、已有物料或新物料需求", "批量导入必填：任务 ID、任务名称、任务描述、目标有效时长、物料", "选填：SOP", "请填写任务 ID", "请填写任务名称", "请填写任务描述", "请填写大于 0 的目标有效时长", "请选择已有物料或填写新物料需求", "请先补齐必填字段。"].forEach((label) => {
     assert.match(source, new RegExp(label));
   });
   assert.match(source, /function batchRowTargetEffectiveHours/);
@@ -787,20 +788,20 @@ test("task admin stays scoped to task-management responsibilities", () => {
   const taskAdmin = roles.find((role) => role.id === "task-admin");
 
   assert.equal(taskAdmin.entry, "任务管理");
-  assert.ok(taskAdmin.scope.includes("物料绑定复核"));
-  ["拍照入库", "现场采集执行", "提交采集数据", "通过质检批次", "标注任务"].forEach((forbidden) => {
+  assert.ok(taskAdmin.scope.includes("任务物料需求"));
+  ["维护物料台账", "拍照入库", "现场采集执行", "提交采集数据", "通过质检批次", "标注任务"].forEach((forbidden) => {
     assert.ok(taskAdmin.cannot.includes(forbidden));
   });
-  assert.match(source, /"task-admin": \["task-intake", "schedule-dispatch", "materials", "material-inbound", "material-bindings", "issues"\]/);
-  assert.match(source, /material: \["materials", "material-inbound", "material-bindings", "issues"\]/);
+  assert.match(source, /"task-admin": \["task-intake", "schedule-dispatch", "issues"\]/);
+  assert.match(source, /material: \["materials", "material-inbound", "issues"\]/);
   assert.match(source, /dashboard: \["management"\]/);
   assert.match(source, /execution: \[\.\.\.leadRoleIds, "collector"\]/);
-  assert.match(source, /materials: \["task-admin", "material"\]/);
-  assert.match(source, /"material-inbound": \["task-admin", "material"\]/);
-  assert.match(source, /"material-bindings": \["task-admin", "material"\]/);
+  assert.match(source, /materials: \["material"\]/);
+  assert.match(source, /"material-inbound": \["material"\]/);
   assert.match(source, /system: \["management"\]/);
   assert.match(source, /\{ id: "uploads", label: "上传回传", roles: \["ops-lead", "reviewer"\] \}/);
   assert.match(source, /\{ id: "quality-review", label: "质检审核", roles: \["ops-lead", "reviewer"\] \}/);
-  assert.match(source, /reviewMaterialBinding: \{ label: "审核物料绑定", roles: \["task-admin"\] \}/);
+  assert.doesNotMatch(source, /material-bindings/);
+  assert.doesNotMatch(source, /reviewMaterialBinding/);
   assert.doesNotMatch(source, /\["跟进现场", "execution"/);
 });
