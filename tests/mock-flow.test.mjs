@@ -384,6 +384,9 @@ test("material center uses ledger, purchase requests, inbound photos, and confli
   assert.match(source, /createMaterialPurchaseRequest/);
   assert.match(source, /use-purchase-request-for-inbound/);
   assert.match(source, /mark-purchase-request-clarify/);
+  assert.match(source, /退回补充需求/);
+  assert.match(source, /待任务补充/);
+  assert.match(source, /需求已退回任务管理员补充/);
   assert.match(source, /拍照入库/);
   assert.match(source, /排期物料冲突/);
   assert.match(source, /入库记录/);

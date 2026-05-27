@@ -4636,7 +4636,7 @@ function projectMaterialPurchaseRequests(ctx) {
 function materialPurchaseRequestBadge(status) {
   if (status === "已入库") return "已通过";
   if (status === "不可采购") return "不可用";
-  if (status === "需要澄清") return "待处理";
+  if (status === "待任务补充") return "待处理";
   return status || "待采购";
 }
 
@@ -4648,7 +4648,7 @@ function renderMaterialPurchaseRequests(ctx) {
       <div class="material-panel-head">
         <div>
           <h3>待采购需求</h3>
-          <small>来自任务新增、任务编辑或批量导入未匹配物料；物料采购员只处理采购和入库。</small>
+          <small>来自任务新增、任务编辑或批量导入未匹配物料；规格、数量或到位时间不清楚时可退回任务管理员补充。</small>
         </div>
         <span class="${badgeClass(activeRequests.length ? "待采购" : "已通过")}">${activeRequests.length} 项待处理</span>
       </div>
@@ -4668,7 +4668,7 @@ function renderMaterialPurchaseRequests(ctx) {
             </div>
             <div class="row-actions">
               <button class="secondary" data-action="use-purchase-request-for-inbound" data-id="${escapeAttr(request.id)}" ${request.status === "已入库" ? "disabled" : ""}>拍照入库</button>
-              <button class="secondary" data-action="mark-purchase-request-clarify" data-id="${escapeAttr(request.id)}" ${request.status === "已入库" ? "disabled" : ""}>需要澄清</button>
+              <button class="secondary" data-action="mark-purchase-request-clarify" data-id="${escapeAttr(request.id)}" ${["已入库", "待任务补充"].includes(request.status) ? "disabled" : ""}>退回补充需求</button>
             </div>
           </div>
         `).join("") || empty("当前没有待采购需求")}
@@ -7251,12 +7251,12 @@ app.addEventListener("click", (event) => {
   if (action === "mark-purchase-request-clarify") {
     const request = state.materialPurchaseRequests.find((item) => item.id === id);
     if (request) {
-      request.status = "需要澄清";
+      request.status = "待任务补充";
       createIssue("物料未就绪", id, "任务管理员", {
-        summary: `${request.materialName} 需求需要任务管理员澄清`,
+        summary: `${request.materialName} 需求已退回任务管理员补充`,
         impact: `影响任务：${request.taskIds.join("、") || "未关联"}`,
         evidence: `${request.specification || "缺少规格说明"}；需要入库时间 ${request.neededBy || "待确认"}`,
-        nextAction: "任务管理员在任务台账编辑任务物料需求后，物料采购员继续采购入库。",
+        nextAction: "任务管理员在任务台账补充规格、数量、到位时间或替代规则后，物料采购员继续采购入库。",
       });
     }
   }
