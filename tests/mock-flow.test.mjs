@@ -389,6 +389,8 @@ test("material center uses ledger, inbound photos, binding review, and conflict 
   assert.match(source, /function renderMaterialInboundPanel/);
   assert.match(source, /function renderMaterialBindingPanel/);
   assert.match(source, /function renderMaterialConflictPanel/);
+  assert.match(source, /material-ledger-drawer-layout/);
+  assert.match(source, /material-detail-drawer/);
   assert.match(source, /function submitMaterialInbound/);
   assert.match(source, /function approveMaterialBinding/);
   assert.match(source, /function toggleMaterialAvailability/);
@@ -420,6 +422,9 @@ test("material center uses ledger, inbound photos, binding review, and conflict 
   assert.match(styles, /material-page/);
   assert.match(styles, /material-inbound-workspace/);
   assert.match(styles, /material-bindings-workspace/);
+  assert.match(styles, /material-ledger-drawer-layout/);
+  assert.match(styles, /material-detail-drawer/);
+  assert.match(styles, /position: sticky/);
   assert.match(styles, /material-status-strip/);
   assert.match(styles, /material-filter-grid/);
   assert.match(styles, /material-ledger-table/);

@@ -4484,10 +4484,14 @@ function renderSelectedMaterialCard(ctx) {
 function renderMaterials(ctx) {
   return `
     <div class="material-page material-ledger-page">
-      ${renderMaterialLedger(ctx)}
-      <div class="content-grid two">
-        ${renderSelectedMaterialCard(ctx)}
-        ${renderMaterialConflictPanel(ctx)}
+      <div class="material-ledger-drawer-layout">
+        <div class="material-ledger-main-column">
+          ${renderMaterialLedger(ctx)}
+          ${renderMaterialConflictPanel(ctx)}
+        </div>
+        <aside class="material-detail-drawer" aria-label="选中物料详情">
+          ${renderSelectedMaterialCard(ctx)}
+        </aside>
       </div>
     </div>
   `;

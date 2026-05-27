@@ -2887,6 +2887,28 @@ main {
   min-width: 0;
 }
 
+.material-ledger-drawer-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(330px, 380px);
+  gap: 14px;
+  align-items: start;
+}
+
+.material-ledger-main-column {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.material-detail-drawer {
+  position: sticky;
+  top: 14px;
+  display: grid;
+  min-width: 0;
+  max-height: calc(100vh - 28px);
+  overflow: auto;
+}
+
 .material-inbound-workspace {
   grid-template-columns: minmax(420px, 0.85fr) minmax(0, 1fr);
 }
@@ -3174,6 +3196,15 @@ main {
   margin: 0;
   color: var(--muted);
   line-height: 1.55;
+}
+
+.material-detail-drawer .selected-material-card {
+  border-left: 4px solid var(--primary);
+  box-shadow: 0 16px 40px rgba(28, 45, 34, 0.08);
+}
+
+.material-detail-drawer .compact-dl {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .material-inbound-dropzone {
@@ -4447,6 +4478,7 @@ th {
   .issue-workspace,
   .lightweight-issue-workspace,
   .submission-workspace,
+  .material-ledger-drawer-layout,
   .flow-lanes,
   .task-pool-ledger-layout,
   .batch-import-layout,
@@ -4456,6 +4488,12 @@ th {
 
   .schedule-plan-lane {
     grid-row: auto;
+  }
+
+  .material-detail-drawer {
+    position: static;
+    max-height: none;
+    overflow: visible;
   }
 
   .kpi-grid,
