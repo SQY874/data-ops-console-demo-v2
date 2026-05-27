@@ -424,6 +424,7 @@ test("material center uses ledger, inbound photos, binding review, and conflict 
   assert.match(styles, /material-bindings-workspace/);
   assert.match(styles, /material-ledger-drawer-layout/);
   assert.match(styles, /material-detail-drawer/);
+  assert.match(styles, /\.material-ledger-drawer-layout \.material-ledger-row/);
   assert.match(styles, /position: sticky/);
   assert.match(styles, /material-status-strip/);
   assert.match(styles, /material-filter-grid/);

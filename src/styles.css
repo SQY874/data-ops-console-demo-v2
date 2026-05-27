@@ -3049,6 +3049,14 @@ main {
   align-items: center;
 }
 
+.material-ledger-drawer-layout .material-ledger-head,
+.material-ledger-drawer-layout .material-ledger-row {
+  grid-template-columns:
+    minmax(76px, 0.48fr)
+    minmax(220px, 1.36fr)
+    repeat(3, minmax(104px, 0.72fr));
+}
+
 .material-ledger-head {
   min-height: 34px;
   padding: 8px 10px;
