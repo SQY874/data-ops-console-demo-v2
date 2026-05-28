@@ -2290,7 +2290,6 @@ function renderTaskPoolLedger() {
         <article class="task-pool-ledger-panel">
           <div class="task-pool-ledger-meta">
             <strong>正式任务台账</strong>
-            <span>数据源：mock/final_2000_tasks_v2.xlsx；表头已锁定，筛选和排序集中在标题行。</span>
             <button class="secondary" data-action="reset-task-pool-filters">清空筛选</button>
           </div>
           <div class="task-pool-ledger-scroll">

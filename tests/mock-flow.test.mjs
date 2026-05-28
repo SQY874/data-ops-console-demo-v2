@@ -671,9 +671,10 @@ test("task management module contains complete task operations center demo", () 
   assert.ok(tasks.some((task) => task.collectionReadiness === "可采集"));
   assert.ok(tasks.some((task) => task.collectionReadiness === "不可采集"));
   assert.ok(taskDispatches.some((dispatch) => dispatch.status === "异常"));
-  ["单个任务录入", "批量任务导入", "拖拽 Excel 文件到这里，或点击选择文件", "mock/任务.xlsx", "mock/final_2000_tasks_v2.xlsx", "正式任务台账", "表头已锁定", "清空筛选", "Sheet 识别", "部分需处理", "缺有效时长", "待人工匹配物料", "需人工确认", "疑似重复", "确认导入可导入任务", "任务 ID", "任务名称", "任务描述", "目标有效时长", "目标有效时长（小时）", "采集结果需要达到的有效视频时长", "任务物料", "新物料需求", "需要入库时间", "编辑任务物料", "SOP", "必填：任务 ID、任务名称、任务描述、目标有效时长、已有物料或新物料需求", "批量导入必填：任务 ID、任务名称、任务描述、目标有效时长、物料", "选填：SOP", "请填写任务 ID", "请填写任务名称", "请填写任务描述", "请填写大于 0 的目标有效时长", "请选择已有物料或填写新物料需求", "请先补齐必填字段。"].forEach((label) => {
+  ["单个任务录入", "批量任务导入", "拖拽 Excel 文件到这里，或点击选择文件", "mock/任务.xlsx", "mock/final_2000_tasks_v2.xlsx", "正式任务台账", "清空筛选", "Sheet 识别", "部分需处理", "缺有效时长", "待人工匹配物料", "需人工确认", "疑似重复", "确认导入可导入任务", "任务 ID", "任务名称", "任务描述", "目标有效时长", "目标有效时长（小时）", "采集结果需要达到的有效视频时长", "任务物料", "新物料需求", "需要入库时间", "编辑任务物料", "SOP", "必填：任务 ID、任务名称、任务描述、目标有效时长、已有物料或新物料需求", "批量导入必填：任务 ID、任务名称、任务描述、目标有效时长、物料", "选填：SOP", "请填写任务 ID", "请填写任务名称", "请填写任务描述", "请填写大于 0 的目标有效时长", "请选择已有物料或填写新物料需求", "请先补齐必填字段。"].forEach((label) => {
     assert.match(source, new RegExp(label));
   });
+  assert.doesNotMatch(source, /表头已锁定/);
   assert.match(source, /function batchRowTargetEffectiveHours/);
   assert.match(source, /function batchRowMissingTargetEffectiveHours/);
   assert.match(source, /function batchRowGroup/);
