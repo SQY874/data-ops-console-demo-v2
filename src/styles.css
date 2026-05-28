@@ -2113,14 +2113,15 @@ main {
   min-width: 0;
 }
 
-.task-pool-material-cell {
+.task-pool-material-inline {
   display: grid;
   grid-template-columns: 8px minmax(0, 1fr);
   gap: 8px;
   align-items: start;
+  min-width: 0;
 }
 
-.task-pool-material-cell strong {
+.task-pool-material-inline strong {
   min-width: 0;
   color: var(--ink);
   font-size: 14px;
@@ -2248,6 +2249,18 @@ main {
 
 .task-pool-material-summary .material-ready-dot {
   flex: 0 0 auto;
+}
+
+.task-edit-panel {
+  align-content: start;
+}
+
+.task-edit-panel-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.5;
 }
 
 .media-placeholder-grid {
@@ -3331,7 +3344,7 @@ main {
   grid-column: 1 / -1;
 }
 
-.task-material-edit-card .new-material-request-grid {
+.task-edit-panel .new-material-request-grid {
   grid-template-columns: minmax(0, 1fr);
 }
 

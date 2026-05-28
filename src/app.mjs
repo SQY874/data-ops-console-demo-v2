@@ -2463,8 +2463,10 @@ function renderTaskPoolLedgerRow(row, selectedId) {
       </td>
       <td class="task-pool-desc-cell">${escapeHtml(taskPoolDescription(row) || "未填写标准描述")}</td>
       <td class="task-pool-material-cell">
-        <span class="material-ready-dot ${materialReady ? "ready" : "not-ready"}" title="${escapeAttr(materialStatus)}" aria-label="${escapeAttr(materialStatus)}"></span>
-        <strong>${escapeHtml(materialText)}</strong>
+        <div class="task-pool-material-inline">
+          <span class="material-ready-dot ${materialReady ? "ready" : "not-ready"}" title="${escapeAttr(materialStatus)}" aria-label="${escapeAttr(materialStatus)}"></span>
+          <strong>${escapeHtml(materialText)}</strong>
+        </div>
       </td>
       <td><span class="${badgeClass(taskPoolSop(row) ? "可用" : "待处理")}">${taskPoolSop(row) ? "有 SOP" : "缺 SOP"}</span></td>
       <td class="task-pool-hours-cell">${formatHours(effectiveMetrics.current)}h</td>
@@ -2482,6 +2484,7 @@ function renderTaskPoolDetail(row) {
     `;
   }
   const materialEditOpen = state.taskMaterialEditDraft.rowId === row.id;
+  if (materialEditOpen) return renderTaskEditPanel(row);
   const readiness = taskPoolReadiness(row);
   const collectionStatus = taskPoolCollectionStatus(row);
   const materialReady = taskPoolMaterialReady(row);
@@ -2512,29 +2515,30 @@ function renderTaskPoolDetail(row) {
         </p>
         ${renderTaskPoolMaterialPlaceholders(row)}
       </div>
-      ${materialEditOpen ? renderTaskMaterialEditForm(row) : ""}
       <div class="task-pool-detail-block">
         <strong>SOP</strong>
         <p>${escapeHtml(taskPoolSop(row) || "缺 SOP，发布前需要补齐采集步骤和失败判定。")}</p>
         ${renderTaskPoolVideoPlaceholder(row)}
       </div>
       <div class="action-row">
-        <button class="secondary" data-action="open-task-material-edit" data-id="${escapeAttr(row.id)}">${materialEditOpen ? "收起任务编辑" : "编辑任务"}</button>
-        <button class="secondary" data-action="mark-task-unavailable" data-id="${escapeAttr(row.id)}" ${taskUnavailable ? "disabled" : ""}>${taskUnavailable ? "已标记不可用" : "标记为不可用"}</button>
+        <button class="secondary" data-action="open-task-material-edit" data-id="${escapeAttr(row.id)}">编辑任务</button>
+        <button class="danger-action" data-action="mark-task-unavailable" data-id="${escapeAttr(row.id)}" ${taskUnavailable ? "disabled" : ""}>${taskUnavailable ? "已标记不可用" : "标记为不可用"}</button>
       </div>
     </aside>
   `;
 }
 
-function renderTaskMaterialEditForm(row) {
+function renderTaskEditPanel(row) {
   const draft = state.taskMaterialEditDraft;
   const materialName = draft.materialName || taskPoolMaterialList(row);
   return `
-    <div class="task-material-edit-card">
-      <div class="material-search-head">
-        <span>编辑任务</span>
-        <small>可调整任务名称、描述、物料、SOP 和状态；未命中物料会生成待采购需求。</small>
+    <aside class="task-pool-detail-panel task-edit-panel" aria-label="编辑任务">
+      <div class="task-pool-detail-head">
+        <span class="${badgeClass(taskPoolTaskStatus(row))}">${escapeHtml(taskPoolTaskStatus(row))}</span>
+        <h4>编辑任务</h4>
+        <small>#${escapeHtml(row.id)} · ${escapeHtml(taskPoolTaskName(row))}</small>
       </div>
+      <p class="task-edit-panel-note">可调整任务名称、描述、物料、SOP 和状态；未命中物料会生成待采购需求。</p>
       <div class="new-material-request-grid">
         <label>任务名称
           <input data-action="task-material-edit-input" data-field="name" value="${escapeAttr(draft.name || taskPoolTaskName(row))}" placeholder="输入任务名称" />
@@ -2572,7 +2576,7 @@ function renderTaskMaterialEditForm(row) {
         <button data-action="save-task-material-edit" data-id="${escapeAttr(row.id)}">保存任务</button>
         <button class="secondary" data-action="cancel-task-material-edit">取消</button>
       </div>
-    </div>
+    </aside>
   `;
 }
 

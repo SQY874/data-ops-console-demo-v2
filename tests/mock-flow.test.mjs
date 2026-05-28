@@ -750,6 +750,7 @@ test("task management module contains complete task operations center demo", () 
   assert.match(source, /function taskPoolMaterialReady/);
   assert.match(source, /function taskPoolEffectiveMetrics/);
   assert.match(source, /function renderTaskPoolMaterialPlaceholders/);
+  assert.match(source, /function renderTaskEditPanel/);
   assert.match(source, /function markTaskPoolRowUnavailable/);
   assert.match(source, /metricCard\("缺物料", filteredCounts\.missingMaterial/);
   assert.match(source, /metricCard\("缺SOP", filteredCounts\.missingSop/);
@@ -770,6 +771,7 @@ test("task management module contains complete task operations center demo", () 
   assert.match(source, /action === "select-task-pool-row"/);
   assert.match(source, /data-task-pool-row-id/);
   assert.match(source, /action === "mark-task-unavailable"/);
+  assert.match(source, /class="danger-action" data-action="mark-task-unavailable"/);
   assert.match(source, /action === "reset-task-pool-filters"/);
   assert.match(source, /data-action="single-task-draft"/);
   assert.match(source, /data-action="single-task-material-query"/);
@@ -817,6 +819,8 @@ test("task management module contains complete task operations center demo", () 
   assert.match(styles, /task-pool-table/);
   assert.match(styles, /material-ready-dot/);
   assert.match(styles, /not-ready/);
+  assert.match(styles, /task-pool-material-inline/);
+  assert.match(styles, /task-edit-panel/);
   assert.match(styles, /task-pool-effective-progress/);
   assert.match(styles, /task-video-placeholder/);
   assert.match(styles, /media-placeholder-grid/);
