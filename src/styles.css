@@ -2628,10 +2628,10 @@ main {
 .batch-preview-head,
 .batch-preview-row {
   display: grid;
-  grid-template-columns: 72px minmax(156px, 0.95fr) 84px minmax(190px, 1.2fr) minmax(120px, 0.75fr);
-  gap: 8px;
+  grid-template-columns: 112px minmax(168px, 0.95fr) 84px minmax(190px, 1.2fr) minmax(120px, 0.75fr);
+  gap: 10px;
   align-items: center;
-  min-width: 760px;
+  min-width: 820px;
 }
 
 .batch-preview-head {
@@ -2652,6 +2652,16 @@ main {
 .batch-preview-row.selected {
   border-color: var(--primary);
   background: #edf5ef;
+}
+
+.batch-preview-row > .badge {
+  box-sizing: border-box;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  padding-inline: 7px;
+  text-align: center;
+  white-space: normal;
 }
 
 .batch-preview-row > small {
