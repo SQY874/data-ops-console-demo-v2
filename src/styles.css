@@ -2148,9 +2148,15 @@ main {
 
 .task-pool-task-cell strong {
   display: block;
+  margin-top: 3px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.task-pool-task-cell .task-pool-task-id {
+  display: block;
+  margin-top: 0;
 }
 
 .task-pool-task-cell small,

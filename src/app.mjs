@@ -404,7 +404,7 @@ const state = {
   taskPoolStationFilter: "all",
   taskPoolMaterialFilter: "all",
   taskPoolSopFilter: "all",
-  taskPoolSortKey: "id",
+  taskPoolSortKey: "task",
   taskPoolSortDir: "asc",
   selectedTaskPoolRowId: "30001",
   batchImportSheet: "已分配A",
@@ -2361,7 +2361,7 @@ function taskPoolSopOptions() {
 function taskPoolSortValue(row, key) {
   if (key === "id") return Number.parseInt(row.id, 10) || row.id;
   if (key === "status") return taskPoolCollectionStatus(row);
-  if (key === "task") return taskPoolTaskName(row);
+  if (key === "task") return Number.parseInt(row.id, 10) || row.id;
   if (key === "description") return taskPoolDescription(row);
   if (key === "material") return taskPoolMaterialList(row);
   if (key === "sop") return taskPoolSop(row) ? 1 : 0;
@@ -2498,8 +2498,8 @@ function renderTaskPoolLedgerRow(row, selectedId) {
         ${readiness !== collectionStatus ? `<small>${escapeHtml(readiness)}</small>` : ""}
       </td>
       <td class="task-pool-task-cell">
+        <small class="task-pool-task-id">#${escapeHtml(row.id)}</small>
         <strong>${escapeHtml(taskPoolTaskName(row))}</strong>
-        <small>#${escapeHtml(row.id)}</small>
       </td>
       <td class="task-pool-desc-cell">${escapeHtml(taskPoolDescription(row) || "未填写标准描述")}</td>
       <td class="task-pool-material-cell">
