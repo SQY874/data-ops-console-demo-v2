@@ -795,6 +795,7 @@ test("task management module contains complete task operations center demo", () 
   assert.match(source, /action === "reset-task-pool-filters"/);
   assert.match(source, /data-action="single-task-draft"/);
   assert.match(source, /data-action="single-task-material-query"/);
+  assert.match(source, /const canShowResults = !selected && !hasNewMaterialRequest && Boolean\(query\)/);
   assert.match(source, /action === "select-single-task-material"/);
   assert.match(source, /action === "select-new-single-task-material"/);
   assert.match(source, /action === "set-batch-import-sheet"/);

@@ -1728,7 +1728,7 @@ function materialSearchResults(ctx) {
   const selected = state.singleTaskDraft.materialId;
   return ctx.projectMaterials
     .filter((material) => {
-      if (!query) return material.id === selected || materialRisk(material) === "clear";
+      if (!query) return false;
       return [material.id, material.name, material.specification, material.reuseRule]
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(query));
@@ -1757,8 +1757,8 @@ function renderMaterialSearchPicker(ctx, errors) {
   const draft = state.singleTaskDraft;
   const hasNewMaterialRequest = Boolean(draft.requestedMaterialName.trim());
   const query = state.singleTaskMaterialQuery.trim();
-  const canCreateMaterial = !selected && !hasNewMaterialRequest && query && !materialSearchHasExactMatch(ctx, query);
-  const canShowResults = !selected && !hasNewMaterialRequest;
+  const canCreateMaterial = !selected && !hasNewMaterialRequest && Boolean(query) && !materialSearchHasExactMatch(ctx, query);
+  const canShowResults = !selected && !hasNewMaterialRequest && Boolean(query);
   return `
     <div class="material-search-picker ${state.singleTaskSubmitted && errors.materialId ? "invalid" : ""}">
       <div class="material-search-head">
