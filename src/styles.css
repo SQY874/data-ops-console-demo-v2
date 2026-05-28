@@ -2697,6 +2697,29 @@ main {
   grid-template-columns: 86px minmax(0, 1fr);
 }
 
+.batch-task-edit-panel .selected-material-title strong,
+.batch-task-edit-panel .selected-material-facts strong {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.batch-task-edit-panel .selected-material-facts {
+  grid-template-columns: repeat(2, minmax(104px, 1fr));
+}
+
+.batch-task-edit-panel .selected-material-quantity {
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  align-items: center;
+}
+
+.batch-task-edit-panel .selected-material-quantity input {
+  justify-self: end;
+  max-width: 96px;
+}
+
 .batch-task-edit-panel .selected-material-remove {
   grid-column: 1 / -1;
   justify-self: start;

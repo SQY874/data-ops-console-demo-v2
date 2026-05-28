@@ -884,6 +884,8 @@ test("task management module contains complete task operations center demo", () 
   assert.match(styles, /task-video-placeholder/);
   assert.match(styles, /batch-task-detail-card/);
   assert.match(styles, /batch-task-edit-panel/);
+  assert.match(styles, /batch-task-edit-panel \.selected-material-facts/);
+  assert.match(styles, /white-space: normal/);
   assert.match(styles, /media-placeholder-grid/);
   assert.match(styles, /station-calendar-grid/);
   assert.match(styles, /calendar-drop-target/);
