@@ -3348,6 +3348,14 @@ main {
   grid-template-columns: minmax(0, 1fr);
 }
 
+.task-edit-video-dropzone {
+  min-height: 112px;
+}
+
+.task-edit-video-list {
+  grid-template-columns: 1fr;
+}
+
 .selected-purchase-request {
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;

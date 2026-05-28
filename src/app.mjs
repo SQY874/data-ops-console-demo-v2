@@ -339,6 +339,19 @@ const initialModuleId = (() => {
   return accessible.includes(requestedModuleId) ? requestedModuleId : accessible[0] ?? "dashboard";
 })();
 
+const taskPoolDemoOverrides = {
+  "30003": {
+    materialList: "",
+    status: "物料未 ready",
+    collectionStatus: "未采集",
+  },
+  "30008": {
+    materialList: "",
+    status: "物料未 ready",
+    collectionStatus: "未采集",
+  },
+};
+
 function issueDraftFromTemplate(type = "运营登记") {
   const route = lightweightIssueRoutes[type];
   if (route) {
@@ -413,7 +426,7 @@ const state = {
   singleTaskMaterialQuery: "",
   singleTaskSubmitted: false,
   taskMaterialEditDraft: taskEditDraftDefaults(),
-  taskMaterialOverrides: {},
+  taskMaterialOverrides: structuredClone(taskPoolDemoOverrides),
   editingTaskId: "",
   taskStatusDrafts: {},
   annotationSearch: "",
@@ -2191,6 +2204,33 @@ function renderTaskPoolVideoPlaceholder(row) {
   `;
 }
 
+function taskPoolEditVideoFiles(rowId) {
+  return state.taskMaterialOverrides[rowId]?.videoFiles ?? [];
+}
+
+function handleTaskEditVideoFiles(rowId, files) {
+  const row = excelTaskPoolRows.find((item) => item.id === rowId);
+  if (!row || !files?.length) return;
+  const allFiles = Array.from(files);
+  const incoming = allFiles
+    .filter(isVideoFile)
+    .map((file) => ({
+      name: file.name || `task-video-${Date.now()}.mp4`,
+      size: file.size || 0,
+      type: file.type || "video",
+    }));
+  if (!incoming.length) {
+    log("任务操作视频只接收 MP4、MOV、MKV、M4V、AVI 或 WEBM。");
+    return;
+  }
+  state.taskMaterialOverrides[rowId] = {
+    ...taskPoolOverride(row),
+    videoFiles: incoming,
+  };
+  const rejected = allFiles.length - incoming.length;
+  log(`${taskPoolTaskName(row)} 已重新上传 ${incoming.length} 个任务操作视频${rejected ? `，跳过 ${rejected} 个非视频文件` : ""}。`);
+}
+
 function openTaskMaterialEdit(row) {
   state.taskMaterialEditDraft = {
     rowId: row.id,
@@ -2531,6 +2571,8 @@ function renderTaskPoolDetail(row) {
 function renderTaskEditPanel(row) {
   const draft = state.taskMaterialEditDraft;
   const materialName = draft.materialName || taskPoolMaterialList(row);
+  const videoFiles = taskPoolEditVideoFiles(row.id);
+  const totalVideoSize = videoFiles.reduce((sum, file) => sum + file.size, 0);
   return `
     <aside class="task-pool-detail-panel task-edit-panel" aria-label="编辑任务">
       <div class="task-pool-detail-head">
@@ -2571,7 +2613,22 @@ function renderTaskEditPanel(row) {
         <label class="wide">SOP
           <textarea data-action="task-material-edit-input" data-field="sop" placeholder="输入任务 SOP">${escapeHtml(draft.sop || taskPoolSop(row))}</textarea>
         </label>
+        <label class="upload-dropzone task-edit-video-dropzone wide" data-dropzone="task-edit-video" data-row-id="${escapeAttr(row.id)}">
+          <input type="file" accept="video/*,.mp4,.mov,.mkv,.m4v,.avi,.webm" multiple data-action="task-edit-video-input" data-row-id="${escapeAttr(row.id)}" />
+          <span>${videoFiles.length ? "继续拖拽或点击重新上传任务操作视频" : "重新上传任务操作视频"}</span>
+          <small>${videoFiles.length ? `${videoFiles.length} 个视频 · ${formatFileSize(totalVideoSize)}` : "支持 MP4、MOV、MKV、M4V、AVI、WEBM"}</small>
+        </label>
       </div>
+      ${videoFiles.length ? `
+        <div class="submission-file-list task-edit-video-list">
+          ${videoFiles.map((file) => `
+            <span>
+              <b>${escapeHtml(file.name)}</b>
+              <small>${escapeHtml(file.type)} · ${formatFileSize(file.size)}</small>
+            </span>
+          `).join("")}
+        </div>
+      ` : ""}
       <div class="action-row">
         <button data-action="save-task-material-edit" data-id="${escapeAttr(row.id)}">保存任务</button>
         <button class="secondary" data-action="cancel-task-material-edit">取消</button>
@@ -7421,6 +7478,12 @@ app.addEventListener("change", (event) => {
     render();
     return;
   }
+  if (target?.dataset?.action === "task-edit-video-input") {
+    handleTaskEditVideoFiles(target.dataset.rowId, target.files);
+    target.value = "";
+    render();
+    return;
+  }
   if (target?.dataset?.action === "material-inbound-photo-input") {
     handleMaterialInboundFiles(target.files);
     target.value = "";
@@ -7615,14 +7678,14 @@ app.addEventListener("compositionend", (event) => {
 });
 
 app.addEventListener("dragover", (event) => {
-  const zone = event.target.closest('[data-dropzone="material-inbound-photo"], [data-dropzone="submission-video"], [data-dropzone="batch-task-import"], [data-schedule-drop="true"]');
+  const zone = event.target.closest('[data-dropzone="material-inbound-photo"], [data-dropzone="submission-video"], [data-dropzone="task-edit-video"], [data-dropzone="batch-task-import"], [data-schedule-drop="true"]');
   if (!zone) return;
   event.preventDefault();
   zone.classList.add(zone.dataset.scheduleDrop ? "calendar-drop-target" : "dragging");
 });
 
 app.addEventListener("dragleave", (event) => {
-  const zone = event.target.closest('[data-dropzone="material-inbound-photo"], [data-dropzone="submission-video"], [data-dropzone="batch-task-import"], [data-schedule-drop="true"]');
+  const zone = event.target.closest('[data-dropzone="material-inbound-photo"], [data-dropzone="submission-video"], [data-dropzone="task-edit-video"], [data-dropzone="batch-task-import"], [data-schedule-drop="true"]');
   if (!zone) return;
   zone.classList.remove("dragging", "calendar-drop-target");
 });
@@ -7645,7 +7708,7 @@ app.addEventListener("dragend", () => {
 });
 
 app.addEventListener("drop", (event) => {
-  const zone = event.target.closest('[data-dropzone="material-inbound-photo"], [data-dropzone="submission-video"], [data-dropzone="batch-task-import"], [data-schedule-drop="true"]');
+  const zone = event.target.closest('[data-dropzone="material-inbound-photo"], [data-dropzone="submission-video"], [data-dropzone="task-edit-video"], [data-dropzone="batch-task-import"], [data-schedule-drop="true"]');
   if (!zone) return;
   event.preventDefault();
   zone.classList.remove("dragging", "calendar-drop-target");
@@ -7658,6 +7721,7 @@ app.addEventListener("drop", (event) => {
   }
   if (zone.dataset.dropzone === "material-inbound-photo") handleMaterialInboundFiles(event.dataTransfer.files);
   if (zone.dataset.dropzone === "submission-video") handleSubmissionVideoFiles(zone.dataset.taskId, event.dataTransfer.files);
+  if (zone.dataset.dropzone === "task-edit-video") handleTaskEditVideoFiles(zone.dataset.rowId, event.dataTransfer.files);
   if (zone.dataset.dropzone === "batch-task-import") simulateTaskImport(event.dataTransfer.files);
   render();
 });
