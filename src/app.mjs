@@ -341,12 +341,12 @@ const initialModuleId = (() => {
 
 const taskPoolDemoOverrides = {
   "30003": {
-    materialList: "",
+    materialList: "棉签盒×1（内含少量棉签）",
     status: "物料未 ready",
     collectionStatus: "未采集",
   },
   "30008": {
-    materialList: "",
+    materialList: "薯片罐×1",
     status: "物料未 ready",
     collectionStatus: "未采集",
   },
@@ -2104,7 +2104,7 @@ function taskPoolCounts(rows) {
     collected: rows.filter((row) => taskPoolCollectionStatus(row) === "已采集").length,
     pending: rows.filter((row) => taskPoolCollectionStatus(row) !== "已采集").length,
     missingSop: rows.filter((row) => !taskPoolSop(row)).length,
-    missingMaterial: rows.filter((row) => !taskPoolMaterialList(row)).length,
+    missingMaterial: rows.filter((row) => !taskPoolMaterialReady(row)).length,
     assignedStation: rows.filter((row) => row.workstation).length,
   };
 }
@@ -2112,7 +2112,7 @@ function taskPoolCounts(rows) {
 function taskPoolReadiness(row) {
   if (taskPoolTaskStatus(row) === "不可用") return "不可用";
   if (!row.keepRecommendation) return "待审核";
-  if (!taskPoolMaterialList(row)) return "待物料";
+  if (!taskPoolMaterialReady(row)) return "待物料";
   if (!taskPoolSop(row)) return "缺SOP";
   if (taskPoolCollectionStatus(row) === "已采集") return "已采集";
   if (row.workstation) return "可采集";
@@ -2153,7 +2153,7 @@ function taskPoolMaterialStatus(row) {
 
 function taskPoolMaterialReady(row) {
   const status = taskPoolMaterialStatus(row);
-  return Boolean(taskPoolMaterialList(row)) && !status.includes("待");
+  return Boolean(taskPoolMaterialList(row)) && !status.includes("待") && !status.includes("未") && !status.includes("缺");
 }
 
 function taskPoolEffectiveMetrics(row) {
@@ -2187,10 +2187,10 @@ function renderTaskPoolEffectiveProgress(row) {
 
 function renderTaskPoolMaterialPlaceholders(row) {
   const items = taskPoolMaterialItems(row);
-  if (!items.length) return `<div class="media-placeholder-grid"><div class="media-placeholder">待补物料图</div></div>`;
+  if (!items.length) return `<div class="media-placeholder-grid"><div class="media-placeholder">物料图片待补充</div></div>`;
   return `
     <div class="media-placeholder-grid">
-      ${items.map((item) => `<figure class="media-placeholder material-media-placeholder"><div>物料图</div><figcaption>${escapeHtml(item)}</figcaption></figure>`).join("")}
+      ${items.map((item) => `<figure class="media-placeholder material-media-placeholder"><div>${row.hasMaterialImage ? "物料图" : "物料图片待补充"}</div><figcaption>${escapeHtml(item)}</figcaption></figure>`).join("")}
     </div>
   `;
 }
@@ -2395,8 +2395,8 @@ function taskPoolFilteredRows() {
         const stationKey = row.workstation || "unassigned";
         if (stationKey !== state.taskPoolStationFilter) return false;
       }
-      if (state.taskPoolMaterialFilter === "with-material" && !taskPoolMaterialList(row)) return false;
-      if (state.taskPoolMaterialFilter === "missing-material" && taskPoolMaterialList(row)) return false;
+      if (state.taskPoolMaterialFilter === "with-material" && !taskPoolMaterialReady(row)) return false;
+      if (state.taskPoolMaterialFilter === "missing-material" && taskPoolMaterialReady(row)) return false;
       if (state.taskPoolSopFilter === "with-sop" && !taskPoolSop(row)) return false;
       if (state.taskPoolSopFilter === "missing-sop" && taskPoolSop(row)) return false;
       return true;
