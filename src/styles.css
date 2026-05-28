@@ -1768,8 +1768,7 @@ main {
   flex-wrap: wrap;
 }
 
-.task-entry-summary span,
-.required-field-note span {
+.task-entry-summary span {
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: 7px;
@@ -1834,12 +1833,6 @@ main {
 .task-form-grid textarea {
   min-height: 112px;
   resize: vertical;
-}
-
-.required-field-note {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
 }
 
 .material-search-picker {

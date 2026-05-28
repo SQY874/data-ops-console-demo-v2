@@ -1873,10 +1873,6 @@ function renderSingleTaskEntry(ctx) {
             <textarea data-action="single-task-draft" data-field="sop" placeholder="选填：采集步骤、镜头要求、失败判定等">${escapeHtml(draft.sop)}</textarea>
           </label>
         </div>
-        <div class="required-field-note">
-          <span>必填：任务 ID、任务名称、任务描述、已有物料或提交物料需求</span>
-          <span>选填：SOP</span>
-        </div>
         <div class="action-row">
           ${actionButton({ label: "保存任务", action: "save-single-task", permission: "decideCandidate", disabledReason: canSave ? "" : "请先补齐必填字段。" })}
           <button class="secondary" data-action="reset-single-task-draft">清空</button>
