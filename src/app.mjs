@@ -2409,7 +2409,6 @@ function saveBatchTaskEdit(rowId) {
   state.batchTaskEditSubmitted = true;
   const errors = batchTaskEditErrors();
   if (Object.values(errors).some(Boolean)) {
-    render();
     return;
   }
   state.batchImportRowOverrides[row.id] = {
@@ -2806,9 +2805,13 @@ function resetTaskPoolFilters() {
 function renderPreservingMainScroll(afterRestore) {
   const scrollTop = app.querySelector("main")?.scrollTop ?? 0;
   render();
-  requestAnimationFrame(() => {
+  const restore = () => {
     const main = app.querySelector("main");
     if (main) main.scrollTop = scrollTop;
+  };
+  restore();
+  requestAnimationFrame(() => {
+    restore();
     if (typeof afterRestore === "function") afterRestore();
   });
 }
@@ -8021,6 +8024,8 @@ app.addEventListener("change", (event) => {
   }
   if (target?.dataset?.action === "batch-task-edit-field") {
     updateBatchTaskEditDraft(target.dataset.field, target.value);
+    renderPreservingMainScroll();
+    return;
   }
   render();
 });
@@ -8065,23 +8070,20 @@ app.addEventListener("input", (event) => {
     updateBatchTaskEditDraft(target.dataset.field, target.value);
     if (composing) return;
     if (state.batchTaskEditSubmitted) {
-      render();
-      restoreRenderedInput(`[data-action="batch-task-edit-field"][data-field="${target.dataset.field}"]`, target.value);
+      renderPreservingMainScroll(() => restoreRenderedInput(`[data-action="batch-task-edit-field"][data-field="${target.dataset.field}"]`, target.value));
     }
     return;
   } else if (target?.dataset?.action === "batch-task-material-selection") {
     updateBatchTaskMaterialSelection(target.dataset.key, target.dataset.field, target.value);
     if (composing) return;
     if (state.batchTaskEditSubmitted) {
-      render();
-      restoreRenderedInput(`[data-action="batch-task-material-selection"][data-key="${target.dataset.key}"][data-field="${target.dataset.field}"]`, target.value);
+      renderPreservingMainScroll(() => restoreRenderedInput(`[data-action="batch-task-material-selection"][data-key="${target.dataset.key}"][data-field="${target.dataset.field}"]`, target.value));
     }
     return;
   } else if (target?.dataset?.action === "batch-task-material-query") {
     state.batchTaskMaterialQuery = target.value;
     if (composing) return;
-    render();
-    restoreRenderedInput('[data-action="batch-task-material-query"]', target.value);
+    renderPreservingMainScroll(() => restoreRenderedInput('[data-action="batch-task-material-query"]', target.value));
     return;
   } else if (target?.dataset?.action === "task-pool-query") {
     state.taskPoolQuery = target.value;
@@ -8255,6 +8257,14 @@ app.addEventListener("click", (event) => {
   }
   const action = target.dataset.action;
   const id = target.dataset.id;
+  const preserveBatchImportScroll = Boolean(app.querySelector(".batch-import-workbench")) && [
+    "open-batch-task-edit",
+    "save-batch-task-edit",
+    "cancel-batch-task-edit",
+    "select-batch-task-material",
+    "select-new-batch-task-material",
+    "remove-batch-task-material-selection",
+  ].includes(action);
 
   if (action === "select-module") {
     if (canAccessModule(id)) {
@@ -8527,7 +8537,11 @@ app.addEventListener("click", (event) => {
   if (action === "create-issue") createIssue(target.dataset.type || "运营登记");
   if (action === "mock-log") log(target.dataset.message || "已执行演示操作。");
 
-  render();
+  if (preserveBatchImportScroll) {
+    renderPreservingMainScroll();
+  } else {
+    render();
+  }
 });
 
 render();
