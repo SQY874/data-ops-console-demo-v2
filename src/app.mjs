@@ -1711,10 +1711,6 @@ function singleTaskFieldError(errors, field) {
   return state.singleTaskSubmitted && errors[field] ? `<small class="field-error">${escapeHtml(errors[field])}</small>` : "";
 }
 
-function singleTaskReadyToSave(errors = singleTaskErrors()) {
-  return Object.values(errors).every((error) => !error);
-}
-
 function updateSingleTaskDraft(field, value) {
   state.singleTaskDraft[field] = value;
   if (field === "requestedMaterialName" && value.trim()) {
@@ -1850,7 +1846,6 @@ function renderTaskManagementHome(ctx) {
 function renderSingleTaskEntry(ctx) {
   const draft = state.singleTaskDraft;
   const errors = singleTaskErrors(draft);
-  const canSave = singleTaskReadyToSave(errors);
   return `
     <section class="single-task-entry" aria-label="单个任务录入">
       <div class="task-page-toolbar">
@@ -1873,7 +1868,7 @@ function renderSingleTaskEntry(ctx) {
           </label>
         </div>
         <div class="action-row">
-          ${actionButton({ label: "保存任务", action: "save-single-task", permission: "decideCandidate", disabledReason: canSave ? "" : "请先补齐必填字段。" })}
+          ${actionButton({ label: "保存任务", action: "save-single-task", permission: "decideCandidate" })}
           <button class="secondary" data-action="reset-single-task-draft">清空</button>
         </div>
       </article>

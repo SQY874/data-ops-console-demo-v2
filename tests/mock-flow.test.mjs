@@ -671,13 +671,14 @@ test("task management module contains complete task operations center demo", () 
   assert.ok(tasks.some((task) => task.collectionReadiness === "可采集"));
   assert.ok(tasks.some((task) => task.collectionReadiness === "不可采集"));
   assert.ok(taskDispatches.some((dispatch) => dispatch.status === "异常"));
-  ["单个任务录入", "批量任务导入", "拖拽 Excel 文件到这里，或点击选择文件", "mock/任务.xlsx", "mock/final_2000_tasks_v2.xlsx", "正式任务台账", "清空筛选", "Sheet 识别", "部分需处理", "缺有效时长", "待人工匹配物料", "需人工确认", "疑似重复", "确认导入可导入任务", "任务 ID", "任务名称", "任务描述", "目标有效时长", "任务物料", "创建新物料", "提交物料需求", "需要入库时间", "编辑任务", "任务状态", "已采集小时数", "已采集有效时长", "标记为不可用", "重新上传任务操作视频", "物料图片待补充", "SOP", "批量导入必填：任务 ID、任务名称、任务描述、目标有效时长、物料", "请填写任务 ID", "请填写任务名称", "请填写任务描述", "请选择已有物料或创建新物料需求", "请先补齐必填字段。"].forEach((label) => {
+  ["单个任务录入", "批量任务导入", "拖拽 Excel 文件到这里，或点击选择文件", "mock/任务.xlsx", "mock/final_2000_tasks_v2.xlsx", "正式任务台账", "清空筛选", "Sheet 识别", "部分需处理", "缺有效时长", "待人工匹配物料", "需人工确认", "疑似重复", "确认导入可导入任务", "任务 ID", "任务名称", "任务描述", "目标有效时长", "任务物料", "创建新物料", "提交物料需求", "需要入库时间", "编辑任务", "任务状态", "已采集小时数", "已采集有效时长", "标记为不可用", "重新上传任务操作视频", "物料图片待补充", "SOP", "批量导入必填：任务 ID、任务名称、任务描述、目标有效时长、物料", "请填写任务 ID", "请填写任务名称", "请填写任务描述", "请选择已有物料或创建新物料需求"].forEach((label) => {
     assert.match(source, new RegExp(label));
   });
   assert.doesNotMatch(source, /required-field-note/);
   assert.doesNotMatch(source, /必填：任务 ID、任务名称、任务描述、已有物料或提交物料需求/);
   assert.doesNotMatch(source, /选填：SOP/);
   assert.doesNotMatch(source, /搜索选择已有物料；没有命中时创建物料需求/);
+  assert.doesNotMatch(source, /请先补齐必填字段。/);
   assert.doesNotMatch(source, /target-effective-hours-field/);
   assert.doesNotMatch(source, /表头已锁定/);
   assert.match(source, /function batchRowTargetEffectiveHours/);
@@ -809,7 +810,7 @@ test("task management module contains complete task operations center demo", () 
   assert.match(source, /data-dropzone="batch-task-import"/);
   assert.match(source, /zone\.dataset\.dropzone === "batch-task-import"/);
   assert.match(source, /singleTaskErrors/);
-  assert.match(source, /singleTaskReadyToSave/);
+  assert.doesNotMatch(source, /singleTaskReadyToSave/);
   assert.match(source, /required-star/);
   assert.match(source, /action: "confirm-candidate-extraction"/);
   assert.match(source, /action: "batch-schedule-ready-tasks"/);
