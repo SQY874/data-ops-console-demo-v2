@@ -671,7 +671,7 @@ test("task management module contains complete task operations center demo", () 
   assert.ok(tasks.some((task) => task.collectionReadiness === "可采集"));
   assert.ok(tasks.some((task) => task.collectionReadiness === "不可采集"));
   assert.ok(taskDispatches.some((dispatch) => dispatch.status === "异常"));
-  ["单个任务录入", "批量任务导入", "拖拽 Excel 文件到这里，或点击选择文件", "mock/任务.xlsx", "mock/final_2000_tasks_v2.xlsx", "正式任务台账", "清空筛选", "Sheet 识别", "部分需处理", "缺有效时长", "待人工匹配物料", "需人工确认", "疑似重复", "确认导入可导入任务", "任务 ID", "任务名称", "任务描述", "目标有效时长", "目标有效时长（小时）", "采集结果需要达到的有效视频时长", "任务物料", "新物料需求", "需要入库时间", "编辑任务物料", "SOP", "必填：任务 ID、任务名称、任务描述、目标有效时长、已有物料或新物料需求", "批量导入必填：任务 ID、任务名称、任务描述、目标有效时长、物料", "选填：SOP", "请填写任务 ID", "请填写任务名称", "请填写任务描述", "请填写大于 0 的目标有效时长", "请选择已有物料或填写新物料需求", "请先补齐必填字段。"].forEach((label) => {
+  ["单个任务录入", "批量任务导入", "拖拽 Excel 文件到这里，或点击选择文件", "mock/任务.xlsx", "mock/final_2000_tasks_v2.xlsx", "正式任务台账", "清空筛选", "Sheet 识别", "部分需处理", "缺有效时长", "待人工匹配物料", "需人工确认", "疑似重复", "确认导入可导入任务", "任务 ID", "任务名称", "任务描述", "目标有效时长", "目标有效时长（小时）", "采集结果需要达到的有效视频时长", "任务物料", "新物料需求", "需要入库时间", "编辑任务", "任务状态", "已采集小时数", "已采集有效时长", "标记为不可用", "SOP", "必填：任务 ID、任务名称、任务描述、目标有效时长、已有物料或新物料需求", "批量导入必填：任务 ID、任务名称、任务描述、目标有效时长、物料", "选填：SOP", "请填写任务 ID", "请填写任务名称", "请填写任务描述", "请填写大于 0 的目标有效时长", "请选择已有物料或填写新物料需求", "请先补齐必填字段。"].forEach((label) => {
     assert.match(source, new RegExp(label));
   });
   assert.doesNotMatch(source, /表头已锁定/);
@@ -748,11 +748,16 @@ test("task management module contains complete task operations center demo", () 
     "reopenReview",
   ].forEach((symbol) => assert.match(source, new RegExp(symbol)));
   assert.match(source, /function taskPoolMaterialReady/);
+  assert.match(source, /function taskPoolEffectiveMetrics/);
+  assert.match(source, /function renderTaskPoolMaterialPlaceholders/);
+  assert.match(source, /function markTaskPoolRowUnavailable/);
   assert.match(source, /metricCard\("缺物料", filteredCounts\.missingMaterial/);
   assert.match(source, /metricCard\("缺SOP", filteredCounts\.missingSop/);
   assert.match(source, /material-ready-dot/);
   assert.match(source, /物料 ready/);
   assert.doesNotMatch(source, /已自动匹配物料/);
+  assert.doesNotMatch(source, /编辑任务物料/);
+  assert.doesNotMatch(source, /标记复核/);
   assert.doesNotMatch(source, /<span class="\$\{badgeClass\(taskPoolMaterialList\(row\) \? "可用" : "待处理"\)\}">\$\{escapeHtml\(taskPoolMaterialStatus\(row\)\)\}<\/span>/);
   assert.match(source, /reviewer: \["task-intake", "submissions", "annotation-review", "issues"\]/);
   assert.match(source, /任务管理员待审核/);
@@ -763,6 +768,8 @@ test("task management module contains complete task operations center demo", () 
   assert.match(source, /data-action="task-pool-query"/);
   assert.match(source, /action === "set-task-pool-sort"/);
   assert.match(source, /action === "select-task-pool-row"/);
+  assert.match(source, /data-task-pool-row-id/);
+  assert.match(source, /action === "mark-task-unavailable"/);
   assert.match(source, /action === "reset-task-pool-filters"/);
   assert.match(source, /data-action="single-task-draft"/);
   assert.match(source, /data-action="single-task-material-query"/);
@@ -810,6 +817,9 @@ test("task management module contains complete task operations center demo", () 
   assert.match(styles, /task-pool-table/);
   assert.match(styles, /material-ready-dot/);
   assert.match(styles, /not-ready/);
+  assert.match(styles, /task-pool-effective-progress/);
+  assert.match(styles, /task-video-placeholder/);
+  assert.match(styles, /media-placeholder-grid/);
   assert.match(styles, /station-calendar-grid/);
   assert.match(styles, /calendar-drop-target/);
   assert.match(styles, /dragging-task/);
