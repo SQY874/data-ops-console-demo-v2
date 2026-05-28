@@ -1763,7 +1763,6 @@ function renderMaterialSearchPicker(ctx, errors) {
     <div class="material-search-picker ${state.singleTaskSubmitted && errors.materialId ? "invalid" : ""}">
       <div class="material-search-head">
         <span>${requiredLabel("任务物料")}</span>
-        <small>搜索选择已有物料；没有命中时创建物料需求。</small>
       </div>
       <input data-action="single-task-material-query" value="${escapeAttr(state.singleTaskMaterialQuery)}" placeholder="输入物料名称搜索或创建，例如 浅口陶瓷碗" />
       ${selected ? `

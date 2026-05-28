@@ -677,6 +677,7 @@ test("task management module contains complete task operations center demo", () 
   assert.doesNotMatch(source, /required-field-note/);
   assert.doesNotMatch(source, /必填：任务 ID、任务名称、任务描述、已有物料或提交物料需求/);
   assert.doesNotMatch(source, /选填：SOP/);
+  assert.doesNotMatch(source, /搜索选择已有物料；没有命中时创建物料需求/);
   assert.doesNotMatch(source, /target-effective-hours-field/);
   assert.doesNotMatch(source, /表头已锁定/);
   assert.match(source, /function batchRowTargetEffectiveHours/);
