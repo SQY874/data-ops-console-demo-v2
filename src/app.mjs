@@ -2803,6 +2803,16 @@ function resetTaskPoolFilters() {
   state.taskPoolSopFilter = "all";
 }
 
+function renderPreservingMainScroll(afterRestore) {
+  const scrollTop = app.querySelector("main")?.scrollTop ?? 0;
+  render();
+  requestAnimationFrame(() => {
+    const main = app.querySelector("main");
+    if (main) main.scrollTop = scrollTop;
+    if (typeof afterRestore === "function") afterRestore();
+  });
+}
+
 function moveSelectedTaskPoolRow(offset) {
   const rows = taskPoolFilteredRows();
   if (!rows.length) return false;
@@ -2822,6 +2832,27 @@ function scrollSelectedTaskPoolRowIntoView() {
       .find((row) => row.dataset.taskPoolRowId === state.selectedTaskPoolRowId);
     selectedRow?.scrollIntoView({ block: "nearest" });
   });
+}
+
+function moveSelectedBatchImportRow(offset) {
+  const rows = batchImportFilteredRows();
+  if (!rows.length) return false;
+  const currentIndex = rows.findIndex((row) => row.id === state.selectedBatchImportRowId);
+  const nextIndex = currentIndex === -1
+    ? 0
+    : Math.max(0, Math.min(rows.length - 1, currentIndex + offset));
+  if (nextIndex === currentIndex) return false;
+  state.selectedBatchImportRowId = rows[nextIndex].id;
+  state.batchTaskEditDraft = batchTaskEditDraftDefaults();
+  state.batchTaskMaterialQuery = "";
+  state.batchTaskEditSubmitted = false;
+  return true;
+}
+
+function scrollSelectedBatchImportRowIntoView() {
+  const selectedRow = Array.from(app.querySelectorAll("[data-batch-import-row-id]"))
+    .find((row) => row.dataset.batchImportRowId === state.selectedBatchImportRowId);
+  selectedRow?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 function renderTaskPoolHeader(key, label, control = "") {
@@ -8186,12 +8217,19 @@ app.addEventListener("drop", (event) => {
 
 document.addEventListener("keydown", (event) => {
   if (!["ArrowUp", "ArrowDown"].includes(event.key)) return;
-  if (!app.querySelector(".task-pool-main")) return;
   if (event.target?.closest?.("input, textarea, select, button, [contenteditable='true']")) return;
+  if (app.querySelector(".batch-import-workbench")) {
+    const moved = moveSelectedBatchImportRow(event.key === "ArrowDown" ? 1 : -1);
+    if (!moved) return;
+    event.preventDefault();
+    renderPreservingMainScroll(scrollSelectedBatchImportRowIntoView);
+    return;
+  }
+  if (!app.querySelector(".task-pool-main")) return;
   const moved = moveSelectedTaskPoolRow(event.key === "ArrowDown" ? 1 : -1);
   if (!moved) return;
   event.preventDefault();
-  render();
+  renderPreservingMainScroll();
   scrollSelectedTaskPoolRowIntoView();
 });
 
@@ -8205,7 +8243,7 @@ app.addEventListener("click", (event) => {
   const batchRowTarget = event.target.closest("[data-batch-import-row-id]");
   if (batchRowTarget && !event.target.closest("button, input, select, textarea, a")) {
     state.selectedBatchImportRowId = batchRowTarget.dataset.batchImportRowId;
-    render();
+    renderPreservingMainScroll();
     return;
   }
   const target = event.target.closest("button[data-action]");
