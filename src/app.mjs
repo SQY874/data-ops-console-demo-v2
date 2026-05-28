@@ -1940,20 +1940,18 @@ function renderBatchTaskImportPage(ctx) {
         <span>拖拽 Excel 文件到这里，或点击选择文件</span>
         <small>${state.taskImportFileName ? `当前文件：${escapeHtml(state.taskImportFileName)}` : "支持 .xlsx / .xls / .csv；批量导入必填：任务 ID、任务名称、任务描述、目标有效时长、物料。"}</small>
       </label>
-      <div class="batch-import-summary">
-        <div><span>导入文件</span><strong>${escapeHtml(state.taskImportFileName || "mock/任务.xlsx")}</strong></div>
-        <div><span>任务明细</span><strong>${totalTaskRows}</strong></div>
-        <div><span>当前 Sheet</span><strong>${escapeHtml(selectedSheet?.name ?? "未选择")} · ${selectedSheet?.rows ?? 0} 行</strong></div>
-        <div><span>当前筛选</span><strong>${rows.length} / ${sheetRows.length} 行</strong></div>
-        <div><span>缺有效时长</span><strong>${counts.duration}</strong></div>
-        <div><span>待匹配物料</span><strong>${counts.material}</strong></div>
-      </div>
       <div class="batch-import-layout">
         <article class="batch-preview-panel">
           <div class="batch-preview-topbar">
-            <div>
+            <div class="batch-preview-title">
               <span class="section-kicker">抽取预览</span>
               <h4>任务明细</h4>
+            </div>
+            <div class="batch-import-context" aria-label="导入概览">
+              <div><span>导入文件</span><strong>${escapeHtml(state.taskImportFileName || "mock/任务.xlsx")}</strong></div>
+              <div><span>任务明细</span><strong>${totalTaskRows}</strong></div>
+              <div><span>当前 Sheet</span><strong>${escapeHtml(selectedSheet?.name ?? "未选择")} · ${selectedSheet?.rows ?? 0} 行</strong></div>
+              <div><span>当前筛选</span><strong>${rows.length} / ${sheetRows.length} 行</strong></div>
             </div>
             <div class="batch-group-tabs" aria-label="导入结果分组">
               ${renderBatchGroupButton("all", "全部", counts.all)}

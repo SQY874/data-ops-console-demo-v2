@@ -2455,40 +2455,6 @@ main {
   font-weight: 750;
 }
 
-.batch-import-summary {
-  display: flex;
-  gap: 8px;
-  align-items: stretch;
-  flex-wrap: wrap;
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel);
-}
-
-.batch-import-summary div {
-  display: grid;
-  gap: 4px;
-  min-width: 138px;
-  padding: 9px 12px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--panel-soft);
-}
-
-.batch-import-summary span {
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 850;
-}
-
-.batch-import-summary strong {
-  color: var(--ink);
-  font-size: 13px;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-}
-
 .batch-import-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(330px, 0.42fr);
@@ -2514,14 +2480,50 @@ main {
 
 .batch-preview-topbar {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(140px, 0.18fr) minmax(0, 1fr);
   gap: 10px;
   align-items: start;
+}
+
+.batch-preview-title {
+  min-width: 0;
 }
 
 .batch-preview-topbar h4 {
   margin: 2px 0 0;
   font-size: 20px;
+}
+
+.batch-import-context {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+
+.batch-import-context div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel-soft);
+}
+
+.batch-import-context span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 850;
+}
+
+.batch-import-context strong {
+  min-width: 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .batch-side-panel {
@@ -2587,6 +2589,7 @@ main {
 }
 
 .batch-group-tabs {
+  grid-column: 1 / -1;
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 6px;
@@ -5072,7 +5075,7 @@ th {
   .task-ops-kpis,
   .task-management-kpis,
   .task-pool-ledger-summary,
-  .batch-import-summary,
+  .batch-import-context,
   .role-doc-grid,
   .issue-kpis,
   .ops-execution-kpis,
@@ -5108,8 +5111,6 @@ th {
   .task-form-grid,
   .task-pool-ledger-summary,
   .task-pool-ledger-meta,
-  .batch-import-summary,
-  .batch-group-tabs,
   .task-section-head,
   .import-layout {
     grid-template-columns: 1fr;
@@ -5126,6 +5127,14 @@ th {
 
   .batch-preview-topbar {
     grid-template-columns: 1fr;
+  }
+
+  .batch-import-context {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .batch-group-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .batch-side-panel,
@@ -5340,8 +5349,6 @@ th {
   .task-ops-kpis,
   .task-management-kpis,
   .ops-execution-kpis,
-  .batch-import-summary,
-  .batch-group-tabs,
   .issue-form-grid,
   .issue-auto-context,
   .issue-minimal-form,
@@ -5359,6 +5366,14 @@ th {
   .review-card-actions.three,
   .collector-card-actions {
     grid-template-columns: 1fr;
+  }
+
+  .batch-import-context {
+    grid-template-columns: 1fr;
+  }
+
+  .batch-group-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .activity-log {
