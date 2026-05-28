@@ -695,7 +695,9 @@ test("task management module contains complete task operations center demo", () 
   assert.match(source, /function renderPreservingMainScroll/);
   assert.match(source, /function moveSelectedBatchImportRow/);
   assert.match(source, /function scrollSelectedBatchImportRowIntoView/);
+  assert.match(source, /function focusBatchPreviewPanel/);
   assert.match(source, /preserveBatchImportScroll/);
+  assert.match(source, /data-batch-preview-panel tabindex="0"/);
   assert.match(source, /app\.querySelector\("\.batch-import-workbench"\)/);
   assert.match(source, /input, textarea, select, \[contenteditable='true'\]/);
   assert.match(source, /data-batch-import-row-id/);

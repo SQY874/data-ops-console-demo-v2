@@ -1941,7 +1941,7 @@ function renderBatchTaskImportPage(ctx) {
         <small>${state.taskImportFileName ? `当前文件：${escapeHtml(state.taskImportFileName)}` : "支持 .xlsx / .xls / .csv；批量导入必填：任务 ID、任务名称、任务描述、物料；目标有效时长默认 0.5h。"}</small>
       </label>
       <div class="batch-import-layout">
-        <article class="batch-preview-panel">
+        <article class="batch-preview-panel" data-batch-preview-panel tabindex="0">
           <div class="batch-preview-topbar">
             <div class="batch-preview-title">
               <span class="section-kicker">抽取预览</span>
@@ -2856,6 +2856,16 @@ function scrollSelectedBatchImportRowIntoView() {
   const selectedRow = Array.from(app.querySelectorAll("[data-batch-import-row-id]"))
     .find((row) => row.dataset.batchImportRowId === state.selectedBatchImportRowId);
   selectedRow?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+function focusBatchPreviewPanel() {
+  const panel = app.querySelector("[data-batch-preview-panel]");
+  if (!panel) return;
+  try {
+    panel.focus({ preventScroll: true });
+  } catch {
+    panel.focus();
+  }
 }
 
 function renderTaskPoolHeader(key, label, control = "") {
@@ -8224,7 +8234,10 @@ document.addEventListener("keydown", (event) => {
     const moved = moveSelectedBatchImportRow(event.key === "ArrowDown" ? 1 : -1);
     if (!moved) return;
     event.preventDefault();
-    renderPreservingMainScroll(scrollSelectedBatchImportRowIntoView);
+    renderPreservingMainScroll(() => {
+      focusBatchPreviewPanel();
+      scrollSelectedBatchImportRowIntoView();
+    });
     return;
   }
   if (event.target?.closest?.("input, textarea, select, button, [contenteditable='true']")) return;
@@ -8246,8 +8259,16 @@ app.addEventListener("click", (event) => {
   const batchRowTarget = event.target.closest("[data-batch-import-row-id]");
   if (batchRowTarget && !event.target.closest("button, input, select, textarea, a")) {
     state.selectedBatchImportRowId = batchRowTarget.dataset.batchImportRowId;
-    renderPreservingMainScroll();
+    renderPreservingMainScroll(focusBatchPreviewPanel);
     return;
+  }
+  const batchPreviewPanel = event.target.closest("[data-batch-preview-panel]");
+  if (batchPreviewPanel && !event.target.closest("input, select, textarea, a, [contenteditable='true']")) {
+    try {
+      batchPreviewPanel.focus({ preventScroll: true });
+    } catch {
+      batchPreviewPanel.focus();
+    }
   }
   const target = event.target.closest("button[data-action]");
   if (!target || target.disabled) return;
