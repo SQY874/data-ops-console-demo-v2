@@ -686,9 +686,19 @@ test("task management module contains complete task operations center demo", () 
   assert.match(source, /const BATCH_IMPORT_EFFECTIVE_HOURS = 0\.5/);
   assert.match(source, /\$\{targetEffectiveHours\}h/);
   assert.match(source, /function batchImportTaskPoolRow/);
+  assert.match(source, /batchImportRowOverrides/);
+  assert.match(source, /batchImportTitle\(row\)/);
+  assert.match(source, /batchImportDescription\(row\)/);
+  assert.match(source, /batchImportMaterialStatus\(row\)/);
+  assert.match(source, /function renderBatchTaskEditPanel/);
+  assert.match(source, /function saveBatchTaskEdit/);
   assert.match(source, /data-batch-import-row-id/);
   assert.match(source, /showActions: false/);
   assert.match(source, /batchImportPreview/);
+  assert.match(source, /data-action="batch-task-material-query"/);
+  assert.match(source, /data-action="batch-task-material-selection"/);
+  assert.match(source, /action === "open-batch-task-edit"/);
+  assert.match(source, /action === "save-batch-task-edit"/);
   assert.doesNotMatch(source, /renderBatchGroupButton\("duration"/);
   assert.doesNotMatch(source, /batch-field-panel/);
   ["抽取预览", "工位日历", "批量排期", "上传 Excel", "刷新状态", "编辑状态"].forEach((label) => {
@@ -865,6 +875,7 @@ test("task management module contains complete task operations center demo", () 
   assert.match(styles, /task-pool-effective-progress/);
   assert.match(styles, /task-video-placeholder/);
   assert.match(styles, /batch-task-detail-card/);
+  assert.match(styles, /batch-task-edit-panel/);
   assert.match(styles, /media-placeholder-grid/);
   assert.match(styles, /station-calendar-grid/);
   assert.match(styles, /calendar-drop-target/);

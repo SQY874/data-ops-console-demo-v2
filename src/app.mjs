@@ -410,6 +410,10 @@ const state = {
   batchImportSheet: "已分配A",
   batchImportGroup: "all",
   selectedBatchImportRowId: "vn-import-000001",
+  batchImportRowOverrides: {},
+  batchTaskEditDraft: batchTaskEditDraftDefaults(),
+  batchTaskMaterialQuery: "",
+  batchTaskEditSubmitted: false,
   taskImportFileName: "",
   singleTaskDraft: {
     id: "",
@@ -2013,6 +2017,9 @@ function batchRowTargetEffectiveHours(row) {
 }
 
 function batchRowGroup(row) {
+  const materialStatus = batchImportMaterialStatus(row);
+  if (row.group === "material" && materialStatus === "已匹配") return "ready";
+  if (row.group === "ready" && materialStatus !== "已匹配") return "material";
   return row.group;
 }
 
@@ -2072,24 +2079,295 @@ function renderBatchGroupButton(id, label, count) {
   `;
 }
 
+function batchTaskEditDraftDefaults() {
+  return {
+    rowId: "",
+    title: "",
+    description: "",
+    sceneL1: "家庭",
+    sceneL2: "",
+    sop: "",
+    materialSelections: [],
+  };
+}
+
+function batchImportOverride(row) {
+  return state.batchImportRowOverrides[row.id] ?? {};
+}
+
+function batchImportTitle(row) {
+  return batchImportOverride(row).title ?? row.normalized.title;
+}
+
+function batchImportDescription(row) {
+  return batchImportOverride(row).description ?? row.normalized.description;
+}
+
+function batchImportSceneL1(row) {
+  return batchImportOverride(row).sceneL1 ?? "家庭";
+}
+
+function batchImportSceneL2(row) {
+  return batchImportOverride(row).sceneL2 ?? row.space ?? row.sourceSheet ?? "待确认";
+}
+
+function batchImportSop(row) {
+  return batchImportOverride(row).sop ?? row.normalized.sop ?? "";
+}
+
+function batchImportMaterialSelections(row) {
+  const overrideSelections = batchImportOverride(row).materialSelections;
+  if (Array.isArray(overrideSelections)) return overrideSelections;
+  const materialName = row.normalized.material || row.materialCandidates[0] || "";
+  return materialName
+    ? [{
+      key: `import-existing-text-${row.id}`,
+      type: "text",
+      name: materialName,
+      quantity: "1",
+      ready: row.materialStatus === "已匹配",
+    }]
+    : [];
+}
+
+function batchImportSelectionLabel(selection) {
+  const material = state.materials.find((item) => item.id === selection.materialId);
+  const name = selection.name || material?.name || "";
+  const quantity = Math.max(1, Number.parseInt(selection.quantity, 10) || 1);
+  const suffix = quantity > 1 || selection.type !== "text" ? `×${quantity}` : "";
+  return selection.type === "new" ? `${name}${suffix}（待采购）` : `${name}${suffix}`;
+}
+
+function batchImportMaterialList(row) {
+  return batchImportMaterialSelections(row)
+    .map(batchImportSelectionLabel)
+    .filter(Boolean)
+    .join("、");
+}
+
+function batchImportMaterialStatus(row) {
+  const selections = batchImportMaterialSelections(row);
+  if (!selections.length) return "待匹配";
+  if (selections.some((selection) => selection.type === "new")) return "待采购";
+  if (selections.some((selection) => selection.ready === false)) return "待匹配";
+  return "已匹配";
+}
+
 function batchImportTaskPoolRow(row) {
-  const materialList = row.normalized.material || row.materialCandidates.join("、");
+  const materialStatus = batchImportMaterialStatus(row);
   return {
     id: row.normalized.taskId,
-    name: row.normalized.title,
-    summaryName: row.normalized.title,
-    standardDescription: row.normalized.description,
-    materialList,
-    materialStatus: row.materialStatus === "已匹配" ? "物料 ready" : "待人工匹配物料",
-    sop: row.normalized.sop,
+    name: batchImportTitle(row),
+    summaryName: batchImportTitle(row),
+    standardDescription: batchImportDescription(row),
+    materialList: batchImportMaterialList(row),
+    materialStatus: materialStatus === "已匹配" ? "物料 ready" : materialStatus,
+    sop: batchImportSop(row),
     collectionStatus: "未采集",
     keepRecommendation: true,
-    sceneL1: "家庭",
-    sceneL2: row.space || row.sourceSheet || "待确认",
+    sceneL1: batchImportSceneL1(row),
+    sceneL2: batchImportSceneL2(row),
     targetEffectiveHours: BATCH_IMPORT_EFFECTIVE_HOURS,
     batchImportPreview: true,
     hasMaterialImage: false,
   };
+}
+
+function batchImportRowById(rowId) {
+  return taskWorkbookImportRows.find((row) => row.id === rowId || row.normalized.taskId === rowId) ?? null;
+}
+
+function batchTaskProjectMaterials() {
+  return state.materials.filter((material) => material.projectId === state.projectId);
+}
+
+function cloneBatchMaterialSelections(row) {
+  return batchImportMaterialSelections(row).map((selection, index) => ({
+    key: selection.key || `${selection.type || "text"}-${row.id}-${index}`,
+    type: selection.type || "text",
+    materialId: selection.materialId || "",
+    name: selection.name || "",
+    quantity: String(selection.quantity ?? "1"),
+    neededBy: selection.neededBy || "2026-05-23T10:00",
+    spec: selection.spec || "",
+    ready: selection.ready ?? selection.type === "existing",
+  }));
+}
+
+function batchTaskMaterialSelections(draft = state.batchTaskEditDraft) {
+  if (!Array.isArray(draft.materialSelections)) draft.materialSelections = [];
+  return draft.materialSelections;
+}
+
+function batchTaskEditErrors(draft = state.batchTaskEditDraft) {
+  const selections = batchTaskMaterialSelections(draft);
+  const invalidQuantity = selections.some((selection) => {
+    const value = Number.parseInt(selection.quantity, 10);
+    return !Number.isFinite(value) || value <= 0;
+  });
+  const invalidRequestName = selections.some((selection) => selection.type === "new" && !selection.name.trim());
+  const invalidNeededBy = selections.some((selection) => selection.type === "new" && !selection.neededBy);
+  return {
+    title: draft.title.trim() ? "" : "请填写任务名称",
+    description: draft.description.trim() ? "" : "请填写任务描述",
+    materialId: selections.length ? "" : "请选择已有物料或创建新物料需求",
+    requestedMaterialName: invalidRequestName ? "请填写需求物料名称" : "",
+    requestedMaterialQuantity: invalidQuantity ? "请填写大于 0 的任务所需数量" : "",
+    materialNeededBy: invalidNeededBy ? "请填写需要入库时间" : "",
+  };
+}
+
+function batchTaskFieldError(errors, field) {
+  return state.batchTaskEditSubmitted && errors[field] ? `<small class="field-error">${escapeHtml(errors[field])}</small>` : "";
+}
+
+function updateBatchTaskEditDraft(field, value) {
+  state.batchTaskEditDraft[field] = value;
+}
+
+function updateBatchTaskMaterialSelection(key, field, value) {
+  const selection = batchTaskMaterialSelections().find((item) => item.key === key);
+  if (selection) selection[field] = value;
+}
+
+function batchTaskMaterialSearchResults() {
+  const query = state.batchTaskMaterialQuery.trim().toLowerCase();
+  const selectedMaterialIds = new Set(batchTaskMaterialSelections()
+    .filter((selection) => selection.type === "existing")
+    .map((selection) => selection.materialId));
+  return batchTaskProjectMaterials()
+    .filter((material) => {
+      if (!query) return false;
+      if (selectedMaterialIds.has(material.id)) return false;
+      return [material.id, material.name, material.specification, material.reuseRule]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(query));
+    })
+    .sort((a, b) => {
+      const readyWeight = (material) => materialRisk(material) === "clear" ? 1 : 0;
+      return readyWeight(b) - readyWeight(a)
+        || a.name.localeCompare(b.name, "zh-Hans-CN");
+    })
+    .slice(0, 8);
+}
+
+function batchTaskMaterialSearchHasExactMatch(query = state.batchTaskMaterialQuery) {
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return true;
+  return batchTaskProjectMaterials().some((material) => [material.id, material.name]
+    .filter(Boolean)
+    .some((value) => String(value).trim().toLowerCase() === normalized));
+}
+
+function renderBatchTaskMaterialCard(selection, errors) {
+  const material = selection.type === "existing" ? batchTaskProjectMaterials().find((item) => item.id === selection.materialId) : null;
+  const title = material?.name ?? selection.name;
+  const imageCaption = material?.imageUrl ? material.imageUrl.replace("mock://materials/", "") : "暂无图片";
+  const statusLabel = selection.type === "new" ? "待采购" : selection.ready === false ? "待匹配" : "可用";
+  const statusClass = selection.type === "new" || selection.ready === false ? "待处理" : "可用";
+  return `
+    <div class="selected-material selected-material-detail" data-batch-task-material-key="${escapeAttr(selection.key)}">
+      <figure class="selected-material-image ${material?.imageUrl ? "has-image" : ""}">
+        <div>${material?.imageUrl ? "物料图片" : "物料图片待补充"}</div>
+        <figcaption>${escapeHtml(imageCaption)}</figcaption>
+      </figure>
+      <div class="selected-material-body">
+        <div class="selected-material-title">
+          <span class="${badgeClass(statusClass)}">${escapeHtml(statusLabel)}</span>
+          <strong>${escapeHtml(title)}</strong>
+        </div>
+        <div class="selected-material-facts">
+          <div>
+            <span>物料 ID</span>
+            <strong>${escapeHtml(material?.id ?? "待生成")}</strong>
+          </div>
+          <div>
+            <span>库存数量</span>
+            <strong>${material ? `${material.stockQuantity ?? 0}${material.unit ?? "件"}` : "待采购"}</strong>
+          </div>
+          <label class="selected-material-quantity">
+            <span>任务所需数量</span>
+            <input type="number" min="1" data-action="batch-task-material-selection" data-key="${escapeAttr(selection.key)}" data-field="quantity" value="${escapeAttr(selection.quantity ?? "1")}" />
+            ${batchTaskFieldError(errors, "requestedMaterialQuantity")}
+          </label>
+        </div>
+      </div>
+      <button class="secondary selected-material-remove" data-action="remove-batch-task-material-selection" data-key="${escapeAttr(selection.key)}">移除</button>
+    </div>
+  `;
+}
+
+function renderBatchTaskNewMaterialRequest(selection, errors) {
+  return `
+    <div class="new-material-request active single-task-new-material-request" data-batch-task-material-key="${escapeAttr(selection.key)}">
+      <div class="material-search-head">
+        <div>
+          <span>提交物料需求</span>
+          <small>保存后这条导入任务会带待采购物料，确认导入后交给物料采购员处理。</small>
+        </div>
+        <button class="secondary" data-action="remove-batch-task-material-selection" data-key="${escapeAttr(selection.key)}">移除</button>
+      </div>
+      <div class="new-material-request-grid">
+        <label>需求物料名称
+          <input data-action="batch-task-material-selection" data-key="${escapeAttr(selection.key)}" data-field="name" value="${escapeAttr(selection.name)}" placeholder="例如 浅口陶瓷碗" />
+          ${batchTaskFieldError(errors, "requestedMaterialName")}
+        </label>
+        <label>需求数量
+          <input type="number" min="1" data-action="batch-task-material-selection" data-key="${escapeAttr(selection.key)}" data-field="quantity" value="${escapeAttr(selection.quantity ?? "1")}" />
+          ${batchTaskFieldError(errors, "requestedMaterialQuantity")}
+        </label>
+        <label>需要入库时间
+          <input type="datetime-local" data-action="batch-task-material-selection" data-key="${escapeAttr(selection.key)}" data-field="neededBy" value="${escapeAttr(selection.neededBy ?? "2026-05-23T10:00")}" />
+          ${batchTaskFieldError(errors, "materialNeededBy")}
+        </label>
+        <label class="wide">规格或备注
+          <input data-action="batch-task-material-selection" data-key="${escapeAttr(selection.key)}" data-field="spec" value="${escapeAttr(selection.spec ?? "")}" placeholder="颜色、尺寸、禁用材质、是否可替代" />
+        </label>
+      </div>
+    </div>
+  `;
+}
+
+function renderBatchTaskMaterialPicker(errors) {
+  const results = batchTaskMaterialSearchResults();
+  const selections = batchTaskMaterialSelections();
+  const query = state.batchTaskMaterialQuery.trim();
+  const canCreateMaterial = Boolean(query) && !batchTaskMaterialSearchHasExactMatch(query);
+  return `
+    <div class="material-search-picker ${state.batchTaskEditSubmitted && errors.materialId ? "invalid" : ""}">
+      <div class="material-search-head">
+        <span>${requiredLabel("任务物料")}</span>
+      </div>
+      <input data-action="batch-task-material-query" value="${escapeAttr(state.batchTaskMaterialQuery)}" placeholder="输入物料名称搜索或创建，例如 浅口陶瓷碗" />
+      ${selections.length ? `
+        <div class="single-task-material-stack">
+          ${selections.map((selection) => selection.type === "new"
+            ? renderBatchTaskNewMaterialRequest(selection, errors)
+            : renderBatchTaskMaterialCard(selection, errors)).join("")}
+        </div>
+      ` : ""}
+      ${batchTaskFieldError(errors, "materialId")}
+      ${query ? `
+        <div class="material-search-results">
+          ${results.map((material) => `
+            <button data-action="select-batch-task-material" data-id="${escapeAttr(material.id)}">
+              <span class="${badgeClass(materialRisk(material) === "clear" ? "可用" : "待处理")}">${materialRisk(material) === "clear" ? "可用" : "未就绪"}</span>
+              <strong>${escapeHtml(material.name)}</strong>
+              <small>${escapeHtml(material.id)} · ${escapeHtml(material.specification)}</small>
+            </button>
+          `).join("")}
+          ${canCreateMaterial ? `
+            <button class="create-material-option" data-action="select-new-batch-task-material" data-name="${escapeAttr(query)}">
+              <span class="${badgeClass("待处理")}">创建新物料</span>
+              <strong>${escapeHtml(query)}</strong>
+              <small>提交物料需求</small>
+            </button>
+          ` : ""}
+          ${results.length || canCreateMaterial ? "" : `<div class="empty-state">输入物料名称后显示可选物料。</div>`}
+        </div>
+      ` : ""}
+    </div>
+  `;
 }
 
 function renderBatchPreviewRow(row, selectedId) {
@@ -2099,15 +2377,102 @@ function renderBatchPreviewRow(row, selectedId) {
       <span class="${badgeClass(batchGroupBadgeValue(batchRowGroup(row)))}">${escapeHtml(batchGroupLabel(batchRowGroup(row)))}</span>
       <div class="task-row-main">
         <small class="task-pool-task-id">${escapeHtml(row.normalized.taskId)}</small>
-        <strong>${escapeHtml(row.normalized.title)}</strong>
+        <strong>${escapeHtml(batchImportTitle(row))}</strong>
       </div>
       <small>${targetEffectiveHours}h</small>
-      <small>${escapeHtml(row.normalized.description)}</small>
+      <small>${escapeHtml(batchImportDescription(row))}</small>
       <div class="task-row-main">
-        <span class="${badgeClass(row.materialStatus === "已匹配" ? "可用" : "待处理")}">${escapeHtml(row.materialStatus)}</span>
-        <small>${escapeHtml(row.normalized.material || row.materialCandidates.join("、") || "未抽取")}</small>
+        <span class="${badgeClass(batchImportMaterialStatus(row) === "已匹配" ? "可用" : "待处理")}">${escapeHtml(batchImportMaterialStatus(row))}</span>
+        <small>${escapeHtml(batchImportMaterialList(row) || "未抽取")}</small>
       </div>
     </div>
+  `;
+}
+
+function openBatchTaskEdit(row) {
+  state.batchTaskEditDraft = {
+    rowId: row.id,
+    title: batchImportTitle(row),
+    description: batchImportDescription(row),
+    sceneL1: batchImportSceneL1(row),
+    sceneL2: batchImportSceneL2(row),
+    sop: batchImportSop(row),
+    materialSelections: cloneBatchMaterialSelections(row),
+  };
+  state.batchTaskMaterialQuery = "";
+  state.batchTaskEditSubmitted = false;
+}
+
+function saveBatchTaskEdit(rowId) {
+  const row = batchImportRowById(rowId);
+  if (!row) return;
+  state.batchTaskEditSubmitted = true;
+  const errors = batchTaskEditErrors();
+  if (Object.values(errors).some(Boolean)) {
+    render();
+    return;
+  }
+  state.batchImportRowOverrides[row.id] = {
+    ...batchImportOverride(row),
+    title: state.batchTaskEditDraft.title.trim(),
+    description: state.batchTaskEditDraft.description.trim(),
+    sceneL1: state.batchTaskEditDraft.sceneL1.trim() || "家庭",
+    sceneL2: state.batchTaskEditDraft.sceneL2.trim() || "待确认",
+    sop: state.batchTaskEditDraft.sop.trim(),
+    materialSelections: batchTaskMaterialSelections().map((selection) => ({
+      key: selection.key,
+      type: selection.type,
+      materialId: selection.materialId || "",
+      name: selection.name || "",
+      quantity: String(Math.max(1, Number.parseInt(selection.quantity, 10) || 1)),
+      neededBy: selection.neededBy || "2026-05-23T10:00",
+      spec: selection.spec || "",
+      ready: selection.type === "existing" ? true : selection.ready === true,
+    })),
+  };
+  state.batchTaskEditDraft = batchTaskEditDraftDefaults();
+  state.batchTaskMaterialQuery = "";
+  state.batchTaskEditSubmitted = false;
+  log(`${batchImportTitle(row)} 已更新，任务明细表已同步。`);
+}
+
+function renderBatchTaskEditPanel(row) {
+  const draft = state.batchTaskEditDraft;
+  const errors = batchTaskEditErrors(draft);
+  return `
+    <aside class="task-pool-detail-panel task-edit-panel batch-task-edit-panel" aria-label="编辑导入任务">
+      <div class="task-pool-detail-head">
+        <span class="${badgeClass("待处理")}">编辑导入任务</span>
+        <h4>${escapeHtml(batchImportTitle(batchImportRowById(row.id) ?? row))}</h4>
+        <small>#${escapeHtml(row.id)}</small>
+      </div>
+      <div class="task-form-grid batch-task-edit-grid">
+        <label class="${state.batchTaskEditSubmitted && errors.title ? "invalid" : ""}"><span>${requiredLabel("任务名称")}</span>
+          <input data-action="batch-task-edit-field" data-field="title" value="${escapeAttr(draft.title)}" />
+          ${batchTaskFieldError(errors, "title")}
+        </label>
+        <label><span>一级域</span>
+          <input data-action="batch-task-edit-field" data-field="sceneL1" value="${escapeAttr(draft.sceneL1)}" />
+        </label>
+        <label><span>二级域</span>
+          <input data-action="batch-task-edit-field" data-field="sceneL2" value="${escapeAttr(draft.sceneL2)}" />
+        </label>
+        <label class="wide ${state.batchTaskEditSubmitted && errors.description ? "invalid" : ""}"><span>${requiredLabel("任务描述")}</span>
+          <textarea data-action="batch-task-edit-field" data-field="description">${escapeHtml(draft.description)}</textarea>
+          ${batchTaskFieldError(errors, "description")}
+        </label>
+        <div class="wide">
+          ${renderBatchTaskMaterialPicker(errors)}
+        </div>
+        <label class="wide">SOP
+          <textarea data-action="batch-task-edit-field" data-field="sop" placeholder="选填：采集步骤、镜头要求、失败判定等">${escapeHtml(draft.sop)}</textarea>
+        </label>
+      </div>
+      <div class="action-row">
+        <button data-action="save-batch-task-edit" data-id="${escapeAttr(row.id)}">保存任务</button>
+        <button class="secondary" data-action="cancel-batch-task-edit">取消</button>
+      </div>
+    </aside>
   `;
 }
 
@@ -2561,6 +2926,7 @@ function renderTaskPoolDetail(row, options = {}) {
       </aside>
     `;
   }
+  if (row.batchImportPreview && state.batchTaskEditDraft.rowId === row.id) return renderBatchTaskEditPanel(row);
   const materialEditOpen = state.taskMaterialEditDraft.rowId === row.id;
   if (materialEditOpen) return renderTaskEditPanel(row);
   const readiness = taskPoolReadiness(row);
@@ -2568,6 +2934,9 @@ function renderTaskPoolDetail(row, options = {}) {
   const materialReady = taskPoolMaterialReady(row);
   const metrics = taskPoolEffectiveMetrics(row);
   const taskUnavailable = taskPoolTaskStatus(row) === "不可用";
+  const batchPreviewActions = row.batchImportPreview
+    ? `<div class="action-row"><button class="secondary" data-action="open-batch-task-edit" data-id="${escapeAttr(row.id)}">编辑任务</button></div>`
+    : "";
   const metaItems = row.batchImportPreview
     ? [
       ["一级域", row.sceneL1 || "家庭"],
@@ -2610,7 +2979,7 @@ function renderTaskPoolDetail(row, options = {}) {
       ${showActions ? `<div class="action-row">
         <button class="secondary" data-action="open-task-material-edit" data-id="${escapeAttr(row.id)}">编辑任务</button>
         <button class="danger-action" data-action="mark-task-unavailable" data-id="${escapeAttr(row.id)}" ${taskUnavailable ? "disabled" : ""}>${taskUnavailable ? "已标记不可用" : "标记为不可用"}</button>
-      </div>` : ""}
+      </div>` : batchPreviewActions}
     </aside>
   `;
 }
@@ -7619,6 +7988,9 @@ app.addEventListener("change", (event) => {
   if (target?.dataset?.action === "task-material-edit-input") {
     state.taskMaterialEditDraft[target.dataset.field] = target.value;
   }
+  if (target?.dataset?.action === "batch-task-edit-field") {
+    updateBatchTaskEditDraft(target.dataset.field, target.value);
+  }
   render();
 });
 
@@ -7657,6 +8029,28 @@ app.addEventListener("input", (event) => {
     if (composing) return;
     render();
     restoreRenderedInput('[data-action="single-task-material-query"]', target.value);
+    return;
+  } else if (target?.dataset?.action === "batch-task-edit-field") {
+    updateBatchTaskEditDraft(target.dataset.field, target.value);
+    if (composing) return;
+    if (state.batchTaskEditSubmitted) {
+      render();
+      restoreRenderedInput(`[data-action="batch-task-edit-field"][data-field="${target.dataset.field}"]`, target.value);
+    }
+    return;
+  } else if (target?.dataset?.action === "batch-task-material-selection") {
+    updateBatchTaskMaterialSelection(target.dataset.key, target.dataset.field, target.value);
+    if (composing) return;
+    if (state.batchTaskEditSubmitted) {
+      render();
+      restoreRenderedInput(`[data-action="batch-task-material-selection"][data-key="${target.dataset.key}"][data-field="${target.dataset.field}"]`, target.value);
+    }
+    return;
+  } else if (target?.dataset?.action === "batch-task-material-query") {
+    state.batchTaskMaterialQuery = target.value;
+    if (composing) return;
+    render();
+    restoreRenderedInput('[data-action="batch-task-material-query"]', target.value);
     return;
   } else if (target?.dataset?.action === "task-pool-query") {
     state.taskPoolQuery = target.value;
@@ -7866,6 +8260,16 @@ app.addEventListener("click", (event) => {
     state.batchImportGroup = id;
     state.selectedBatchImportRowId = batchImportFilteredRows()[0]?.id ?? "";
   }
+  if (action === "open-batch-task-edit") {
+    const row = batchImportRowById(id);
+    if (row) openBatchTaskEdit(row);
+  }
+  if (action === "save-batch-task-edit") saveBatchTaskEdit(id);
+  if (action === "cancel-batch-task-edit") {
+    state.batchTaskEditDraft = batchTaskEditDraftDefaults();
+    state.batchTaskMaterialQuery = "";
+    state.batchTaskEditSubmitted = false;
+  }
   if (action === "confirm-batch-import") {
     const readyCount = batchImportRowsForSheet().filter((row) => batchRowGroup(row) === "ready").length;
     const materialCount = batchImportRowsForSheet().filter((row) => batchRowGroup(row) === "material").length;
@@ -7906,6 +8310,41 @@ app.addEventListener("click", (event) => {
   if (action === "clear-single-task-material") {
     state.singleTaskDraft.materialSelections = [];
     state.singleTaskMaterialQuery = "";
+  }
+  if (action === "select-batch-task-material") {
+    const material = state.materials.find((item) => item.id === id);
+    if (material) {
+      const selections = batchTaskMaterialSelections();
+      if (!selections.some((selection) => selection.type === "existing" && selection.materialId === material.id)) {
+        selections.push({
+          key: `batch-existing-${material.id}`,
+          type: "existing",
+          materialId: material.id,
+          name: material.name,
+          quantity: "1",
+          ready: true,
+        });
+      }
+      state.batchTaskMaterialQuery = "";
+    }
+  }
+  if (action === "select-new-batch-task-material") {
+    const materialName = (target.dataset.name || state.batchTaskMaterialQuery).trim();
+    if (materialName) {
+      batchTaskMaterialSelections().push({
+        key: `batch-new-${Date.now()}-${batchTaskMaterialSelections().length}`,
+        type: "new",
+        name: materialName,
+        quantity: "1",
+        neededBy: "2026-05-23T10:00",
+        spec: "",
+        ready: false,
+      });
+      state.batchTaskMaterialQuery = "";
+    }
+  }
+  if (action === "remove-batch-task-material-selection") {
+    state.batchTaskEditDraft.materialSelections = batchTaskMaterialSelections().filter((selection) => selection.key !== target.dataset.key);
   }
   if (action === "set-review-mode") state.annotationMode = id;
   if (action === "set-task-ops-tab" && canAccessTaskOpsTab(id)) state.taskOpsTab = id;

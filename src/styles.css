@@ -2688,6 +2688,20 @@ main {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.batch-task-edit-panel .task-form-grid,
+.batch-task-edit-panel .new-material-request-grid {
+  grid-template-columns: 1fr;
+}
+
+.batch-task-edit-panel .selected-material-detail {
+  grid-template-columns: 86px minmax(0, 1fr);
+}
+
+.batch-task-edit-panel .selected-material-remove {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
 .muted-block {
   background: var(--panel-soft);
 }
