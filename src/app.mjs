@@ -8219,14 +8219,15 @@ app.addEventListener("drop", (event) => {
 
 document.addEventListener("keydown", (event) => {
   if (!["ArrowUp", "ArrowDown"].includes(event.key)) return;
-  if (event.target?.closest?.("input, textarea, select, button, [contenteditable='true']")) return;
   if (app.querySelector(".batch-import-workbench")) {
+    if (event.target?.closest?.("input, textarea, select, [contenteditable='true']")) return;
     const moved = moveSelectedBatchImportRow(event.key === "ArrowDown" ? 1 : -1);
     if (!moved) return;
     event.preventDefault();
     renderPreservingMainScroll(scrollSelectedBatchImportRowIntoView);
     return;
   }
+  if (event.target?.closest?.("input, textarea, select, button, [contenteditable='true']")) return;
   if (!app.querySelector(".task-pool-main")) return;
   const moved = moveSelectedTaskPoolRow(event.key === "ArrowDown" ? 1 : -1);
   if (!moved) return;
