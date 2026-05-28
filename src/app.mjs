@@ -409,7 +409,6 @@ const state = {
   selectedTaskPoolRowId: "30001",
   batchImportSheet: "已分配A",
   batchImportGroup: "all",
-  selectedBatchImportRowId: "vn-import-000001",
   taskImportFileName: "",
   singleTaskDraft: {
     id: "",
@@ -1917,15 +1916,10 @@ function renderSingleTaskEntry(ctx) {
 function renderBatchTaskImportPage(ctx) {
   const selectedSheet = taskWorkbookImportSheets.find((sheet) => sheet.name === state.batchImportSheet) ?? taskWorkbookImportSheets.find((sheet) => sheet.type === "task");
   const rows = batchImportFilteredRows();
-  const selectedRow = rows.find((row) => row.id === state.selectedBatchImportRowId) ?? rows[0] ?? null;
   const sheetRows = batchImportRowsForSheet();
   const counts = batchImportGroupCounts(sheetRows);
   const totalTaskRows = taskWorkbookImportSheets.filter((sheet) => sheet.type === "task").reduce((sum, sheet) => sum + sheet.rows, 0);
-  const importBlocker = counts.ready
-    ? ""
-    : counts.duration
-      ? "批量导入必须指定目标有效时长，缺失行不能导入。"
-      : "当前没有可直接导入的任务。";
+  const importBlocker = counts.ready ? "" : "当前没有可直接导入的任务。";
   return `
     <section class="batch-import-workbench">
       <div class="task-page-toolbar">
@@ -1938,7 +1932,7 @@ function renderBatchTaskImportPage(ctx) {
       <label class="upload-dropzone batch-import-dropzone" data-dropzone="batch-task-import">
         <input type="file" accept=".xlsx,.xls,.csv" data-action="task-import-input" />
         <span>拖拽 Excel 文件到这里，或点击选择文件</span>
-        <small>${state.taskImportFileName ? `当前文件：${escapeHtml(state.taskImportFileName)}` : "支持 .xlsx / .xls / .csv；批量导入必填：任务 ID、任务名称、任务描述、目标有效时长、物料。"}</small>
+        <small>${state.taskImportFileName ? `当前文件：${escapeHtml(state.taskImportFileName)}` : "支持 .xlsx / .xls / .csv；批量导入必填：任务 ID、任务名称、任务描述、物料；目标有效时长默认 0.5h。"}</small>
       </label>
       <div class="batch-import-layout">
         <article class="batch-preview-panel">
@@ -1965,14 +1959,12 @@ function renderBatchTaskImportPage(ctx) {
           <div class="batch-preview-table" role="table" aria-label="批量导入预览">
             <div class="batch-preview-head" role="row">
               <span>状态</span>
-              <span>来源</span>
               <span>任务</span>
               <span>目标有效时长</span>
               <span>描述</span>
               <span>物料</span>
-              <span>操作</span>
             </div>
-            ${rows.map((row) => renderBatchPreviewRow(row, selectedRow?.id)).join("") || empty("当前分组没有任务")}
+            ${rows.map((row) => renderBatchPreviewRow(row)).join("") || empty("当前分组没有任务")}
           </div>
           <div class="action-row">
             ${actionButton({ label: "确认导入可导入任务", action: "confirm-batch-import", permission: "decideCandidate", disabledReason: importBlocker })}
@@ -1988,7 +1980,6 @@ function renderBatchTaskImportPage(ctx) {
               ${taskWorkbookImportSheets.map((sheet) => renderBatchSheetCard(sheet)).join("")}
             </div>
           </article>
-          ${renderBatchImportDetail(selectedRow)}
         </aside>
       </div>
     </section>
@@ -2014,22 +2005,22 @@ function batchImportGroupCounts(rows) {
   };
 }
 
+const BATCH_IMPORT_EFFECTIVE_HOURS = 0.5;
+
 function batchRowTargetEffectiveHours(row) {
-  const value = Number.parseFloat(row.normalized?.targetEffectiveHours ?? row.targetEffectiveHours);
-  return Number.isFinite(value) && value > 0 ? value : 0;
+  return BATCH_IMPORT_EFFECTIVE_HOURS;
 }
 
 function batchRowMissingTargetEffectiveHours(row) {
-  return !batchRowTargetEffectiveHours(row);
+  return false;
 }
 
 function batchRowGroup(row) {
-  if (batchRowMissingTargetEffectiveHours(row)) return "duration";
   return row.group;
 }
 
 function batchRowFieldStatus(row) {
-  return batchRowMissingTargetEffectiveHours(row) ? "缺少目标有效时长" : row.fieldStatus;
+  return row.fieldStatus;
 }
 
 function batchSheetComputedStatus(sheet) {
@@ -2091,60 +2082,22 @@ function renderBatchGroupButton(id, label, count) {
   `;
 }
 
-function renderBatchPreviewRow(row, selectedId) {
+function renderBatchPreviewRow(row) {
   const targetEffectiveHours = batchRowTargetEffectiveHours(row);
   return `
-    <div class="batch-preview-row ${row.id === selectedId ? "selected" : ""}" role="row">
+    <div class="batch-preview-row" role="row">
       <span class="${badgeClass(batchGroupBadgeValue(batchRowGroup(row)))}">${escapeHtml(batchGroupLabel(batchRowGroup(row)))}</span>
-      <small>${escapeHtml(row.sourceSheet)} · 第 ${row.rowNumber} 行</small>
       <div class="task-row-main">
+        <small class="task-pool-task-id">${escapeHtml(row.normalized.taskId)}</small>
         <strong>${escapeHtml(row.normalized.title)}</strong>
-        <small>${escapeHtml(row.space)} · ${escapeHtml(row.normalized.taskId)}</small>
       </div>
-      <small class="${targetEffectiveHours ? "" : "field-error-inline"}">${targetEffectiveHours ? `${targetEffectiveHours} 小时` : "待补充"}</small>
+      <small>${targetEffectiveHours}h</small>
       <small>${escapeHtml(row.normalized.description)}</small>
       <div class="task-row-main">
         <span class="${badgeClass(row.materialStatus === "已匹配" ? "可用" : "待处理")}">${escapeHtml(row.materialStatus)}</span>
         <small>${escapeHtml(row.normalized.material || row.materialCandidates.join("、") || "未抽取")}</small>
       </div>
-      <button class="secondary" data-action="select-batch-import-row" data-id="${escapeAttr(row.id)}">详情</button>
     </div>
-  `;
-}
-
-function renderBatchImportDetail(row) {
-  if (!row) {
-    return `<aside class="batch-import-detail">${empty("选择一条任务查看详情")}</aside>`;
-  }
-  return `
-    <aside class="batch-import-detail" aria-label="导入任务详情">
-      <div class="task-pool-detail-head">
-        <span class="${badgeClass(batchGroupBadgeValue(row.group))}">${escapeHtml(batchGroupLabel(row.group))}</span>
-        <h4>${escapeHtml(row.normalized.title)}</h4>
-        <small>${escapeHtml(row.sourceSheet)} · 第 ${row.rowNumber} 行 · ${escapeHtml(row.normalized.taskId)}</small>
-      </div>
-      <dl class="compact-dl task-pool-detail-dl">
-        <div><dt>正式任务ID</dt><dd>${escapeHtml(row.normalized.taskId)}</dd></div>
-        <div><dt>场景</dt><dd>${escapeHtml(row.space)}</dd></div>
-        <div><dt>目标有效时长</dt><dd>${batchRowTargetEffectiveHours(row) ? `${batchRowTargetEffectiveHours(row)} 小时` : "待补充"}</dd></div>
-        <div><dt>字段状态</dt><dd>${escapeHtml(batchRowFieldStatus(row))}</dd></div>
-        <div><dt>物料状态</dt><dd>${escapeHtml(row.materialStatus)}</dd></div>
-      </dl>
-      ${batchRowMissingTargetEffectiveHours(row) ? `<div class="handoff-note">批量导入必须指定目标有效时长；补齐后才能进入可导入任务。</div>` : ""}
-      <div class="task-pool-detail-block">
-        <strong>任务描述</strong>
-        <p>${escapeHtml(row.normalized.description)}</p>
-      </div>
-      <div class="task-pool-detail-block">
-        <strong>物料候选</strong>
-        <p>${escapeHtml(row.materialCandidates.join("、") || "未抽取到候选物料")}</p>
-      </div>
-      <div class="task-pool-detail-block muted-block">
-        <strong>原始任务目标（不入正式字段）</strong>
-        <p>${escapeHtml(row.taskGoal)}</p>
-      </div>
-      ${row.duplicateHint ? `<div class="handoff-note">${escapeHtml(row.duplicateHint)}</div>` : ""}
-    </aside>
   `;
 }
 
@@ -7877,13 +7830,10 @@ app.addEventListener("click", (event) => {
   if (action === "set-batch-import-sheet") {
     state.batchImportSheet = id;
     state.batchImportGroup = "all";
-    state.selectedBatchImportRowId = batchImportRowsForSheet()[0]?.id ?? "";
   }
   if (action === "set-batch-import-group") {
     state.batchImportGroup = id;
-    state.selectedBatchImportRowId = batchImportFilteredRows()[0]?.id ?? "";
   }
-  if (action === "select-batch-import-row") state.selectedBatchImportRowId = id;
   if (action === "confirm-batch-import") {
     const readyCount = batchImportRowsForSheet().filter((row) => batchRowGroup(row) === "ready").length;
     const materialCount = batchImportRowsForSheet().filter((row) => batchRowGroup(row) === "material").length;

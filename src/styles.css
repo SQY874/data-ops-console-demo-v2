@@ -2463,8 +2463,7 @@ main {
 }
 
 .batch-sheet-panel,
-.batch-preview-panel,
-.batch-import-detail {
+.batch-preview-panel {
   display: grid;
   gap: 10px;
   min-width: 0;
@@ -2629,10 +2628,10 @@ main {
 .batch-preview-head,
 .batch-preview-row {
   display: grid;
-  grid-template-columns: 72px 84px minmax(126px, 1fr) minmax(76px, 0.58fr) minmax(150px, 1.16fr) minmax(105px, 0.75fr) 60px;
+  grid-template-columns: 72px minmax(156px, 0.95fr) 84px minmax(190px, 1.2fr) minmax(120px, 0.75fr);
   gap: 8px;
   align-items: center;
-  min-width: 0;
+  min-width: 760px;
 }
 
 .batch-preview-head {
@@ -2649,11 +2648,6 @@ main {
   background: #fff;
 }
 
-.batch-preview-row.selected {
-  border-color: var(--primary);
-  background: #edf5ef;
-}
-
 .batch-preview-row > small {
   color: var(--muted);
   font-size: 12px;
@@ -2661,23 +2655,9 @@ main {
   overflow-wrap: anywhere;
 }
 
-.batch-preview-row .field-error-inline {
-  color: var(--danger);
-  font-weight: 900;
-}
-
 .batch-preview-row .task-row-main strong,
 .batch-preview-row .task-row-main small {
   overflow-wrap: anywhere;
-}
-
-.batch-import-detail .task-pool-detail-head small,
-.batch-import-detail .compact-dl dd {
-  overflow-wrap: anywhere;
-}
-
-.batch-import-detail .task-pool-detail-dl {
-  grid-template-columns: 1fr;
 }
 
 .muted-block {
@@ -5137,8 +5117,7 @@ th {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .batch-side-panel,
-  .batch-import-detail {
+  .batch-side-panel {
     position: static;
   }
 

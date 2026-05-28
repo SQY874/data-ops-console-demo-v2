@@ -671,7 +671,7 @@ test("task management module contains complete task operations center demo", () 
   assert.ok(tasks.some((task) => task.collectionReadiness === "可采集"));
   assert.ok(tasks.some((task) => task.collectionReadiness === "不可采集"));
   assert.ok(taskDispatches.some((dispatch) => dispatch.status === "异常"));
-  ["单个任务录入", "批量任务导入", "拖拽 Excel 文件到这里，或点击选择文件", "mock/任务.xlsx", "mock/final_2000_tasks_v2.xlsx", "正式任务台账", "清空筛选", "Sheet 识别", "部分需处理", "缺有效时长", "待人工匹配物料", "需人工确认", "疑似重复", "确认导入可导入任务", "任务 ID", "任务名称", "任务描述", "目标有效时长", "任务物料", "创建新物料", "提交物料需求", "需要入库时间", "任务所需数量", "库存数量", "物料 ID", "物料图片", "编辑任务", "任务状态", "已采集小时数", "已采集有效时长", "标记为不可用", "重新上传任务操作视频", "物料图片待补充", "SOP", "批量导入必填：任务 ID、任务名称、任务描述、目标有效时长、物料", "请填写任务 ID", "请填写任务名称", "请填写任务描述", "请选择已有物料或创建新物料需求", "请填写大于 0 的任务所需数量"].forEach((label) => {
+  ["单个任务录入", "批量任务导入", "拖拽 Excel 文件到这里，或点击选择文件", "mock/任务.xlsx", "mock/final_2000_tasks_v2.xlsx", "正式任务台账", "清空筛选", "Sheet 识别", "部分需处理", "缺有效时长", "待人工匹配物料", "需人工确认", "疑似重复", "确认导入可导入任务", "任务 ID", "任务名称", "任务描述", "目标有效时长", "任务物料", "创建新物料", "提交物料需求", "需要入库时间", "任务所需数量", "库存数量", "物料 ID", "物料图片", "编辑任务", "任务状态", "已采集小时数", "已采集有效时长", "标记为不可用", "重新上传任务操作视频", "物料图片待补充", "SOP", "批量导入必填：任务 ID、任务名称、任务描述、物料；目标有效时长默认 0.5h", "请填写任务 ID", "请填写任务名称", "请填写任务描述", "请选择已有物料或创建新物料需求", "请填写大于 0 的任务所需数量"].forEach((label) => {
     assert.match(source, new RegExp(label));
   });
   assert.doesNotMatch(source, /required-field-note/);
@@ -684,7 +684,8 @@ test("task management module contains complete task operations center demo", () 
   assert.match(source, /function batchRowTargetEffectiveHours/);
   assert.match(source, /function batchRowMissingTargetEffectiveHours/);
   assert.match(source, /function batchRowGroup/);
-  assert.match(source, /批量导入必须指定目标有效时长/);
+  assert.match(source, /const BATCH_IMPORT_EFFECTIVE_HOURS = 0\.5/);
+  assert.match(source, /\$\{targetEffectiveHours\}h/);
   assert.doesNotMatch(source, /batch-field-panel/);
   ["抽取预览", "工位日历", "批量排期", "上传 Excel", "刷新状态", "编辑状态"].forEach((label) => {
     assert.doesNotMatch(vnHomeBlock, new RegExp(label));
@@ -732,7 +733,6 @@ test("task management module contains complete task operations center demo", () 
     "renderBatchSheetCard",
     "batchSheetComputedStatus",
     "renderBatchPreviewRow",
-    "renderBatchImportDetail",
     "batchImportFilteredRows",
     "batchImportGroupCounts",
     "renderTaskPoolSection",
@@ -813,7 +813,7 @@ test("task management module contains complete task operations center demo", () 
   assert.match(source, /action === "remove-single-task-material-selection"/);
   assert.match(source, /action === "set-batch-import-sheet"/);
   assert.match(source, /action === "set-batch-import-group"/);
-  assert.match(source, /action === "select-batch-import-row"/);
+  assert.doesNotMatch(source, /data-action="select-batch-import-row"/);
   assert.match(source, /action === "confirm-batch-import"/);
   assert.match(source, /data-dropzone="batch-task-import"/);
   assert.match(source, /zone\.dataset\.dropzone === "batch-task-import"/);
@@ -847,7 +847,6 @@ test("task management module contains complete task operations center demo", () 
   assert.match(styles, /batch-import-layout/);
   assert.match(styles, /batch-import-dropzone/);
   assert.match(styles, /batch-preview-table/);
-  assert.match(styles, /batch-import-detail/);
   assert.match(styles, /position: sticky/);
   assert.match(styles, /task-management-section/);
   assert.match(styles, /extraction-preview-table/);
