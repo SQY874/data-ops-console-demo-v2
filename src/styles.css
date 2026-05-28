@@ -2529,11 +2529,12 @@ main {
   position: sticky;
   top: 14px;
   display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
   gap: 12px;
   min-width: 0;
-  max-height: calc(100vh - 28px);
+  height: calc(100vh - 28px);
   padding-right: 2px;
-  overflow-y: auto;
+  overflow: hidden;
 }
 
 .batch-sheet-list {
@@ -2678,6 +2679,13 @@ main {
 
 .batch-side-panel .task-pool-detail-panel {
   position: static;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.batch-task-detail-card .task-pool-detail-dl {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .muted-block {
@@ -5069,6 +5077,17 @@ th {
   .ops-station-detail {
     position: static;
     max-height: none;
+  }
+
+  .batch-side-panel {
+    position: static;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .batch-side-panel .task-pool-detail-panel {
+    overflow: visible;
   }
 
   .kpi-grid,

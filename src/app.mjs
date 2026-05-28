@@ -2084,6 +2084,8 @@ function batchImportTaskPoolRow(row) {
     sop: row.normalized.sop,
     collectionStatus: "未采集",
     keepRecommendation: true,
+    sceneL1: "家庭",
+    sceneL2: row.space || row.sourceSheet || "待确认",
     targetEffectiveHours: BATCH_IMPORT_EFFECTIVE_HOURS,
     batchImportPreview: true,
     hasMaterialImage: false,
@@ -2566,8 +2568,19 @@ function renderTaskPoolDetail(row, options = {}) {
   const materialReady = taskPoolMaterialReady(row);
   const metrics = taskPoolEffectiveMetrics(row);
   const taskUnavailable = taskPoolTaskStatus(row) === "不可用";
+  const metaItems = row.batchImportPreview
+    ? [
+      ["一级域", row.sceneL1 || "家庭"],
+      ["二级域", row.sceneL2 || "待确认"],
+      ["有效时长", `${formatHours(metrics.current)}h / ${formatHours(metrics.target)}h`],
+    ]
+    : [
+      ["任务状态", taskPoolTaskStatus(row)],
+      ["已采集小时数", `${formatHours(metrics.current)}h`],
+      ["有效时长", `${formatHours(metrics.current)}h / ${formatHours(metrics.target)}h`],
+    ];
   return `
-    <aside class="task-pool-detail-panel" aria-label="任务详情">
+    <aside class="task-pool-detail-panel ${row.batchImportPreview ? "batch-task-detail-card" : ""}" aria-label="任务详情">
       <div class="task-pool-detail-head">
         <span class="${badgeClass(readiness)}">${escapeHtml(readiness)}</span>
         ${collectionStatus !== readiness ? `<span class="${badgeClass(collectionStatus)}">${escapeHtml(collectionStatus)}</span>` : ""}
@@ -2575,9 +2588,7 @@ function renderTaskPoolDetail(row, options = {}) {
         <small>#${escapeHtml(row.id)}</small>
       </div>
       <dl class="compact-dl task-pool-detail-dl">
-        <div><dt>任务状态</dt><dd>${escapeHtml(taskPoolTaskStatus(row))}</dd></div>
-        <div><dt>已采集小时数</dt><dd>${formatHours(metrics.current)}h</dd></div>
-        <div><dt>有效时长</dt><dd>${formatHours(metrics.current)}h / ${formatHours(metrics.target)}h</dd></div>
+        ${metaItems.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}
       </dl>
       <div class="task-pool-detail-block">
         <strong>标准描述</strong>
