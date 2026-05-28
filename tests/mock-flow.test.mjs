@@ -777,6 +777,12 @@ test("task management module contains complete task operations center demo", () 
   assert.match(source, /taskPoolSortKey: "task"/);
   assert.match(source, /if \(key === "task"\) return Number\.parseInt\(row\.id, 10\) \|\| row\.id/);
   assert.match(source, /class="task-pool-task-id"/);
+  assert.match(source, /function moveSelectedTaskPoolRow/);
+  assert.match(source, /function scrollSelectedTaskPoolRowIntoView/);
+  assert.match(source, /document\.addEventListener\("keydown"/);
+  assert.match(source, /"ArrowUp", "ArrowDown"/);
+  assert.match(source, /metricCard\("全部任务", counts\.total, ""\)/);
+  assert.match(source, /\$\{hint \? `<small>\$\{hint\}<\/small>` : ""\}/);
   assert.match(source, /action === "select-task-pool-row"/);
   assert.match(source, /data-task-pool-row-id/);
   assert.match(source, /action === "mark-task-unavailable"/);
@@ -833,6 +839,7 @@ test("task management module contains complete task operations center demo", () 
   assert.match(styles, /not-ready/);
   assert.match(styles, /task-pool-material-inline/);
   assert.match(styles, /task-pool-task-id/);
+  assert.match(styles, /task-pool-ledger-summary \.metric-card/);
   assert.match(styles, /task-edit-panel/);
   assert.match(styles, /task-edit-video-dropzone/);
   assert.match(styles, /task-pool-effective-progress/);

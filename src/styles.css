@@ -1949,6 +1949,17 @@ main {
   gap: 10px;
 }
 
+.task-pool-ledger-summary .metric-card {
+  gap: 5px;
+  min-height: 0;
+  padding: 10px 12px;
+}
+
+.task-pool-ledger-summary .metric-card strong {
+  font-size: 28px;
+  line-height: 1.05;
+}
+
 .task-pool-ledger-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);

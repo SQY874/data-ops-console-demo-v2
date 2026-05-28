@@ -2421,6 +2421,27 @@ function resetTaskPoolFilters() {
   state.taskPoolSopFilter = "all";
 }
 
+function moveSelectedTaskPoolRow(offset) {
+  const rows = taskPoolFilteredRows();
+  if (!rows.length) return false;
+  const currentIndex = rows.findIndex((row) => row.id === state.selectedTaskPoolRowId);
+  const nextIndex = currentIndex === -1
+    ? 0
+    : Math.max(0, Math.min(rows.length - 1, currentIndex + offset));
+  if (nextIndex === currentIndex) return false;
+  state.selectedTaskPoolRowId = rows[nextIndex].id;
+  state.taskMaterialEditDraft = taskEditDraftDefaults();
+  return true;
+}
+
+function scrollSelectedTaskPoolRowIntoView() {
+  requestAnimationFrame(() => {
+    const selectedRow = Array.from(app.querySelectorAll("[data-task-pool-row-id]"))
+      .find((row) => row.dataset.taskPoolRowId === state.selectedTaskPoolRowId);
+    selectedRow?.scrollIntoView({ block: "nearest" });
+  });
+}
+
 function renderTaskPoolHeader(key, label, control = "") {
   const active = state.taskPoolSortKey === key;
   const sortLabel = active ? (state.taskPoolSortDir === "asc" ? "升序" : "降序") : "排序";
@@ -2447,11 +2468,11 @@ function renderTaskPoolLedger() {
   return `
     <section class="task-pool-standalone task-pool-main" aria-label="任务池">
       <div class="task-pool-ledger-summary">
-        ${metricCard("全部任务", counts.total, "Excel 可采任务")}
-        ${metricCard("已采集", filteredCounts.collected, "筛选结果内")}
-        ${metricCard("未采集", filteredCounts.pending, "筛选结果内", filteredCounts.pending ? "attention" : "")}
-        ${metricCard("缺物料", filteredCounts.missingMaterial, "筛选结果内", filteredCounts.missingMaterial ? "attention" : "")}
-        ${metricCard("缺SOP", filteredCounts.missingSop, "需要补齐规范", filteredCounts.missingSop ? "attention" : "")}
+        ${metricCard("全部任务", counts.total, "")}
+        ${metricCard("已采集", filteredCounts.collected, "")}
+        ${metricCard("未采集", filteredCounts.pending, "", filteredCounts.pending ? "attention" : "")}
+        ${metricCard("缺物料", filteredCounts.missingMaterial, "", filteredCounts.missingMaterial ? "attention" : "")}
+        ${metricCard("缺SOP", filteredCounts.missingSop, "", filteredCounts.missingSop ? "attention" : "")}
       </div>
       <div class="task-pool-ledger-layout">
         <article class="task-pool-ledger-panel">
@@ -6099,7 +6120,7 @@ function metricCard(label, value, hint, extraClass = "") {
     <article class="metric-card ${extraClass}">
       <span>${label}</span>
       <strong>${value}</strong>
-      <small>${hint}</small>
+      ${hint ? `<small>${hint}</small>` : ""}
     </article>
   `;
 }
@@ -7724,6 +7745,17 @@ app.addEventListener("drop", (event) => {
   if (zone.dataset.dropzone === "task-edit-video") handleTaskEditVideoFiles(zone.dataset.rowId, event.dataTransfer.files);
   if (zone.dataset.dropzone === "batch-task-import") simulateTaskImport(event.dataTransfer.files);
   render();
+});
+
+document.addEventListener("keydown", (event) => {
+  if (!["ArrowUp", "ArrowDown"].includes(event.key)) return;
+  if (!app.querySelector(".task-pool-main")) return;
+  if (event.target?.closest?.("input, textarea, select, button, [contenteditable='true']")) return;
+  const moved = moveSelectedTaskPoolRow(event.key === "ArrowDown" ? 1 : -1);
+  if (!moved) return;
+  event.preventDefault();
+  render();
+  scrollSelectedTaskPoolRowIntoView();
 });
 
 app.addEventListener("click", (event) => {
