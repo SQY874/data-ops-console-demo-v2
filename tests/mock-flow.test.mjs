@@ -671,7 +671,7 @@ test("task management module contains complete task operations center demo", () 
   assert.ok(tasks.some((task) => task.collectionReadiness === "可采集"));
   assert.ok(tasks.some((task) => task.collectionReadiness === "不可采集"));
   assert.ok(taskDispatches.some((dispatch) => dispatch.status === "异常"));
-  ["单个任务录入", "批量任务导入", "拖拽 Excel 文件到这里，或点击选择文件", "mock/任务.xlsx", "mock/final_2000_tasks_v2.xlsx", "正式任务台账", "清空筛选", "Sheet 识别", "部分需处理", "缺有效时长", "待人工匹配物料", "需人工确认", "疑似重复", "确认导入可导入任务", "任务 ID", "任务名称", "任务描述", "目标有效时长", "任务物料", "创建新物料", "提交物料需求", "需要入库时间", "编辑任务", "任务状态", "已采集小时数", "已采集有效时长", "标记为不可用", "重新上传任务操作视频", "物料图片待补充", "SOP", "批量导入必填：任务 ID、任务名称、任务描述、目标有效时长、物料", "请填写任务 ID", "请填写任务名称", "请填写任务描述", "请选择已有物料或创建新物料需求"].forEach((label) => {
+  ["单个任务录入", "批量任务导入", "拖拽 Excel 文件到这里，或点击选择文件", "mock/任务.xlsx", "mock/final_2000_tasks_v2.xlsx", "正式任务台账", "清空筛选", "Sheet 识别", "部分需处理", "缺有效时长", "待人工匹配物料", "需人工确认", "疑似重复", "确认导入可导入任务", "任务 ID", "任务名称", "任务描述", "目标有效时长", "任务物料", "创建新物料", "提交物料需求", "需要入库时间", "任务所需数量", "库存数量", "物料 ID", "物料图片", "编辑任务", "任务状态", "已采集小时数", "已采集有效时长", "标记为不可用", "重新上传任务操作视频", "物料图片待补充", "SOP", "批量导入必填：任务 ID、任务名称、任务描述、目标有效时长、物料", "请填写任务 ID", "请填写任务名称", "请填写任务描述", "请选择已有物料或创建新物料需求", "请填写大于 0 的任务所需数量"].forEach((label) => {
     assert.match(source, new RegExp(label));
   });
   assert.doesNotMatch(source, /required-field-note/);
@@ -801,6 +801,10 @@ test("task management module contains complete task operations center demo", () 
   assert.match(source, /data-action="single-task-draft"/);
   assert.match(source, /data-action="single-task-material-query"/);
   assert.match(source, /const canShowResults = !selected && !hasNewMaterialRequest && Boolean\(query\)/);
+  assert.match(source, /selected-material-detail/);
+  assert.match(source, /selected-material-image/);
+  assert.match(source, /data-field="requestedMaterialQuantity"/);
+  assert.match(source, /requiredQuantity,/);
   assert.match(source, /action === "select-single-task-material"/);
   assert.match(source, /action === "select-new-single-task-material"/);
   assert.match(source, /action === "set-batch-import-sheet"/);

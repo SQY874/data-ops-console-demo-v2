@@ -1693,12 +1693,13 @@ function singleTaskErrors(draft = state.singleTaskDraft) {
   const requestedQuantity = Number.parseInt(draft.requestedMaterialQuantity, 10);
   const hasExistingMaterial = Boolean(draft.materialId);
   const hasNewMaterialRequest = Boolean(draft.requestedMaterialName.trim());
+  const hasMaterialSelection = hasExistingMaterial || hasNewMaterialRequest;
   return {
     id: draft.id.trim() ? "" : "请填写任务 ID",
     title: draft.title.trim() ? "" : "请填写任务名称",
     description: draft.description.trim() ? "" : "请填写任务描述",
     materialId: hasExistingMaterial || hasNewMaterialRequest ? "" : "请选择已有物料或创建新物料需求",
-    requestedMaterialQuantity: !hasNewMaterialRequest || (Number.isFinite(requestedQuantity) && requestedQuantity > 0) ? "" : "请填写大于 0 的需求数量",
+    requestedMaterialQuantity: !hasMaterialSelection || (Number.isFinite(requestedQuantity) && requestedQuantity > 0) ? "" : "请填写大于 0 的任务所需数量",
     materialNeededBy: !hasNewMaterialRequest || draft.materialNeededBy ? "" : "请填写需要入库时间",
   };
 }
@@ -1762,11 +1763,33 @@ function renderMaterialSearchPicker(ctx, errors) {
       </div>
       <input data-action="single-task-material-query" value="${escapeAttr(state.singleTaskMaterialQuery)}" placeholder="输入物料名称搜索或创建，例如 浅口陶瓷碗" />
       ${selected ? `
-        <div class="selected-material">
-          <span class="${badgeClass(materialRisk(selected) === "clear" ? "可用" : "待处理")}">${materialRisk(selected) === "clear" ? "可用" : "未就绪"}</span>
-          <strong>${escapeHtml(selected.name)}</strong>
-          <small>${escapeHtml(selected.id)} · ${escapeHtml(selected.specification)}</small>
-          <button class="secondary" data-action="clear-single-task-material">移除</button>
+        <div class="selected-material selected-material-detail">
+          <figure class="selected-material-image ${selected.imageUrl ? "has-image" : ""}">
+            <div>${selected.imageUrl ? "物料图片" : "物料图片待补充"}</div>
+            <figcaption>${escapeHtml(selected.imageUrl ? selected.imageUrl.replace("mock://materials/", "") : "暂无图片")}</figcaption>
+          </figure>
+          <div class="selected-material-body">
+            <div class="selected-material-title">
+              <span class="${badgeClass(materialRisk(selected) === "clear" ? "可用" : "待处理")}">${materialRisk(selected) === "clear" ? "可用" : "未就绪"}</span>
+              <strong>${escapeHtml(selected.name)}</strong>
+            </div>
+            <div class="selected-material-facts">
+              <div>
+                <span>物料 ID</span>
+                <strong>${escapeHtml(selected.id)}</strong>
+              </div>
+              <div>
+                <span>库存数量</span>
+                <strong>${selected.stockQuantity ?? 0}${escapeHtml(selected.unit ?? "件")}</strong>
+              </div>
+              <label class="selected-material-quantity">
+                <span>任务所需数量</span>
+                <input type="number" min="1" data-action="single-task-draft" data-field="requestedMaterialQuantity" value="${escapeAttr(draft.requestedMaterialQuantity)}" />
+                ${singleTaskFieldError(errors, "requestedMaterialQuantity")}
+              </label>
+            </div>
+          </div>
+          <button class="secondary selected-material-remove" data-action="clear-single-task-material">移除</button>
         </div>
       ` : ""}
       ${hasNewMaterialRequest ? `
@@ -6764,11 +6787,13 @@ function saveSingleTask() {
     scheduledDate: "",
   };
   if (draft.materialId) {
+    const requiredQuantity = Math.max(1, Number.parseInt(draft.requestedMaterialQuantity, 10) || 1);
     taskMaterialLinks.push({
       taskId: newTask.id,
       materialId: draft.materialId,
-      quantityPer100: 100,
-      lossFactor: 1.1,
+      requiredQuantity,
+      quantityPer100: requiredQuantity,
+      lossFactor: 1,
       reviewStatus: "approved",
       bindingVersion: 1,
       reviewReason: "任务新增时选择已有物料，系统自动生成关系。",
@@ -7848,6 +7873,7 @@ app.addEventListener("click", (event) => {
       state.singleTaskMaterialQuery = material.name;
       state.singleTaskDraft.requestedMaterialName = "";
       state.singleTaskDraft.requestedMaterialSpec = "";
+      state.singleTaskDraft.requestedMaterialQuantity ||= "1";
     }
   }
   if (action === "select-new-single-task-material") {
@@ -7864,6 +7890,7 @@ app.addEventListener("click", (event) => {
     state.singleTaskMaterialQuery = "";
     state.singleTaskDraft.requestedMaterialName = "";
     state.singleTaskDraft.requestedMaterialSpec = "";
+    state.singleTaskDraft.requestedMaterialQuantity = "1";
   }
   if (action === "set-review-mode") state.annotationMode = id;
   if (action === "set-task-ops-tab" && canAccessTaskOpsTab(id)) state.taskOpsTab = id;
