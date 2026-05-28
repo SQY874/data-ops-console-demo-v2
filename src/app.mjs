@@ -415,7 +415,6 @@ const state = {
     id: "",
     title: "",
     description: "",
-    targetEffectiveHours: "",
     materialId: "",
     requestedMaterialName: "",
     requestedMaterialSpec: "",
@@ -1679,7 +1678,6 @@ function resetSingleTaskDraft() {
     id: "",
     title: "",
     description: "",
-    targetEffectiveHours: "",
     materialId: "",
     requestedMaterialName: "",
     requestedMaterialSpec: "",
@@ -1692,7 +1690,6 @@ function resetSingleTaskDraft() {
 }
 
 function singleTaskErrors(draft = state.singleTaskDraft) {
-  const targetEffectiveHours = Number.parseFloat(draft.targetEffectiveHours);
   const requestedQuantity = Number.parseInt(draft.requestedMaterialQuantity, 10);
   const hasExistingMaterial = Boolean(draft.materialId);
   const hasNewMaterialRequest = Boolean(draft.requestedMaterialName.trim());
@@ -1700,8 +1697,7 @@ function singleTaskErrors(draft = state.singleTaskDraft) {
     id: draft.id.trim() ? "" : "请填写任务 ID",
     title: draft.title.trim() ? "" : "请填写任务名称",
     description: draft.description.trim() ? "" : "请填写任务描述",
-    targetEffectiveHours: Number.isFinite(targetEffectiveHours) && targetEffectiveHours > 0 ? "" : "请填写大于 0 的目标有效时长",
-    materialId: hasExistingMaterial || hasNewMaterialRequest ? "" : "请选择已有物料或填写新物料需求",
+    materialId: hasExistingMaterial || hasNewMaterialRequest ? "" : "请选择已有物料或创建新物料需求",
     requestedMaterialQuantity: !hasNewMaterialRequest || (Number.isFinite(requestedQuantity) && requestedQuantity > 0) ? "" : "请填写大于 0 的需求数量",
     materialNeededBy: !hasNewMaterialRequest || draft.materialNeededBy ? "" : "请填写需要入库时间",
   };
@@ -1747,18 +1743,29 @@ function materialSearchResults(ctx) {
     .slice(0, 8);
 }
 
+function materialSearchHasExactMatch(ctx, query = state.singleTaskMaterialQuery) {
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return true;
+  return ctx.projectMaterials.some((material) => [material.id, material.name]
+    .filter(Boolean)
+    .some((value) => String(value).trim().toLowerCase() === normalized));
+}
+
 function renderMaterialSearchPicker(ctx, errors) {
   const selected = ctx.projectMaterials.find((material) => material.id === state.singleTaskDraft.materialId);
   const results = materialSearchResults(ctx);
   const draft = state.singleTaskDraft;
   const hasNewMaterialRequest = Boolean(draft.requestedMaterialName.trim());
+  const query = state.singleTaskMaterialQuery.trim();
+  const canCreateMaterial = !selected && !hasNewMaterialRequest && query && !materialSearchHasExactMatch(ctx, query);
+  const canShowResults = !selected && !hasNewMaterialRequest;
   return `
     <div class="material-search-picker ${state.singleTaskSubmitted && errors.materialId ? "invalid" : ""}">
       <div class="material-search-head">
         <span>${requiredLabel("任务物料")}</span>
-        <small>优先选择已有物料；找不到时填写新物料需求，系统流转给物料采购员。</small>
+        <small>搜索选择已有物料；没有命中时创建物料需求。</small>
       </div>
-      <input data-action="single-task-material-query" value="${escapeAttr(state.singleTaskMaterialQuery)}" placeholder="输入关键词搜索物料，例如 桌面、收纳盒、mat-vn-002" />
+      <input data-action="single-task-material-query" value="${escapeAttr(state.singleTaskMaterialQuery)}" placeholder="输入物料名称搜索或创建，例如 浅口陶瓷碗" />
       ${selected ? `
         <div class="selected-material">
           <span class="${badgeClass(materialRisk(selected) === "clear" ? "可用" : "待处理")}">${materialRisk(selected) === "clear" ? "可用" : "未就绪"}</span>
@@ -1767,19 +1774,37 @@ function renderMaterialSearchPicker(ctx, errors) {
           <button class="secondary" data-action="clear-single-task-material">移除</button>
         </div>
       ` : ""}
+      ${hasNewMaterialRequest ? `
+        <div class="selected-material new-material-selection">
+          <span class="${badgeClass("待处理")}">创建新物料</span>
+          <strong>${escapeHtml(draft.requestedMaterialName)}</strong>
+          <small>提交物料需求给物料采购员</small>
+          <button class="secondary" data-action="clear-single-task-material">移除</button>
+        </div>
+      ` : ""}
       ${singleTaskFieldError(errors, "materialId")}
-      <div class="material-search-results">
-        ${results.map((material) => `
-          <button class="${material.id === state.singleTaskDraft.materialId ? "selected" : ""}" data-action="select-single-task-material" data-id="${escapeAttr(material.id)}">
-            <span class="${badgeClass(materialRisk(material) === "clear" ? "可用" : "待处理")}">${materialRisk(material) === "clear" ? "可用" : "未就绪"}</span>
-            <strong>${escapeHtml(material.name)}</strong>
-            <small>${escapeHtml(material.id)} · ${escapeHtml(material.specification)}</small>
-          </button>
-        `).join("") || `<div class="empty-state">没有匹配物料，可以在下方登记新物料需求。</div>`}
-      </div>
-      <div class="new-material-request ${hasNewMaterialRequest ? "active" : ""}">
+      ${canShowResults ? `
+        <div class="material-search-results">
+          ${results.map((material) => `
+            <button data-action="select-single-task-material" data-id="${escapeAttr(material.id)}">
+              <span class="${badgeClass(materialRisk(material) === "clear" ? "可用" : "待处理")}">${materialRisk(material) === "clear" ? "可用" : "未就绪"}</span>
+              <strong>${escapeHtml(material.name)}</strong>
+              <small>${escapeHtml(material.id)} · ${escapeHtml(material.specification)}</small>
+            </button>
+          `).join("")}
+          ${canCreateMaterial ? `
+            <button class="create-material-option" data-action="select-new-single-task-material" data-name="${escapeAttr(query)}">
+              <span class="${badgeClass("待处理")}">创建新物料</span>
+              <strong>${escapeHtml(query)}</strong>
+              <small>提交物料需求</small>
+            </button>
+          ` : ""}
+          ${results.length || canCreateMaterial ? "" : `<div class="empty-state">输入物料名称后显示可选物料。</div>`}
+        </div>
+      ` : ""}
+      ${hasNewMaterialRequest ? `<div class="new-material-request active">
         <div class="material-search-head">
-          <span>新物料需求</span>
+          <span>提交物料需求</span>
           <small>任务可以先入池；物料采购员会在物料台账看到采购和入库截止时间。</small>
         </div>
         <div class="new-material-request-grid">
@@ -1800,7 +1825,7 @@ function renderMaterialSearchPicker(ctx, errors) {
           </label>
         </div>
         ${hasNewMaterialRequest ? `<div class="handoff-note">保存后生成“待采购物料”需求，物料采购员负责采购和拍照入库。</div>` : ""}
-      </div>
+      </div>` : ""}
     </div>
   `;
 }
@@ -1811,7 +1836,7 @@ function renderTaskManagementHome(ctx) {
       <div class="task-entry-grid">
         <button class="task-entry-button" data-action="set-task-management-page" data-page="single">
           <span>单个任务录入</span>
-          <small>填写任务 ID、名称、描述、目标有效时长、物料和可选 SOP。</small>
+          <small>填写任务 ID、名称、描述、物料和可选 SOP。</small>
         </button>
         <button class="task-entry-button" data-action="set-task-management-page" data-page="batch">
           <span>批量任务导入</span>
@@ -1840,7 +1865,6 @@ function renderSingleTaskEntry(ctx) {
         <div class="task-form-grid">
           <label class="${state.singleTaskSubmitted && errors.id ? "invalid" : ""}"><span>${requiredLabel("任务 ID")}</span><input data-action="single-task-draft" data-field="id" value="${escapeAttr(draft.id)}" placeholder="例如 task-vn-new-001" />${singleTaskFieldError(errors, "id")}</label>
           <label class="${state.singleTaskSubmitted && errors.title ? "invalid" : ""}"><span>${requiredLabel("任务名称")}</span><input data-action="single-task-draft" data-field="title" value="${escapeAttr(draft.title)}" placeholder="例如 打开面霜罐外盖" />${singleTaskFieldError(errors, "title")}</label>
-          <label class="target-effective-hours-field ${state.singleTaskSubmitted && errors.targetEffectiveHours ? "invalid" : ""}"><span>${requiredLabel("目标有效时长（小时）")}</span><input type="number" min="0.1" step="0.1" data-action="single-task-draft" data-field="targetEffectiveHours" value="${escapeAttr(draft.targetEffectiveHours)}" placeholder="必填，例如 3.5" /><small>采集结果需要达到的有效视频时长，单位小时。</small>${singleTaskFieldError(errors, "targetEffectiveHours")}</label>
           <label class="wide ${state.singleTaskSubmitted && errors.description ? "invalid" : ""}"><span>${requiredLabel("任务描述")}</span><textarea data-action="single-task-draft" data-field="description" placeholder="描述动作、起止状态、采集目标和注意事项">${escapeHtml(draft.description)}</textarea>${singleTaskFieldError(errors, "description")}</label>
           <div class="wide">
             ${renderMaterialSearchPicker(ctx, errors)}
@@ -1850,7 +1874,7 @@ function renderSingleTaskEntry(ctx) {
           </label>
         </div>
         <div class="required-field-note">
-          <span>必填：任务 ID、任务名称、任务描述、目标有效时长、已有物料或新物料需求</span>
+          <span>必填：任务 ID、任务名称、任务描述、已有物料或提交物料需求</span>
           <span>选填：SOP</span>
         </div>
         <div class="action-row">
@@ -2463,16 +2487,15 @@ function renderTaskPoolFilterSelect(field, options, selectedValue) {
 function renderTaskPoolLedger() {
   const rows = taskPoolFilteredRows();
   const counts = taskPoolCounts(excelTaskPoolRows);
-  const filteredCounts = taskPoolCounts(rows);
   const selected = rows.find((row) => row.id === state.selectedTaskPoolRowId) ?? rows[0] ?? null;
   return `
     <section class="task-pool-standalone task-pool-main" aria-label="任务池">
       <div class="task-pool-ledger-summary">
         ${metricCard("全部任务", counts.total, "")}
-        ${metricCard("已采集", filteredCounts.collected, "")}
-        ${metricCard("未采集", filteredCounts.pending, "", filteredCounts.pending ? "attention" : "")}
-        ${metricCard("缺物料", filteredCounts.missingMaterial, "", filteredCounts.missingMaterial ? "attention" : "")}
-        ${metricCard("缺SOP", filteredCounts.missingSop, "", filteredCounts.missingSop ? "attention" : "")}
+        ${metricCard("已采集", counts.collected, "")}
+        ${metricCard("未采集", counts.pending, "", counts.pending ? "attention" : "")}
+        ${metricCard("缺物料", counts.missingMaterial, "", counts.missingMaterial ? "attention" : "")}
+        ${metricCard("缺SOP", counts.missingSop, "", counts.missingSop ? "attention" : "")}
       </div>
       <div class="task-pool-ledger-layout">
         <article class="task-pool-ledger-panel">
@@ -6734,7 +6757,6 @@ function saveSingleTask() {
     projectId: "vn-tabletop",
     title: draft.title.trim(),
     description: draft.description.trim(),
-    targetEffectiveHours: Number.parseFloat(draft.targetEffectiveHours),
     sop: draft.sop.trim(),
     sceneL1: "家庭",
     sceneL2: "桌面",
@@ -7610,7 +7632,13 @@ app.addEventListener("input", (event) => {
     }
     return;
   } else if (target?.dataset?.action === "single-task-material-query") {
+    const selected = state.materials.find((item) => item.id === state.singleTaskDraft.materialId);
     state.singleTaskMaterialQuery = target.value;
+    if (selected && target.value.trim() !== selected.name) state.singleTaskDraft.materialId = "";
+    if (state.singleTaskDraft.requestedMaterialName && target.value.trim() !== state.singleTaskDraft.requestedMaterialName.trim()) {
+      state.singleTaskDraft.requestedMaterialName = "";
+      state.singleTaskDraft.requestedMaterialSpec = "";
+    }
     if (composing) return;
     render();
     restoreRenderedInput('[data-action="single-task-material-query"]', target.value);
@@ -7832,9 +7860,20 @@ app.addEventListener("click", (event) => {
       state.singleTaskDraft.requestedMaterialSpec = "";
     }
   }
+  if (action === "select-new-single-task-material") {
+    const materialName = (target.dataset.name || state.singleTaskMaterialQuery).trim();
+    if (materialName) {
+      state.singleTaskDraft.materialId = "";
+      state.singleTaskDraft.requestedMaterialName = materialName;
+      state.singleTaskMaterialQuery = materialName;
+      state.singleTaskDraft.requestedMaterialQuantity ||= "1";
+    }
+  }
   if (action === "clear-single-task-material") {
     state.singleTaskDraft.materialId = "";
     state.singleTaskMaterialQuery = "";
+    state.singleTaskDraft.requestedMaterialName = "";
+    state.singleTaskDraft.requestedMaterialSpec = "";
   }
   if (action === "set-review-mode") state.annotationMode = id;
   if (action === "set-task-ops-tab" && canAccessTaskOpsTab(id)) state.taskOpsTab = id;

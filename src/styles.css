@@ -1821,19 +1821,6 @@ main {
   box-shadow: 0 0 0 2px rgba(181, 66, 54, 0.12);
 }
 
-.target-effective-hours-field {
-  padding: 10px;
-  border: 1px solid #b7d0bf;
-  border-radius: 8px;
-  background: #f7fbf8;
-}
-
-.target-effective-hours-field small {
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.35;
-}
-
 .field-error {
   color: var(--danger);
   font-size: 12px;
@@ -1904,6 +1891,11 @@ main {
   font-weight: 750;
 }
 
+.new-material-selection {
+  border-color: #e6cf92;
+  background: #fff8e7;
+}
+
 .material-search-results {
   display: grid;
   gap: 6px;
@@ -1929,6 +1921,11 @@ main {
 .material-search-results button.selected {
   border-color: var(--primary);
   background: #edf5ef;
+}
+
+.material-search-results button.create-material-option {
+  border-color: #d9b05f;
+  background: #fff8e7;
 }
 
 .material-search-results button small {
