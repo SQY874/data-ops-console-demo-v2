@@ -2113,7 +2113,12 @@ function taskPoolMaterialList(row) {
 }
 
 function taskPoolMaterialStatus(row) {
-  return state.taskMaterialOverrides[row.id]?.status ?? (taskPoolMaterialList(row) ? "已自动匹配物料" : "待人工匹配物料");
+  return state.taskMaterialOverrides[row.id]?.status ?? (taskPoolMaterialList(row) ? "物料 ready" : "物料未 ready");
+}
+
+function taskPoolMaterialReady(row) {
+  const status = taskPoolMaterialStatus(row);
+  return Boolean(taskPoolMaterialList(row)) && !status.includes("待");
 }
 
 function openTaskMaterialEdit(row) {
@@ -2281,10 +2286,10 @@ function renderTaskPoolLedger() {
     <section class="task-pool-standalone task-pool-main" aria-label="任务池">
       <div class="task-pool-ledger-summary">
         ${metricCard("全部任务", counts.total, "Excel 可采任务")}
-        ${metricCard("当前结果", rows.length, "受表头筛选影响", rows.length !== counts.total ? "attention" : "")}
         ${metricCard("已采集", filteredCounts.collected, "筛选结果内")}
         ${metricCard("未采集", filteredCounts.pending, "筛选结果内", filteredCounts.pending ? "attention" : "")}
-        ${metricCard("缺 SOP", filteredCounts.missingSop, "需要补齐规范", filteredCounts.missingSop ? "attention" : "")}
+        ${metricCard("缺物料", filteredCounts.missingMaterial, "筛选结果内", filteredCounts.missingMaterial ? "attention" : "")}
+        ${metricCard("缺SOP", filteredCounts.missingSop, "需要补齐规范", filteredCounts.missingSop ? "attention" : "")}
       </div>
       <div class="task-pool-ledger-layout">
         <article class="task-pool-ledger-panel">
@@ -2320,6 +2325,9 @@ function renderTaskPoolLedger() {
 
 function renderTaskPoolLedgerRow(row, selectedId) {
   const readiness = taskPoolReadiness(row);
+  const materialReady = taskPoolMaterialReady(row);
+  const materialText = taskPoolMaterialList(row) || "缺物料";
+  const materialStatus = materialReady ? "物料 ready" : "物料未 ready";
   return `
     <tr class="${row.id === selectedId ? "selected" : ""}">
       <td>
@@ -2332,8 +2340,8 @@ function renderTaskPoolLedgerRow(row, selectedId) {
       </td>
       <td class="task-pool-desc-cell">${escapeHtml(row.standardDescription || "未填写标准描述")}</td>
       <td class="task-pool-material-cell">
-        <span class="${badgeClass(taskPoolMaterialList(row) ? "可用" : "待处理")}">${escapeHtml(taskPoolMaterialStatus(row))}</span>
-        <small>${escapeHtml(taskPoolMaterialList(row) || "缺物料")}</small>
+        <span class="material-ready-dot ${materialReady ? "ready" : "not-ready"}" title="${escapeAttr(materialStatus)}" aria-label="${escapeAttr(materialStatus)}"></span>
+        <strong>${escapeHtml(materialText)}</strong>
       </td>
       <td><span class="${badgeClass(row.sop ? "可用" : "待处理")}">${row.sop ? "有 SOP" : "缺 SOP"}</span></td>
       <td>${escapeHtml(row.workstation || "未排工位")}</td>
@@ -2373,7 +2381,7 @@ function renderTaskPoolDetail(row) {
       <div class="task-pool-detail-block">
         <strong>物料清单</strong>
         <p>${escapeHtml(taskPoolMaterialList(row) || "缺物料")}</p>
-        <small>${escapeHtml(taskPoolMaterialStatus(row))}</small>
+        <small>${taskPoolMaterialReady(row) ? "物料 ready" : "物料未 ready"}</small>
       </div>
       ${materialEditOpen ? renderTaskMaterialEditForm(row) : ""}
       <div class="task-pool-detail-block">

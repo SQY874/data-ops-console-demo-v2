@@ -747,6 +747,13 @@ test("task management module contains complete task operations center demo", () 
     "retryUploadVerify",
     "reopenReview",
   ].forEach((symbol) => assert.match(source, new RegExp(symbol)));
+  assert.match(source, /function taskPoolMaterialReady/);
+  assert.match(source, /metricCard\("缺物料", filteredCounts\.missingMaterial/);
+  assert.match(source, /metricCard\("缺SOP", filteredCounts\.missingSop/);
+  assert.match(source, /material-ready-dot/);
+  assert.match(source, /物料 ready/);
+  assert.doesNotMatch(source, /已自动匹配物料/);
+  assert.doesNotMatch(source, /<span class="\$\{badgeClass\(taskPoolMaterialList\(row\) \? "可用" : "待处理"\)\}">\$\{escapeHtml\(taskPoolMaterialStatus\(row\)\)\}<\/span>/);
   assert.match(source, /reviewer: \["task-intake", "submissions", "annotation-review", "issues"\]/);
   assert.match(source, /任务管理员待审核/);
   assert.match(source, /任务管理员当前没有待审核候选任务/);
@@ -801,6 +808,8 @@ test("task management module contains complete task operations center demo", () 
   assert.match(styles, /task-management-section/);
   assert.match(styles, /extraction-preview-table/);
   assert.match(styles, /task-pool-table/);
+  assert.match(styles, /material-ready-dot/);
+  assert.match(styles, /not-ready/);
   assert.match(styles, /station-calendar-grid/);
   assert.match(styles, /calendar-drop-target/);
   assert.match(styles, /dragging-task/);

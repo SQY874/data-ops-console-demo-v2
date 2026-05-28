@@ -2121,6 +2121,37 @@ main {
   min-width: 0;
 }
 
+.task-pool-material-cell {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+
+.task-pool-material-cell strong {
+  min-width: 0;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.material-ready-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px rgba(47, 112, 77, 0.1);
+}
+
+.material-ready-dot.ready {
+  background: var(--success);
+}
+
+.material-ready-dot.not-ready {
+  background: var(--danger);
+  box-shadow: 0 0 0 3px rgba(169, 68, 58, 0.1);
+}
+
 .task-pool-task-cell strong {
   display: block;
   overflow: hidden;
