@@ -1868,6 +1868,11 @@ main {
   background: #edf5ef;
 }
 
+.single-task-material-stack {
+  display: grid;
+  gap: 8px;
+}
+
 .selected-material-detail {
   grid-template-columns: 94px minmax(0, 1fr) auto;
   align-items: stretch;
@@ -1962,6 +1967,15 @@ main {
   align-self: start;
 }
 
+.single-task-new-material-request .material-search-head {
+  align-items: start;
+}
+
+.single-task-new-material-request .material-search-head > div {
+  display: grid;
+  gap: 4px;
+}
+
 .selected-material strong,
 .selected-material small,
 .material-search-results button strong,
@@ -1976,11 +1990,6 @@ main {
   color: var(--muted);
   font-size: 12px;
   font-weight: 750;
-}
-
-.new-material-selection {
-  border-color: #e6cf92;
-  background: #fff8e7;
 }
 
 .material-search-results {
