@@ -490,6 +490,8 @@ const state = {
   opsScheduleAddTaskId: "",
   opsScheduleAddDate: "",
   opsScheduleAddShift: "白班",
+  opsScheduleRequestTab: "task-edit",
+  opsScheduleTaskEditDraft: null,
   fastWeekProjects: [],
   activityLog: ["已载入演示数据。"],
 };
@@ -900,6 +902,12 @@ function primarySchedulePlan(ctx) {
 }
 
 const scheduleShifts = ["白班", "夜班"];
+const opsScheduleRequestTabs = [
+  { id: "task-edit", label: "编辑任务内容" },
+  { id: "reschedule", label: "调整排期" },
+  { id: "add", label: "增加任务" },
+  { id: "remove", label: "移除排期" },
+];
 
 function isVnSchedulePlan(plan) {
   return plan?.projectId === "vn-tabletop";
@@ -1440,6 +1448,8 @@ function cancelOpsScheduleEditor() {
   state.opsScheduleAddTaskId = "";
   state.opsScheduleAddDate = "";
   state.opsScheduleAddShift = "白班";
+  state.opsScheduleRequestTab = "task-edit";
+  state.opsScheduleTaskEditDraft = null;
   log("已取消运营组长排期调整申请。");
 }
 
@@ -1453,6 +1463,93 @@ function updateOpsScheduleAddField(field, value) {
   if (field === "taskId") state.opsScheduleAddTaskId = value;
   if (field === "date") state.opsScheduleAddDate = value;
   if (field === "shift" && scheduleShifts.includes(value)) state.opsScheduleAddShift = value;
+}
+
+function opsScheduleTaskContentSource(task) {
+  const row = excelTaskRowByTaskId(task?.id);
+  return {
+    row,
+    title: row ? taskPoolTaskName(row) : task?.title ?? "",
+    description: row ? taskPoolDescription(row) : task?.standardDescription ?? task?.action ?? "",
+    materialList: row ? taskPoolMaterialList(row) : task?.materialList ?? scheduleTaskMaterialNames(task?.id, projectContext().projectMaterials),
+    sop: row ? taskPoolSop(row) : task?.sop ?? "",
+  };
+}
+
+function opsScheduleTaskEditDraftFromSelection(assignment, task) {
+  const source = opsScheduleTaskContentSource(task);
+  return {
+    assignmentId: assignment?.id ?? "",
+    taskId: task?.id ?? assignment?.taskId ?? "",
+    originalTitle: source.title,
+    originalDescription: source.description,
+    originalMaterialList: source.materialList,
+    originalSop: source.sop,
+    title: source.title,
+    description: source.description,
+    materialList: source.materialList,
+    sop: source.sop,
+    reason: "现场执行发现任务定义需要补充或修正，避免采集口径不一致。",
+    videoFiles: [],
+  };
+}
+
+function ensureOpsScheduleTaskEditDraft(assignment, task) {
+  if (!assignment || !task) {
+    state.opsScheduleTaskEditDraft = null;
+    return null;
+  }
+  if (state.opsScheduleTaskEditDraft?.assignmentId !== assignment.id) {
+    state.opsScheduleTaskEditDraft = opsScheduleTaskEditDraftFromSelection(assignment, task);
+  }
+  return state.opsScheduleTaskEditDraft;
+}
+
+function updateOpsScheduleTaskEditDraft(field, value) {
+  if (!state.opsScheduleTaskEditDraft) return;
+  state.opsScheduleTaskEditDraft[field] = value;
+}
+
+function opsScheduleMaterialChanged(draft = state.opsScheduleTaskEditDraft) {
+  if (!draft) return false;
+  return draft.materialList.trim() !== draft.originalMaterialList.trim();
+}
+
+function opsScheduleTaskEditChanges(draft = state.opsScheduleTaskEditDraft) {
+  if (!draft) return [];
+  return [
+    ["任务名称", draft.originalTitle, draft.title],
+    ["任务描述", draft.originalDescription, draft.description],
+    ["物料清单", draft.originalMaterialList, draft.materialList],
+    ["SOP", draft.originalSop, draft.sop],
+  ]
+    .filter(([, before, after]) => String(before ?? "").trim() !== String(after ?? "").trim())
+    .map(([label, before, after]) => `${label}：${before || "空"} -> ${after || "空"}`);
+}
+
+function handleOpsTaskEditVideoFiles(files) {
+  const draft = state.opsScheduleTaskEditDraft;
+  if (!draft || !files?.length) return;
+  const allFiles = Array.from(files);
+  const incoming = allFiles
+    .filter(isVideoFile)
+    .map((file) => ({
+      name: file.name || `ops-task-video-${Date.now()}.mp4`,
+      size: file.size || 0,
+      type: file.type || "video",
+    }));
+  if (!incoming.length) {
+    log("任务内容编辑申请只接收 MP4、MOV、MKV、M4V、AVI 或 WEBM。");
+    return;
+  }
+  draft.videoFiles = [...(draft.videoFiles ?? []), ...incoming];
+  const rejected = allFiles.length - incoming.length;
+  log(`已添加 ${incoming.length} 个任务操作视频到编辑申请${rejected ? `，跳过 ${rejected} 个非视频文件` : ""}。`);
+}
+
+function selectOpsScheduleRequestTab(tabId) {
+  if (!opsScheduleRequestTabs.some((tab) => tab.id === tabId)) return;
+  state.opsScheduleRequestTab = tabId;
 }
 
 function saveSchedulePlan(id) {
@@ -4823,7 +4920,7 @@ function opsScheduleAddTaskOptions(ctx, draft) {
 }
 
 function renderOpsScheduleRequestHistory(ctx) {
-  const scheduleRequestPrefixes = ["编辑现有任务排期待确认", "增加单个任务待确认", "移出排期待确认"];
+  const scheduleRequestPrefixes = ["任务内容编辑待确认", "调整排期待确认", "增加单个任务待确认", "移除排期待确认"];
   const requests = ctx.openIssues
     .filter((issue) => issue.owner === "任务管理员" && scheduleRequestPrefixes.some((prefix) => issue.summary.startsWith(prefix)))
     .slice(0, 5);
@@ -4843,6 +4940,158 @@ function renderOpsScheduleRequestHistory(ctx) {
   `;
 }
 
+function renderOpsScheduleRequestTabs(activeTab) {
+  return `
+    <div class="ops-request-tabs" role="tablist" aria-label="申请类型">
+      ${opsScheduleRequestTabs.map((tab) => `
+        <button class="${tab.id === activeTab ? "active" : ""}" type="button" role="tab" aria-selected="${tab.id === activeTab ? "true" : "false"}" data-action="ops-schedule-request-tab" data-tab="${escapeAttr(tab.id)}">
+          ${escapeHtml(tab.label)}
+        </button>
+      `).join("")}
+    </div>
+  `;
+}
+
+function renderOpsTaskEditRequestPane(selected, selectedTask, taskEditDraft) {
+  if (!selected || !selectedTask || !taskEditDraft) return empty("请选择日历里的一个任务卡后再提交任务内容编辑申请");
+  const changes = opsScheduleTaskEditChanges(taskEditDraft);
+  const materialChanged = opsScheduleMaterialChanged(taskEditDraft);
+  const videoFiles = taskEditDraft.videoFiles ?? [];
+  const totalVideoSize = videoFiles.reduce((sum, file) => sum + (file.size || 0), 0);
+  return `
+    <div class="ops-request-pane ops-task-edit-request">
+      <div class="ops-request-pane-head">
+        <div>
+          <strong>申请编辑现有任务内容</strong>
+          <small>修改任务名称、描述、物料清单、SOP 或补充任务操作视频；提交后进入任务管理员的问题处理看板。</small>
+        </div>
+        <span class="${badgeClass(materialChanged ? "待处理" : "草稿")}">${materialChanged ? "CC 物料采购员" : "任务管理员处理"}</span>
+      </div>
+      <div class="ops-task-edit-grid">
+        <label>任务名称
+          <input data-action="ops-task-edit-field" data-field="title" value="${escapeAttr(taskEditDraft.title)}" />
+        </label>
+        <label class="wide">任务描述
+          <textarea data-action="ops-task-edit-field" data-field="description">${escapeHtml(taskEditDraft.description)}</textarea>
+        </label>
+        <label class="wide">物料清单
+          <textarea data-action="ops-task-edit-field" data-field="materialList">${escapeHtml(taskEditDraft.materialList)}</textarea>
+        </label>
+        <label class="wide">SOP
+          <textarea data-action="ops-task-edit-field" data-field="sop">${escapeHtml(taskEditDraft.sop)}</textarea>
+        </label>
+        <label class="wide">申请原因
+          <textarea data-action="ops-task-edit-field" data-field="reason">${escapeHtml(taskEditDraft.reason)}</textarea>
+        </label>
+        <label class="upload-dropzone task-edit-video-dropzone ops-task-edit-video-dropzone wide" data-dropzone="ops-task-edit-video">
+          <input type="file" accept="video/*,.mp4,.mov,.mkv,.m4v,.avi,.webm" multiple data-action="ops-task-edit-video-input" />
+          <span>${videoFiles.length ? "继续拖拽或点击补充任务操作视频" : "上传任务操作视频"}</span>
+          <small>${videoFiles.length ? `${videoFiles.length} 个视频 · ${formatFileSize(totalVideoSize)}` : "支持 MP4、MOV、MKV、M4V、AVI、WEBM"}</small>
+        </label>
+      </div>
+      ${changes.length || videoFiles.length ? `
+        <div class="ops-request-change-list">
+          ${changes.map((change) => `<p>${escapeHtml(change)}</p>`).join("")}
+          ${videoFiles.length ? `<p>任务视频：${escapeHtml(videoFiles.map((file) => file.name).join("、"))}</p>` : ""}
+        </div>
+      ` : `<p class="gate-note">当前还没有字段变化；仍可提交给任务管理员补充确认。</p>`}
+      <div class="action-row">
+        ${actionButton({ label: "提交任务内容编辑申请", action: "ops-schedule-adjustment", permission: "requestScheduleAdjustment", attrs: { kind: "task-edit", id: selected.id } })}
+      </div>
+    </div>
+  `;
+}
+
+function renderOpsRescheduleRequestPane(selected, original) {
+  if (!selected) return empty("请选择日历里的一个任务卡");
+  return `
+    <div class="ops-request-pane">
+      <div class="ops-request-pane-head">
+        <div>
+          <strong>申请调整排期</strong>
+          <small>拖拽任务卡到新的日期或班次后，提交给任务管理员确认是否改动正式排期。</small>
+        </div>
+      </div>
+      <dl class="compact-dl">
+        <div><dt>原排期</dt><dd>${escapeHtml(original ? `${original.date} ${original.shift} ${original.station}` : "原排期未找到")}</dd></div>
+        <div><dt>拟调整</dt><dd>${escapeHtml(`${selected.date} ${selected.shift} ${selected.station}`)}</dd></div>
+      </dl>
+      <div class="action-row">
+        ${actionButton({ label: "提交调整排期申请", action: "ops-schedule-adjustment", permission: "requestScheduleAdjustment", attrs: { kind: "move", id: selected.id } })}
+      </div>
+    </div>
+  `;
+}
+
+function renderOpsRemoveScheduleRequestPane(selected, selectedTask, original, ctx) {
+  if (!selected) return empty("请选择日历里的一个任务卡");
+  const materials = selectedTask ? scheduleTaskMaterialNames(selectedTask.id, ctx.projectMaterials) : "选择任务卡后查看";
+  return `
+    <div class="ops-request-pane">
+      <div class="ops-request-pane-head">
+        <div>
+          <strong>申请移除排期</strong>
+          <small>只把该任务从当前发布排期中移出，不修改任务名称、描述、物料或 SOP。</small>
+        </div>
+      </div>
+      <dl class="compact-dl">
+        <div><dt>当前排期</dt><dd>${escapeHtml(original ? `${original.date} ${original.shift} ${original.station}` : `${selected.date} ${selected.shift} ${selected.station}`)}</dd></div>
+        <div><dt>影响物料</dt><dd>${escapeHtml(materials)}</dd></div>
+      </dl>
+      <div class="action-row">
+        ${actionButton({ label: "申请移除排期", action: "ops-schedule-adjustment", permission: "requestScheduleAdjustment", className: "secondary", attrs: { kind: "remove", id: selected.id } })}
+      </div>
+    </div>
+  `;
+}
+
+function renderOpsAddTaskRequestPane(ctx, draft, dates, selected) {
+  const addTaskOptions = opsScheduleAddTaskOptions(ctx, draft);
+  if (!state.opsScheduleAddTaskId && addTaskOptions[0]) state.opsScheduleAddTaskId = addTaskOptions[0].id;
+  const addTask = taskById(state.opsScheduleAddTaskId);
+  return `
+    <div class="ops-request-pane ops-add-task-request">
+      <div class="ops-request-pane-head">
+        <div>
+          <strong>申请增加单个任务</strong>
+          <small>选择任务和建议落位，提交后由任务管理员检查物料、时长和排期冲突。</small>
+        </div>
+      </div>
+      <div class="ops-add-task-grid">
+        <label>任务
+          <select data-action="ops-schedule-add-field" data-field="taskId">
+            ${selectOptions(addTaskOptions.map((task) => ({ value: task.id, label: `${task.title} · ${formatHours(taskCurrentEffectiveHours(task))}/${formatHours(taskTargetEffectiveHours(task))}h` })), state.opsScheduleAddTaskId)}
+          </select>
+        </label>
+        <label>日期
+          <select data-action="ops-schedule-add-field" data-field="date">
+            ${selectOptions(dates.map((date) => ({ value: date, label: date })), state.opsScheduleAddDate || dates[0])}
+          </select>
+        </label>
+        <label>班次
+          <select data-action="ops-schedule-add-field" data-field="shift">
+            ${selectOptions(scheduleShifts.map((shift) => ({ value: shift, label: shift })), state.opsScheduleAddShift)}
+          </select>
+        </label>
+      </div>
+      ${addTask ? renderCollectionHoursProgress(addTask) : ""}
+      <div class="action-row">
+        ${actionButton({ label: "申请增加单个任务", action: "ops-schedule-adjustment", permission: "requestScheduleAdjustment", attrs: { kind: "add", id: selected?.id ?? "" }, disabledReason: addTask ? "" : "当前没有可申请增加的任务。" })}
+      </div>
+    </div>
+  `;
+}
+
+function renderOpsScheduleRequestPane(ctx, draft, selected, selectedTask, original, dates, taskEditDraft) {
+  const activeTab = opsScheduleRequestTabs.some((tab) => tab.id === state.opsScheduleRequestTab)
+    ? state.opsScheduleRequestTab
+    : "task-edit";
+  if (activeTab === "reschedule") return renderOpsRescheduleRequestPane(selected, original);
+  if (activeTab === "add") return renderOpsAddTaskRequestPane(ctx, draft, dates, selected);
+  if (activeTab === "remove") return renderOpsRemoveScheduleRequestPane(selected, selectedTask, original, ctx);
+  return renderOpsTaskEditRequestPane(selected, selectedTask, taskEditDraft);
+}
+
 function renderOpsLeadScheduleEditor(ctx, plan) {
   const draft = state.opsScheduleEditDraft?.id === plan.id ? state.opsScheduleEditDraft : opsScheduleDraftFromPlan(plan);
   setOpsScheduleDefaults(draft);
@@ -4852,9 +5101,7 @@ function renderOpsLeadScheduleEditor(ctx, plan) {
   const original = scheduleAssignmentsForPlan(plan).find((assignment) => assignment.id === selected?.id);
   const selectedTask = selected ? taskById(selected.taskId) : null;
   const dates = scheduleDatesForPlan(draft);
-  const addTaskOptions = opsScheduleAddTaskOptions(ctx, draft);
-  if (!state.opsScheduleAddTaskId && addTaskOptions[0]) state.opsScheduleAddTaskId = addTaskOptions[0].id;
-  const addTask = taskById(state.opsScheduleAddTaskId);
+  const taskEditDraft = ensureOpsScheduleTaskEditDraft(selected, selectedTask);
   return `
     <div class="vn-schedule-page vn-schedule-main-page ops-schedule-page ops-schedule-edit-page">
       <section class="schedule-main-head">
@@ -4884,7 +5131,7 @@ function renderOpsLeadScheduleEditor(ctx, plan) {
       <section class="schedule-calendar-panel">
         <div class="schedule-section-head">
           <strong>${escapeHtml(station)} 日历视图</strong>
-          <small>拖拽任务卡到新的日期或班次后，再提交“申请编辑现有任务”。</small>
+          <small>拖拽任务卡到新的日期或班次后，在“调整排期”页签提交申请。</small>
         </div>
         ${renderStationScheduleCalendar(draft.scheduleAssignments, station, dates, scheduleShifts, { editable: true, compact: true, selectable: true })}
       </section>
@@ -4901,38 +5148,9 @@ function renderOpsLeadScheduleEditor(ctx, plan) {
             <div><dt>进度</dt><dd>${formatHours(taskCurrentEffectiveHours(selectedTask))}h / ${formatHours(taskTargetEffectiveHours(selectedTask))}h</dd></div>
           </dl>
           ${renderCollectionHoursProgress(selectedTask)}
-          <div class="action-row">
-            ${actionButton({ label: "申请编辑现有任务", action: "ops-schedule-adjustment", permission: "requestScheduleAdjustment", attrs: { kind: "move", id: selected.id } })}
-            ${actionButton({ label: "申请移出排期", action: "ops-schedule-adjustment", permission: "requestScheduleAdjustment", className: "secondary", attrs: { kind: "remove", id: selected.id } })}
-          </div>
         ` : empty("请选择日历里的一个任务卡")}
-        <div class="ops-add-task-request">
-          <div class="schedule-section-head">
-            <strong>申请增加单个任务</strong>
-            <small>选择任务和建议落位，提交后由任务管理员检查物料、时长和排期冲突。</small>
-          </div>
-          <div class="ops-add-task-grid">
-            <label>任务
-              <select data-action="ops-schedule-add-field" data-field="taskId">
-                ${selectOptions(addTaskOptions.map((task) => ({ value: task.id, label: `${task.title} · ${formatHours(taskCurrentEffectiveHours(task))}/${formatHours(taskTargetEffectiveHours(task))}h` })), state.opsScheduleAddTaskId)}
-              </select>
-            </label>
-            <label>日期
-              <select data-action="ops-schedule-add-field" data-field="date">
-                ${selectOptions(dates.map((date) => ({ value: date, label: date })), state.opsScheduleAddDate || dates[0])}
-              </select>
-            </label>
-            <label>班次
-              <select data-action="ops-schedule-add-field" data-field="shift">
-                ${selectOptions(scheduleShifts.map((shift) => ({ value: shift, label: shift })), state.opsScheduleAddShift)}
-              </select>
-            </label>
-          </div>
-          ${addTask ? renderCollectionHoursProgress(addTask) : ""}
-          <div class="action-row">
-            ${actionButton({ label: "申请增加单个任务", action: "ops-schedule-adjustment", permission: "requestScheduleAdjustment", attrs: { kind: "add", id: selected?.id ?? "" }, disabledReason: addTask ? "" : "当前没有可申请增加的任务。" })}
-          </div>
-        </div>
+        ${renderOpsScheduleRequestTabs(state.opsScheduleRequestTab)}
+        ${renderOpsScheduleRequestPane(ctx, draft, selected, selectedTask, original, dates, taskEditDraft)}
         ${renderOpsScheduleRequestHistory(ctx)}
       </section>
     </div>
@@ -8728,19 +8946,59 @@ function logOpsScheduleAdjustment(kind, assignmentId) {
   const draft = state.opsScheduleEditDraft?.id === plan?.id ? state.opsScheduleEditDraft : null;
   const originalAssignment = scheduleAssignmentsForPlan(plan).find((item) => item.id === assignmentId);
   const draftAssignment = draft?.scheduleAssignments?.find((item) => item.id === assignmentId) ?? originalAssignment;
-  const actionText = { move: "编辑现有任务排期", add: "增加单个任务", remove: "移出排期" }[kind] ?? "单任务调整";
+  const actionText = { "task-edit": "任务内容编辑", move: "调整排期", add: "增加单个任务", remove: "移除排期" }[kind] ?? "单任务调整";
+  if (kind === "task-edit") {
+    const task = taskById(draftAssignment?.taskId);
+    const editDraft = state.opsScheduleTaskEditDraft?.assignmentId === assignmentId
+      ? state.opsScheduleTaskEditDraft
+      : opsScheduleTaskEditDraftFromSelection(draftAssignment, task);
+    if (!task || !editDraft) {
+      log("请先选择要申请编辑的任务。");
+      return;
+    }
+    const changes = opsScheduleTaskEditChanges(editDraft);
+    const materialChanged = opsScheduleMaterialChanged(editDraft);
+    const videoFiles = editDraft.videoFiles ?? [];
+    const changeText = changes.length ? changes.join("；") : "字段未发生明显变化，需任务管理员确认口径。";
+    const issue = createIssue("运营登记", task.id, "任务管理员", {
+      source: "运营组长排期工作台",
+      type: "运营登记",
+      reporter: "运营组长",
+      assignee: "任务管理员",
+      cc: materialChanged ? ["物料采购员"] : [],
+      summary: `任务内容编辑待确认：${editDraft.originalTitle || task.title}`,
+      description: `${editDraft.reason || "运营组长申请修改任务内容，需要任务管理员审核后写回任务台账。"}\n变更内容：${changeText}`,
+      impact: changeText,
+      evidence: videoFiles.length
+        ? `任务操作视频：${videoFiles.map((file) => file.name).join("、")}`
+        : "未上传新视频；按文字变更说明处理。",
+      attachments: videoFiles,
+      nextAction: materialChanged
+        ? "任务管理员审核任务名称、描述、SOP 和视频；物料采购员同步确认物料清单、库存、入库或替代规则。"
+        : "任务管理员审核任务名称、描述、SOP 和视频，确认后更新任务台账。",
+    });
+    state.selectedBoardIssueId = issue.id;
+    state.selectedSubmittedIssueId = issue.id;
+    log(`已提交任务内容编辑申请：${editDraft.originalTitle || task.title}，等待任务管理员确认。${materialChanged ? " 已 CC 物料采购员。" : ""}`);
+    return;
+  }
   if (kind === "add") {
     const task = taskById(state.opsScheduleAddTaskId);
     if (!task) {
       log("请先选择要申请增加的任务。");
       return;
     }
-    createIssue("现场问题", task.id, "任务管理员", {
+    const issue = createIssue("运营登记", task.id, "任务管理员", {
+      source: "运营组长排期工作台",
+      reporter: "运营组长",
+      assignee: "任务管理员",
       summary: `增加单个任务待确认：${task.title}`,
       impact: `建议排入 ${state.opsScheduleAddDate || plan?.startDate} ${state.opsScheduleAddShift} ${state.opsScheduleEditStation || "待定工位"}`,
       evidence: `运营组长从已发布排期申请新增单任务；当前进度 ${formatHours(taskCurrentEffectiveHours(task))}h / ${formatHours(taskTargetEffectiveHours(task))}h。`,
       nextAction: "任务管理员确认任务是否可加入当前发布排期，并检查物料、目标时长和工位负载。",
     });
+    state.selectedBoardIssueId = issue.id;
+    state.selectedSubmittedIssueId = issue.id;
     log(`已提交增加单个任务申请：${task.title}，等待任务管理员确认。`);
     return;
   }
@@ -8754,7 +9012,10 @@ function logOpsScheduleAdjustment(kind, assignmentId) {
     ? `${originalAssignment.date} ${originalAssignment.shift} ${originalAssignment.station}`
     : "原排期未找到";
   const proposedText = `${draftAssignment.date} ${draftAssignment.shift} ${draftAssignment.station}`;
-  createIssue("现场问题", draftAssignment.taskId, "任务管理员", {
+  const issue = createIssue("运营登记", draftAssignment.taskId, "任务管理员", {
+    source: "运营组长排期工作台",
+    reporter: "运营组长",
+    assignee: "任务管理员",
     summary: `${actionText}待确认：${task?.title ?? draftAssignment.taskId}`,
     impact: kind === "move"
       ? `原排期 ${originalText}；拟调整 ${proposedText}；影响物料：${materials}`
@@ -8764,6 +9025,8 @@ function logOpsScheduleAdjustment(kind, assignmentId) {
       ? "任务管理员确认拖拽调整是否生效；如影响物料，物料采购员按工位/班次补发或回收。"
       : "任务管理员确认是否从已发布排期移出，并同步处理工位物料和采集目标。",
   });
+  state.selectedBoardIssueId = issue.id;
+  state.selectedSubmittedIssueId = issue.id;
   log(`已提交${actionText}申请：${task?.title ?? draftAssignment.taskId}，等待任务管理员确认。`);
 }
 
@@ -9095,6 +9358,12 @@ app.addEventListener("change", (event) => {
     render();
     return;
   }
+  if (target?.dataset?.action === "ops-task-edit-video-input") {
+    handleOpsTaskEditVideoFiles(target.files);
+    target.value = "";
+    renderPreservingMainScroll();
+    return;
+  }
   if (target?.dataset?.action === "material-inbound-photo-input") {
     handleMaterialInboundFiles(target.files);
     target.value = "";
@@ -9154,6 +9423,10 @@ app.addEventListener("change", (event) => {
   if (target?.dataset?.action === "ops-schedule-add-field") {
     updateOpsScheduleAddField(target.dataset.field, target.value);
     renderPreservingMainScroll();
+    return;
+  }
+  if (target?.dataset?.action === "ops-task-edit-field") {
+    updateOpsScheduleTaskEditDraft(target.dataset.field, target.value);
     return;
   }
   if (target?.dataset?.action === "schedule-bulk-task-toggle") {
@@ -9307,6 +9580,9 @@ app.addEventListener("input", (event) => {
   } else if (target?.dataset?.action === "task-material-edit-input") {
     state.taskMaterialEditDraft[target.dataset.field] = target.value;
     return;
+  } else if (target?.dataset?.action === "ops-task-edit-field") {
+    updateOpsScheduleTaskEditDraft(target.dataset.field, target.value);
+    return;
   } else if (target?.dataset?.action === "station-execution-note") {
     state.stationExecutionNotes[target.dataset.id] = target.value;
     return;
@@ -9381,14 +9657,14 @@ app.addEventListener("compositionend", (event) => {
 });
 
 app.addEventListener("dragover", (event) => {
-  const zone = event.target.closest('[data-dropzone="material-inbound-photo"], [data-dropzone="submission-video"], [data-dropzone="task-edit-video"], [data-dropzone="batch-task-import"], [data-schedule-drop="true"]');
+  const zone = event.target.closest('[data-dropzone="material-inbound-photo"], [data-dropzone="submission-video"], [data-dropzone="task-edit-video"], [data-dropzone="ops-task-edit-video"], [data-dropzone="batch-task-import"], [data-schedule-drop="true"]');
   if (!zone) return;
   event.preventDefault();
   zone.classList.add(zone.dataset.scheduleDrop ? "calendar-drop-target" : "dragging");
 });
 
 app.addEventListener("dragleave", (event) => {
-  const zone = event.target.closest('[data-dropzone="material-inbound-photo"], [data-dropzone="submission-video"], [data-dropzone="task-edit-video"], [data-dropzone="batch-task-import"], [data-schedule-drop="true"]');
+  const zone = event.target.closest('[data-dropzone="material-inbound-photo"], [data-dropzone="submission-video"], [data-dropzone="task-edit-video"], [data-dropzone="ops-task-edit-video"], [data-dropzone="batch-task-import"], [data-schedule-drop="true"]');
   if (!zone) return;
   zone.classList.remove("dragging", "calendar-drop-target");
 });
@@ -9418,7 +9694,7 @@ app.addEventListener("dragend", () => {
 });
 
 app.addEventListener("drop", (event) => {
-  const zone = event.target.closest('[data-dropzone="material-inbound-photo"], [data-dropzone="submission-video"], [data-dropzone="task-edit-video"], [data-dropzone="batch-task-import"], [data-schedule-drop="true"]');
+  const zone = event.target.closest('[data-dropzone="material-inbound-photo"], [data-dropzone="submission-video"], [data-dropzone="task-edit-video"], [data-dropzone="ops-task-edit-video"], [data-dropzone="batch-task-import"], [data-schedule-drop="true"]');
   if (!zone) return;
   event.preventDefault();
   zone.classList.remove("dragging", "calendar-drop-target");
@@ -9433,8 +9709,10 @@ app.addEventListener("drop", (event) => {
   if (zone.dataset.dropzone === "material-inbound-photo") handleMaterialInboundFiles(event.dataTransfer.files);
   if (zone.dataset.dropzone === "submission-video") handleSubmissionVideoFiles(zone.dataset.taskId, event.dataTransfer.files);
   if (zone.dataset.dropzone === "task-edit-video") handleTaskEditVideoFiles(zone.dataset.rowId, event.dataTransfer.files);
+  if (zone.dataset.dropzone === "ops-task-edit-video") handleOpsTaskEditVideoFiles(event.dataTransfer.files);
   if (zone.dataset.dropzone === "batch-task-import") simulateTaskImport(event.dataTransfer.files);
-  render();
+  if (zone.dataset.dropzone === "ops-task-edit-video") renderPreservingMainScroll();
+  else render();
 });
 
 document.addEventListener("keydown", (event) => {
@@ -9721,6 +9999,7 @@ app.addEventListener("click", (event) => {
   if (action === "cancel-schedule-edit") cancelScheduleEditor();
   if (action === "edit-ops-schedule") openOpsScheduleEditor(id);
   if (action === "cancel-ops-schedule-edit") cancelOpsScheduleEditor();
+  if (action === "ops-schedule-request-tab") selectOpsScheduleRequestTab(target.dataset.tab);
   if (action === "add-task-to-schedule") addTaskToSchedule(id);
   if (action === "select-schedule-assignment") state.selectedScheduleAssignmentId = id;
   if (action === "ops-schedule-adjustment") logOpsScheduleAdjustment(target.dataset.kind, id);

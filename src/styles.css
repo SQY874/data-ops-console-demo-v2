@@ -4886,6 +4886,123 @@ main {
   line-height: 1.35;
 }
 
+.ops-request-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ops-request-tabs button {
+  min-height: 36px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--muted);
+  font-weight: 850;
+}
+
+.ops-request-tabs button.active {
+  border-color: var(--primary);
+  background: #eef6ff;
+  color: var(--primary);
+}
+
+.ops-request-pane {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.ops-request-pane-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.ops-request-pane-head strong {
+  display: block;
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.ops-request-pane-head small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.ops-task-edit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ops-task-edit-grid label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.ops-task-edit-grid label.wide {
+  grid-column: 1 / -1;
+}
+
+.ops-task-edit-grid input,
+.ops-task-edit-grid textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel-soft);
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.35;
+  box-sizing: border-box;
+}
+
+.ops-task-edit-grid textarea {
+  min-height: 72px;
+  resize: vertical;
+}
+
+.ops-task-edit-video-dropzone {
+  min-height: 96px;
+}
+
+.ops-request-change-list {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel-soft);
+}
+
+.ops-request-change-list p {
+  margin: 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.ops-request-pane.ops-add-task-request {
+  margin-top: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
 .ops-add-task-request {
   display: grid;
   gap: 10px;
@@ -6200,6 +6317,7 @@ th {
   .task-standard-edit-grid,
   .ops-schedule-editor-controls,
   .ops-add-task-grid,
+  .ops-task-edit-grid,
   .task-section-head,
   .import-layout {
     grid-template-columns: 1fr;
