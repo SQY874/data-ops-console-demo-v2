@@ -165,6 +165,7 @@ const actionPolicies = {
   decideCandidate: { label: "审核候选任务", roles: adminRoleIds },
   submitTaskList: { label: "提交任务清单", roles: adminRoleIds },
   editSchedule: { label: "编辑排期", roles: adminRoleIds },
+  requestScheduleAdjustment: { label: "申请排期调整", roles: leadActionRoleIds },
   publishWorkOrder: { label: "发布工单", roles: adminRoleIds },
   releaseDispatches: { label: "生成派工任务", roles: adminRoleIds },
   bulkDispatchAction: { label: "批量处理派工任务", roles: adminRoleIds },
@@ -483,9 +484,18 @@ const state = {
   scheduleCalendarShiftFilter: ["白班", "夜班"],
   selectedScheduleAssignmentId: "",
   scheduleConflictReport: null,
+  opsScheduleEditPlanId: "",
+  opsScheduleEditStation: "",
+  opsScheduleEditDraft: null,
+  opsScheduleAddTaskId: "",
+  opsScheduleAddDate: "",
+  opsScheduleAddShift: "白班",
   fastWeekProjects: [],
   activityLog: ["已载入演示数据。"],
 };
+
+let schedulePointerDrag = null;
+let suppressScheduleDragClickUntil = 0;
 
 const app = document.querySelector("#app");
 
@@ -1372,6 +1382,77 @@ function cancelScheduleEditor() {
   state.selectedScheduleAssignmentId = "";
   state.scheduleConflictReport = null;
   log("已取消排期编辑。");
+}
+
+function opsScheduleDraftFromPlan(plan) {
+  return {
+    mode: "ops-schedule",
+    id: plan.id,
+    projectId: plan.projectId,
+    title: plan.title,
+    startDate: plan.startDate,
+    endDate: plan.endDate,
+    scheduleAssignments: scheduleAssignmentsForPlan(plan).map((assignment, index) => normalizeScheduleAssignment(assignment, index)),
+  };
+}
+
+function setOpsScheduleDefaults(draft) {
+  const stations = vnScheduleStations();
+  const firstAssignment = draft?.scheduleAssignments?.[0];
+  const station = stations.includes(state.opsScheduleEditStation)
+    ? state.opsScheduleEditStation
+    : firstAssignment?.station ?? stations[0];
+  state.opsScheduleEditStation = station;
+  const stationAssignments = (draft?.scheduleAssignments ?? []).filter((assignment) => assignment.station === station);
+  const selected = stationAssignments.find((assignment) => assignment.id === state.selectedScheduleAssignmentId) ?? stationAssignments[0] ?? firstAssignment;
+  state.selectedScheduleAssignmentId = selected?.id ?? "";
+  const dates = scheduleDatesForPlan(draft);
+  state.opsScheduleAddDate = dates.includes(state.opsScheduleAddDate)
+    ? state.opsScheduleAddDate
+    : selected?.date ?? dates[0] ?? "";
+  state.opsScheduleAddShift = scheduleShifts.includes(state.opsScheduleAddShift)
+    ? state.opsScheduleAddShift
+    : selected?.shift ?? "白班";
+}
+
+function openOpsScheduleEditor(planId) {
+  const plan = schedulePlanById(planId);
+  if (!plan || !isVnSchedulePlan(plan)) return;
+  const draft = opsScheduleDraftFromPlan(plan);
+  const selectedAssignment = draft.scheduleAssignments.find((assignment) => assignment.id === state.selectedScheduleAssignmentId);
+  state.opsScheduleEditPlanId = plan.id;
+  state.opsScheduleEditDraft = draft;
+  if (selectedAssignment) {
+    state.opsScheduleEditStation = selectedAssignment.station;
+    state.opsScheduleAddDate = selectedAssignment.date;
+    state.opsScheduleAddShift = selectedAssignment.shift;
+  }
+  setOpsScheduleDefaults(draft);
+  const usedTaskIds = new Set(draft.scheduleAssignments.map((assignment) => assignment.taskId));
+  state.opsScheduleAddTaskId = schedulableTasksForProject(plan.projectId).find((task) => !usedTaskIds.has(task.id))?.id ?? "";
+  log(`运营组长已打开排期调整申请：${plan.title}`);
+}
+
+function cancelOpsScheduleEditor() {
+  state.opsScheduleEditPlanId = "";
+  state.opsScheduleEditStation = "";
+  state.opsScheduleEditDraft = null;
+  state.opsScheduleAddTaskId = "";
+  state.opsScheduleAddDate = "";
+  state.opsScheduleAddShift = "白班";
+  log("已取消运营组长排期调整申请。");
+}
+
+function updateOpsScheduleStation(station) {
+  if (!vnScheduleStations().includes(station)) return;
+  state.opsScheduleEditStation = station;
+  setOpsScheduleDefaults(state.opsScheduleEditDraft);
+}
+
+function updateOpsScheduleAddField(field, value) {
+  if (field === "taskId") state.opsScheduleAddTaskId = value;
+  if (field === "date") state.opsScheduleAddDate = value;
+  if (field === "shift" && scheduleShifts.includes(value)) state.opsScheduleAddShift = value;
 }
 
 function saveSchedulePlan(id) {
@@ -4266,6 +4347,20 @@ function renderEffectiveHoursProgress(task, extraLabel = "") {
   `;
 }
 
+function renderCollectionHoursProgress(task, compact = false) {
+  if (!task) return "";
+  const progress = taskEffectiveProgress(task);
+  return `
+    <div class="collection-hours-progress ${compact ? "compact" : ""}" aria-label="采集时长进度">
+      <div class="collection-hours-label">
+        <span>实际 / 目标采集时长</span>
+        <b>${formatHours(taskCurrentEffectiveHours(task))}h / ${formatHours(taskTargetEffectiveHours(task))}h</b>
+      </div>
+      <div class="progress-line"><span style="width: ${progress}%"></span></div>
+    </div>
+  `;
+}
+
 function renderVnScheduleTaskRow(task, draft) {
   const assignments = (draft.scheduleAssignments ?? []).filter((assignment) => assignment.taskId === task.id);
   const plannedHours = assignments.reduce((sum, assignment) => sum + scheduleAssignmentPlannedHours(assignment), 0);
@@ -4434,6 +4529,7 @@ function renderVnScheduleAssignmentCard(assignment, editable = false, selected =
       <strong>${escapeHtml(title)}</strong>
       ${compact ? "" : `<small>当天目标 ${formatHours(assignment.plannedEffectiveHours)}h · ${escapeHtml(assignment.shift)}</small>`}
       ${compact ? "" : `<small>${escapeHtml(assignment.station)} · ${escapeHtml(assignment.date)}</small>`}
+      ${renderCollectionHoursProgress(task, compact)}
     </${tag}>
   `;
 }
@@ -4718,7 +4814,133 @@ function renderVnScheduleDispatch(ctx) {
   `;
 }
 
+function opsScheduleAddTaskOptions(ctx, draft) {
+  const assignedTaskIds = new Set((draft?.scheduleAssignments ?? []).map((assignment) => assignment.taskId));
+  const baseTasks = schedulableTasksForProject(ctx.project.id)
+    .filter((task) => !assignedTaskIds.has(task.id))
+    .slice(0, 40);
+  return baseTasks.length ? baseTasks : schedulableTasksForProject(ctx.project.id).slice(0, 40);
+}
+
+function renderOpsScheduleRequestHistory(ctx) {
+  const scheduleRequestPrefixes = ["编辑现有任务排期待确认", "增加单个任务待确认", "移出排期待确认"];
+  const requests = ctx.openIssues
+    .filter((issue) => issue.owner === "任务管理员" && scheduleRequestPrefixes.some((prefix) => issue.summary.startsWith(prefix)))
+    .slice(0, 5);
+  return `
+    <div class="ops-schedule-request-history">
+      <div class="schedule-section-head">
+        <strong>已提交给任务管理员的申请</strong>
+        <span class="${badgeClass(requests.length ? "待处理" : "已关闭")}">${requests.length} 条</span>
+      </div>
+      ${requests.map((issue) => `
+        <div class="approval-rule-summary-row">
+          <span>${escapeHtml(issue.severity)}</span>
+          <p>${escapeHtml(issue.summary)} · ${escapeHtml(issue.impact)}</p>
+        </div>
+      `).join("") || empty("当前还没有提交排期调整申请")}
+    </div>
+  `;
+}
+
+function renderOpsLeadScheduleEditor(ctx, plan) {
+  const draft = state.opsScheduleEditDraft?.id === plan.id ? state.opsScheduleEditDraft : opsScheduleDraftFromPlan(plan);
+  setOpsScheduleDefaults(draft);
+  const station = state.opsScheduleEditStation || draft.scheduleAssignments[0]?.station || vnScheduleStations()[0];
+  const stationAssignments = draft.scheduleAssignments.filter((assignment) => assignment.station === station);
+  const selected = draft.scheduleAssignments.find((assignment) => assignment.id === state.selectedScheduleAssignmentId) ?? stationAssignments[0];
+  const original = scheduleAssignmentsForPlan(plan).find((assignment) => assignment.id === selected?.id);
+  const selectedTask = selected ? taskById(selected.taskId) : null;
+  const dates = scheduleDatesForPlan(draft);
+  const addTaskOptions = opsScheduleAddTaskOptions(ctx, draft);
+  if (!state.opsScheduleAddTaskId && addTaskOptions[0]) state.opsScheduleAddTaskId = addTaskOptions[0].id;
+  const addTask = taskById(state.opsScheduleAddTaskId);
+  return `
+    <div class="vn-schedule-page vn-schedule-main-page ops-schedule-page ops-schedule-edit-page">
+      <section class="schedule-main-head">
+        <div>
+          <span class="section-kicker">编辑已发布排期</span>
+          <h3>${escapeHtml(plan.title)}</h3>
+          <p>运营组长只提交单任务调整申请；任务管理员确认后再修改正式排期、任务和物料关系。</p>
+        </div>
+        <div class="schedule-publish-state">
+          <span class="${badgeClass("待处理")}">申请草稿</span>
+          <small>选择工位后拖拽单个任务卡片重新排期</small>
+        </div>
+        <div class="action-row">
+          <button class="secondary" data-action="cancel-ops-schedule-edit">返回已发布排期</button>
+        </div>
+      </section>
+      <section class="ops-schedule-editor-controls">
+        <label>工位
+          <select data-action="ops-schedule-station">
+            ${selectOptions(vnScheduleStations().map((item) => ({ value: item, label: item })), station)}
+          </select>
+        </label>
+        <div><span>当前工位任务卡</span><strong>${stationAssignments.length}</strong></div>
+        <div><span>计划日期</span><strong>${escapeHtml(`${draft.startDate} 至 ${draft.endDate}`)}</strong></div>
+        <div><span>申请方式</span><strong>单任务流转给任务管理员</strong></div>
+      </section>
+      <section class="schedule-calendar-panel">
+        <div class="schedule-section-head">
+          <strong>${escapeHtml(station)} 日历视图</strong>
+          <small>拖拽任务卡到新的日期或班次后，再提交“申请编辑现有任务”。</small>
+        </div>
+        ${renderStationScheduleCalendar(draft.scheduleAssignments, station, dates, scheduleShifts, { editable: true, compact: true, selectable: true })}
+      </section>
+      <section class="panel-card ops-adjustment-panel">
+        <div class="schedule-section-head">
+          <strong>向任务管理员提交申请</strong>
+          <span class="${badgeClass(selected ? "待处理" : "待排期")}">${selected ? "已选择任务" : "未选择任务"}</span>
+        </div>
+        ${selected ? `
+          <dl class="compact-dl">
+            <div><dt>任务</dt><dd>${escapeHtml(selectedTask?.title ?? selected.taskId)}</dd></div>
+            <div><dt>原排期</dt><dd>${escapeHtml(original ? `${original.date} ${original.shift} ${original.station}` : "原排期未找到")}</dd></div>
+            <div><dt>拟调整</dt><dd>${escapeHtml(`${selected.date} ${selected.shift} ${selected.station}`)}</dd></div>
+            <div><dt>进度</dt><dd>${formatHours(taskCurrentEffectiveHours(selectedTask))}h / ${formatHours(taskTargetEffectiveHours(selectedTask))}h</dd></div>
+          </dl>
+          ${renderCollectionHoursProgress(selectedTask)}
+          <div class="action-row">
+            ${actionButton({ label: "申请编辑现有任务", action: "ops-schedule-adjustment", permission: "requestScheduleAdjustment", attrs: { kind: "move", id: selected.id } })}
+            ${actionButton({ label: "申请移出排期", action: "ops-schedule-adjustment", permission: "requestScheduleAdjustment", className: "secondary", attrs: { kind: "remove", id: selected.id } })}
+          </div>
+        ` : empty("请选择日历里的一个任务卡")}
+        <div class="ops-add-task-request">
+          <div class="schedule-section-head">
+            <strong>申请增加单个任务</strong>
+            <small>选择任务和建议落位，提交后由任务管理员检查物料、时长和排期冲突。</small>
+          </div>
+          <div class="ops-add-task-grid">
+            <label>任务
+              <select data-action="ops-schedule-add-field" data-field="taskId">
+                ${selectOptions(addTaskOptions.map((task) => ({ value: task.id, label: `${task.title} · ${formatHours(taskCurrentEffectiveHours(task))}/${formatHours(taskTargetEffectiveHours(task))}h` })), state.opsScheduleAddTaskId)}
+              </select>
+            </label>
+            <label>日期
+              <select data-action="ops-schedule-add-field" data-field="date">
+                ${selectOptions(dates.map((date) => ({ value: date, label: date })), state.opsScheduleAddDate || dates[0])}
+              </select>
+            </label>
+            <label>班次
+              <select data-action="ops-schedule-add-field" data-field="shift">
+                ${selectOptions(scheduleShifts.map((shift) => ({ value: shift, label: shift })), state.opsScheduleAddShift)}
+              </select>
+            </label>
+          </div>
+          ${addTask ? renderCollectionHoursProgress(addTask) : ""}
+          <div class="action-row">
+            ${actionButton({ label: "申请增加单个任务", action: "ops-schedule-adjustment", permission: "requestScheduleAdjustment", attrs: { kind: "add", id: selected?.id ?? "" }, disabledReason: addTask ? "" : "当前没有可申请增加的任务。" })}
+          </div>
+        </div>
+        ${renderOpsScheduleRequestHistory(ctx)}
+      </section>
+    </div>
+  `;
+}
+
 function renderOpsLeadScheduleDispatch(ctx, plan) {
+  if (state.opsScheduleEditPlanId === plan.id) return renderOpsLeadScheduleEditor(ctx, plan);
   const assignments = scheduleAssignmentsForPlan(plan);
   const plannedHours = assignments.reduce((sum, assignment) => sum + scheduleAssignmentPlannedHours(assignment), 0);
   const savedModel = { ...plan, scheduleAssignments: assignments };
@@ -4737,6 +4959,7 @@ function renderOpsLeadScheduleDispatch(ctx, plan) {
           <span class="${badgeClass("已发布")}">已发布</span>
         </div>
         <div class="action-row">
+          ${actionButton({ label: "编辑排期", action: "edit-ops-schedule", permission: "requestScheduleAdjustment", className: "secondary", attrs: { id: plan.id } })}
           <button class="secondary" data-action="jump" data-module="execution">进入现场执行</button>
           ${actionButton({ label: "上报现场问题", action: "create-issue", permission: "reportIssue", attrs: { type: "现场问题" } })}
         </div>
@@ -4769,9 +4992,7 @@ function renderOpsLeadScheduleDispatch(ctx, plan) {
           </dl>
           <p class="gate-note">运营组长只能提交单个任务的拖拽、添加或删除调整；系统需要检查物料补发、退回、换料或缺料影响，并保留调整原因。</p>
           <div class="action-row">
-            <button class="secondary" data-action="ops-schedule-adjustment" data-kind="move" data-id="${escapeAttr(selected.id)}">提交拖拽调整</button>
-            <button class="secondary" data-action="ops-schedule-adjustment" data-kind="add" data-id="${escapeAttr(selected.id)}">添加单个任务</button>
-            <button class="secondary" data-action="ops-schedule-adjustment" data-kind="remove" data-id="${escapeAttr(selected.id)}">删除单个任务</button>
+            ${actionButton({ label: "进入编辑排期处理", action: "edit-ops-schedule", permission: "requestScheduleAdjustment", className: "secondary", attrs: { id: plan.id } })}
           </div>
         ` : empty("请选择日历里的一个任务卡")}
       </section>
@@ -8255,6 +8476,65 @@ function dropVnScheduleAssignment(taskId, station, date, shift, assignmentId = "
   return true;
 }
 
+function beginSchedulePointerDrag(event) {
+  if (typeof event.button === "number" && event.button !== 0) return;
+  if (schedulePointerDrag) return;
+  const taskCard = event.target.closest('[data-schedule-task-id][draggable="true"]');
+  if (!taskCard) return;
+  schedulePointerDrag = {
+    taskId: taskCard.dataset.scheduleTaskId,
+    assignmentId: taskCard.dataset.scheduleAssignmentId || "",
+    startX: event.clientX,
+    startY: event.clientY,
+    moved: false,
+    card: taskCard,
+  };
+}
+
+function updateSchedulePointerDrag(event) {
+  if (!schedulePointerDrag) return;
+  const distance = Math.hypot(event.clientX - schedulePointerDrag.startX, event.clientY - schedulePointerDrag.startY);
+  if (distance < 8) return;
+  schedulePointerDrag.moved = true;
+  schedulePointerDrag.card?.classList.add("dragging-task");
+  event.preventDefault();
+}
+
+function finishSchedulePointerDrag(event) {
+  const drag = schedulePointerDrag;
+  if (!drag) return;
+  schedulePointerDrag = null;
+  drag.card?.classList.remove("dragging-task");
+  if (!drag.moved) return;
+  const zone = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-schedule-drop="true"]');
+  if (!zone || !drag.taskId) return;
+  event.preventDefault();
+  suppressScheduleDragClickUntil = Date.now() + 300;
+  dropScheduledTask(drag.taskId, zone.dataset.station, zone.dataset.date, zone.dataset.shift, drag.assignmentId);
+  if (state.opsScheduleEditDraft?.mode === "ops-schedule") renderPreservingMainScroll();
+  else render();
+}
+
+function dropOpsScheduleAssignment(taskId, station, date, shift, assignmentId = "") {
+  const draft = state.opsScheduleEditDraft;
+  if (!draft || draft.mode !== "ops-schedule" || !assignmentId) return false;
+  const assignment = draft.scheduleAssignments.find((item) => item.id === assignmentId);
+  if (!assignment) return false;
+  Object.assign(assignment, {
+    station,
+    date,
+    shift,
+    order: draft.scheduleAssignments.filter((item) => item.date === date && item.shift === shift && item.station === station).length + 1,
+  });
+  state.opsScheduleEditStation = station;
+  state.selectedScheduleAssignmentId = assignment.id;
+  state.opsScheduleAddDate = date;
+  state.opsScheduleAddShift = shift;
+  const task = taskById(taskId);
+  log(`已生成单任务拖拽调整草稿：${task?.title ?? taskId} -> ${station} / ${date} / ${shift}`);
+  return true;
+}
+
 function updateScheduleAssignmentHours(assignmentId, value) {
   const draft = state.scheduleDraft;
   const assignment = draft?.scheduleAssignments?.find((item) => item.id === assignmentId);
@@ -8265,6 +8545,10 @@ function updateScheduleAssignmentHours(assignmentId, value) {
 }
 
 function dropScheduledTask(id, station, date, shift = "", assignmentId = "") {
+  if (shift && state.opsScheduleEditDraft?.mode === "ops-schedule") {
+    dropOpsScheduleAssignment(id, station, date, shift, assignmentId);
+    return;
+  }
   if (shift && state.scheduleDraft?.mode === "vn-schedule") {
     dropVnScheduleAssignment(id, station, date, shift, assignmentId);
     return;
@@ -8440,22 +8724,47 @@ function confirmWorkOrder(id) {
 }
 
 function logOpsScheduleAdjustment(kind, assignmentId) {
-  const plan = primarySchedulePlan(projectContext());
-  const assignment = scheduleAssignmentsForPlan(plan).find((item) => item.id === assignmentId);
-  const actionText = { move: "拖拽调整", add: "添加单个任务", remove: "删除单个任务" }[kind] ?? "单任务调整";
-  if (!assignment) {
+  const plan = schedulePlanById(state.opsScheduleEditPlanId) ?? primarySchedulePlan(projectContext());
+  const draft = state.opsScheduleEditDraft?.id === plan?.id ? state.opsScheduleEditDraft : null;
+  const originalAssignment = scheduleAssignmentsForPlan(plan).find((item) => item.id === assignmentId);
+  const draftAssignment = draft?.scheduleAssignments?.find((item) => item.id === assignmentId) ?? originalAssignment;
+  const actionText = { move: "编辑现有任务排期", add: "增加单个任务", remove: "移出排期" }[kind] ?? "单任务调整";
+  if (kind === "add") {
+    const task = taskById(state.opsScheduleAddTaskId);
+    if (!task) {
+      log("请先选择要申请增加的任务。");
+      return;
+    }
+    createIssue("现场问题", task.id, "任务管理员", {
+      summary: `增加单个任务待确认：${task.title}`,
+      impact: `建议排入 ${state.opsScheduleAddDate || plan?.startDate} ${state.opsScheduleAddShift} ${state.opsScheduleEditStation || "待定工位"}`,
+      evidence: `运营组长从已发布排期申请新增单任务；当前进度 ${formatHours(taskCurrentEffectiveHours(task))}h / ${formatHours(taskTargetEffectiveHours(task))}h。`,
+      nextAction: "任务管理员确认任务是否可加入当前发布排期，并检查物料、目标时长和工位负载。",
+    });
+    log(`已提交增加单个任务申请：${task.title}，等待任务管理员确认。`);
+    return;
+  }
+  if (!draftAssignment) {
     log(`已记录${actionText}意向；请选择具体任务卡后提交调整原因。`);
     return;
   }
-  const task = taskById(assignment.taskId);
-  const materials = scheduleTaskMaterialNames(assignment.taskId, projectContext().projectMaterials);
-  createIssue("现场问题", assignment.taskId, "任务管理员", {
-    summary: `${actionText}待确认：${task?.title ?? assignment.taskId}`,
-    impact: `${assignment.date} ${assignment.shift} ${assignment.station}；影响物料：${materials}`,
-    evidence: state.stationExecutionNotes[assignment.id] || "运营组长从已发布排期发起单任务调整，需要检查物料补发、退回或换料。",
-    nextAction: "任务管理员确认调整是否生效；如影响物料，物料管理员按工位/班次补发或回收。",
+  const task = taskById(draftAssignment.taskId);
+  const materials = scheduleTaskMaterialNames(draftAssignment.taskId, projectContext().projectMaterials);
+  const originalText = originalAssignment
+    ? `${originalAssignment.date} ${originalAssignment.shift} ${originalAssignment.station}`
+    : "原排期未找到";
+  const proposedText = `${draftAssignment.date} ${draftAssignment.shift} ${draftAssignment.station}`;
+  createIssue("现场问题", draftAssignment.taskId, "任务管理员", {
+    summary: `${actionText}待确认：${task?.title ?? draftAssignment.taskId}`,
+    impact: kind === "move"
+      ? `原排期 ${originalText}；拟调整 ${proposedText}；影响物料：${materials}`
+      : `拟从 ${originalText} 移出；影响物料：${materials}`,
+    evidence: state.stationExecutionNotes[draftAssignment.id] || "运营组长从已发布排期发起单任务调整申请，需要检查物料补发、退回、换料或目标时长影响。",
+    nextAction: kind === "move"
+      ? "任务管理员确认拖拽调整是否生效；如影响物料，物料采购员按工位/班次补发或回收。"
+      : "任务管理员确认是否从已发布排期移出，并同步处理工位物料和采集目标。",
   });
-  log(`已提交${actionText}：${task?.title ?? assignment.taskId}，等待任务管理员确认。`);
+  log(`已提交${actionText}申请：${task?.title ?? draftAssignment.taskId}，等待任务管理员确认。`);
 }
 
 function confirmDispatchMaterial(dispatchId) {
@@ -8837,6 +9146,16 @@ app.addEventListener("change", (event) => {
     renderPreservingMainScroll();
     return;
   }
+  if (target?.dataset?.action === "ops-schedule-station") {
+    updateOpsScheduleStation(target.value);
+    renderPreservingMainScroll();
+    return;
+  }
+  if (target?.dataset?.action === "ops-schedule-add-field") {
+    updateOpsScheduleAddField(target.dataset.field, target.value);
+    renderPreservingMainScroll();
+    return;
+  }
   if (target?.dataset?.action === "schedule-bulk-task-toggle") {
     toggleBulkScheduleTask(target.dataset.taskId, target.checked);
     render();
@@ -9074,6 +9393,13 @@ app.addEventListener("dragleave", (event) => {
   zone.classList.remove("dragging", "calendar-drop-target");
 });
 
+app.addEventListener("pointerdown", beginSchedulePointerDrag);
+document.addEventListener("pointermove", updateSchedulePointerDrag);
+document.addEventListener("pointerup", finishSchedulePointerDrag);
+app.addEventListener("mousedown", beginSchedulePointerDrag);
+document.addEventListener("mousemove", updateSchedulePointerDrag);
+document.addEventListener("mouseup", finishSchedulePointerDrag);
+
 app.addEventListener("dragstart", (event) => {
   const taskCard = event.target.closest("[data-schedule-task-id]");
   if (!taskCard) return;
@@ -9100,7 +9426,8 @@ app.addEventListener("drop", (event) => {
     const taskId = event.dataTransfer.getData("text/plain");
     const assignmentId = event.dataTransfer.getData("application/x-schedule-assignment");
     if (taskId) dropScheduledTask(taskId, zone.dataset.station, zone.dataset.date, zone.dataset.shift, assignmentId);
-    render();
+    if (state.opsScheduleEditDraft?.mode === "ops-schedule") renderPreservingMainScroll();
+    else render();
     return;
   }
   if (zone.dataset.dropzone === "material-inbound-photo") handleMaterialInboundFiles(event.dataTransfer.files);
@@ -9133,6 +9460,10 @@ document.addEventListener("keydown", (event) => {
 });
 
 app.addEventListener("click", (event) => {
+  if (Date.now() < suppressScheduleDragClickUntil && event.target.closest("[data-schedule-task-id]")) {
+    event.preventDefault();
+    return;
+  }
   const rowTarget = event.target.closest("[data-task-pool-row-id]");
   if (rowTarget && !event.target.closest("button, input, select, textarea, a")) {
     state.selectedTaskPoolRowId = rowTarget.dataset.taskPoolRowId;
@@ -9156,9 +9487,10 @@ app.addEventListener("click", (event) => {
   const target = event.target.closest("button[data-action]");
   if (!target || target.disabled) return;
   const preserveSystemScroll = Boolean(target.closest(".system-page"));
+  const preserveScheduleScroll = Boolean(target.closest(".ops-schedule-page"));
   if (target.dataset.permission && !canUseAction(target.dataset.permission)) {
     log(permissionDeniedMessage(target.dataset.permission));
-    if (preserveSystemScroll) renderPreservingMainScroll();
+    if (preserveSystemScroll || preserveScheduleScroll) renderPreservingMainScroll();
     else render();
     return;
   }
@@ -9387,6 +9719,8 @@ app.addEventListener("click", (event) => {
   if (action === "save-schedule-plan") saveSchedulePlan(id);
   if (action === "publish-schedule-plan") publishSchedulePlan(id);
   if (action === "cancel-schedule-edit") cancelScheduleEditor();
+  if (action === "edit-ops-schedule") openOpsScheduleEditor(id);
+  if (action === "cancel-ops-schedule-edit") cancelOpsScheduleEditor();
   if (action === "add-task-to-schedule") addTaskToSchedule(id);
   if (action === "select-schedule-assignment") state.selectedScheduleAssignmentId = id;
   if (action === "ops-schedule-adjustment") logOpsScheduleAdjustment(target.dataset.kind, id);
@@ -9491,7 +9825,7 @@ app.addEventListener("click", (event) => {
   if (action === "create-issue") createIssue(target.dataset.type || "运营登记");
   if (action === "mock-log") log(target.dataset.message || "已执行演示操作。");
 
-  if (preserveBatchImportScroll || preserveSystemScroll) {
+  if (preserveBatchImportScroll || preserveSystemScroll || preserveScheduleScroll) {
     renderPreservingMainScroll();
   } else {
     render();

@@ -380,6 +380,7 @@ test("frontend renders role permissions as disabled guarded actions", () => {
   assert.match(source, /confirmMaterialReceipt: \{ label: "确认工位物料", roles: leadActionRoleIds \}/);
   assert.match(source, /requestReplenishment: \{ label: "发起补料请求", roles: leadActionRoleIds \}/);
   assert.match(source, /updateStationExecution: \{ label: "更新工位执行", roles: leadActionRoleIds \}/);
+  assert.match(source, /requestScheduleAdjustment: \{ label: "申请排期调整", roles: leadActionRoleIds \}/);
   assert.match(source, /manageProjectSettings: \{ label: "编辑项目设置", roles: \["management"\] \}/);
   assert.match(source, /claimCollectionTask: \{ label: "领取采集任务", roles: \[\] \}/);
   assert.match(source, /configureCollectionTask: \{ label: "配置采集任务", roles: \[\] \}/);
@@ -410,6 +411,15 @@ test("ops lead stays scoped to published schedule and station execution", () => 
   assert.match(source, /const leadModuleAccess = \["schedule-dispatch", "execution", "issues"\]/);
   assert.match(source, /"annotation-review": \[\]/);
   assert.match(source, /function renderOpsLeadScheduleDispatch/);
+  assert.match(source, /function renderOpsLeadScheduleEditor/);
+  assert.match(source, /function openOpsScheduleEditor/);
+  assert.match(source, /function dropOpsScheduleAssignment/);
+  assert.match(source, /action: "edit-ops-schedule"/);
+  assert.match(source, /data-action="ops-schedule-station"/);
+  assert.match(source, /data-action="ops-schedule-add-field"/);
+  assert.match(source, /申请编辑现有任务/);
+  assert.match(source, /申请增加单个任务/);
+  assert.match(source, /申请移出排期/);
   assert.match(source, /function renderOpsLeadExecutionWorkbench/);
   assert.match(source, /确认物料已接收/);
   assert.match(source, /发起补料请求/);
@@ -619,6 +629,8 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(source, /targetEffectiveHours/);
   assert.match(source, /目标有效小时进度/);
   assert.match(source, /已有有效小时 \/ 目标小时/);
+  assert.match(source, /function renderCollectionHoursProgress/);
+  assert.match(source, /实际 \/ 目标采集时长/);
   assert.match(source, /按离目标有效小时最近排序/);
   assert.match(source, /批量排入任务/);
   assert.match(source, /只展示可排期任务/);
@@ -704,6 +716,9 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(styles, /min-height: 72px/);
   assert.match(styles, /schedule-assignment-card/);
   assert.match(styles, /schedule-assignment-card\.compact/);
+  assert.match(styles, /collection-hours-progress/);
+  assert.match(styles, /ops-schedule-editor-controls/);
+  assert.match(styles, /ops-add-task-grid/);
   assert.match(styles, /-webkit-line-clamp: 2/);
   assert.match(styles, /schedule-conflict-panel/);
   assert.match(styles, /schedule-detail-panel/);

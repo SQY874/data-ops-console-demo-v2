@@ -1827,6 +1827,36 @@ main {
   -webkit-line-clamp: 2;
 }
 
+.collection-hours-progress {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.collection-hours-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.collection-hours-label b {
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.collection-hours-progress.compact {
+  grid-column: 1 / -1;
+}
+
+.collection-hours-progress.compact .collection-hours-label {
+  display: grid;
+  gap: 2px;
+  font-size: 10px;
+}
+
 .schedule-detail-panel h3 {
   margin: 0;
   font-size: 16px;
@@ -4760,8 +4790,81 @@ main {
   min-height: 0;
 }
 
+.ops-schedule-edit-page {
+  gap: 12px;
+}
+
+.ops-schedule-editor-controls,
+.ops-add-task-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+
+.ops-schedule-editor-controls {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.ops-schedule-editor-controls label,
+.ops-add-task-grid label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.ops-schedule-editor-controls select,
+.ops-add-task-grid select {
+  min-width: 0;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+}
+
+.ops-schedule-editor-controls > div {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel-soft);
+}
+
+.ops-schedule-editor-controls span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.ops-schedule-editor-controls strong {
+  overflow-wrap: anywhere;
+}
+
 .ops-adjustment-panel .compact-dl {
   grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.ops-add-task-request {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.ops-add-task-grid {
+  grid-template-columns: minmax(220px, 1.4fr) repeat(2, minmax(120px, 0.8fr));
 }
 
 .ops-execution-page {
@@ -6064,6 +6167,8 @@ th {
   .release-governance-layout,
   .task-standard-edit-head,
   .task-standard-edit-grid,
+  .ops-schedule-editor-controls,
+  .ops-add-task-grid,
   .task-section-head,
   .import-layout {
     grid-template-columns: 1fr;
