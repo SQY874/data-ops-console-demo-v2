@@ -4516,6 +4516,264 @@ main {
   align-items: start;
 }
 
+.issue-command-center {
+  display: grid;
+  gap: 14px;
+}
+
+.issue-board-panel,
+.issue-submit-panel,
+.issue-submitted-panel {
+  display: grid;
+  gap: 12px;
+}
+
+.issue-board-layout {
+  display: grid;
+  grid-template-columns: minmax(250px, 0.62fr) minmax(0, 1.38fr);
+  gap: 12px;
+  align-items: start;
+  min-width: 0;
+}
+
+.issue-board-layout.submitted {
+  grid-template-columns: minmax(240px, 0.58fr) minmax(0, 1.42fr);
+}
+
+.issue-lower-grid {
+  display: grid;
+  grid-template-columns: minmax(320px, 0.9fr) minmax(0, 1.25fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.issue-overview-list {
+  display: grid;
+  gap: 8px;
+  max-height: 520px;
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.issue-overview-card {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  text-align: left;
+}
+
+.issue-overview-card:hover,
+.issue-overview-card.active {
+  border-color: var(--primary);
+  background: #f1f8f3;
+}
+
+.issue-overview-card .badge,
+.issue-overview-card .badge.warning,
+.issue-overview-card .badge.success,
+.issue-overview-card .badge.danger {
+  justify-self: start;
+}
+
+.issue-overview-card strong {
+  grid-column: 1 / -1;
+  font-size: 14px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.issue-overview-card small,
+.issue-overview-card time {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.issue-overview-card time {
+  justify-self: end;
+}
+
+.issue-detail-card {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.issue-detail-card.empty-detail {
+  align-content: start;
+  min-height: 220px;
+}
+
+.issue-detail-head {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.issue-detail-head h3 {
+  margin: 3px 0 0;
+  font-size: 20px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.section-kicker {
+  display: block;
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.issue-title-label {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.issue-description-block,
+.issue-attachment-section {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.issue-description-block span,
+.issue-attachment-section > span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.issue-description-block p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.issue-detail-metadata {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.issue-detail-metadata div {
+  min-width: 0;
+  padding: 9px;
+  border-radius: 7px;
+  background: var(--panel-soft);
+}
+
+.issue-detail-metadata dt {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.issue-detail-metadata dd {
+  margin: 5px 0 0;
+  font-size: 13px;
+  font-weight: 850;
+  overflow-wrap: anywhere;
+}
+
+.issue-attachment-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.issue-attachment-tile,
+.issue-attachment-empty {
+  display: grid;
+  gap: 6px;
+  min-height: 74px;
+  padding: 10px;
+  border: 1px dashed #b8cbbd;
+  border-radius: 8px;
+  background: #f7fbf7;
+}
+
+.issue-attachment-tile.video {
+  background: #f7f8fb;
+  border-color: #bec7d6;
+}
+
+.issue-attachment-tile span,
+.issue-attachment-empty {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.issue-attachment-tile strong {
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.issue-processing-field {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.issue-processing-field p {
+  margin: 0;
+  padding: 10px;
+  border-radius: 7px;
+  background: var(--panel-soft);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.issue-submit-form textarea {
+  min-height: 88px;
+}
+
+.issue-file-input-label input {
+  padding: 10px;
+}
+
+.issue-draft-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.issue-draft-attachments span {
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel-soft);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.issue-action-row {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
 .lightweight-issue-workspace {
   display: grid;
   grid-template-columns: minmax(360px, 0.9fr) minmax(0, 1.2fr);
@@ -5337,6 +5595,9 @@ th {
   .module-page,
   .material-workspace,
   .issue-workspace,
+  .issue-board-layout,
+  .issue-board-layout.submitted,
+  .issue-lower-grid,
   .lightweight-issue-workspace,
   .submission-workspace,
   .material-ledger-drawer-layout,
@@ -5381,6 +5642,8 @@ th {
   .batch-import-context,
   .role-doc-grid,
   .issue-kpis,
+  .issue-detail-metadata,
+  .issue-attachment-grid,
   .ops-execution-kpis,
   .review-card-grid,
   .collector-card-grid,
@@ -5417,6 +5680,10 @@ th {
   .task-section-head,
   .import-layout {
     grid-template-columns: 1fr;
+  }
+
+  .issue-overview-list {
+    max-height: none;
   }
 
   .app-shell {

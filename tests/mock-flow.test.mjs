@@ -196,28 +196,31 @@ test("issue handling captures required fields and explicit routing states", () =
   assert.doesNotMatch(styles, /issue-list-panel\s*\{[^}]*grid-row:\s*span/s);
 });
 
-test("VN task-admin issue view follows lightweight registration and routing plan", () => {
+test("VN task-admin issue view uses board, submission, and reusable detail cards", () => {
   const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
   const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
 
   assert.match(source, /function isVnTaskAdminIssueView/);
-  assert.match(source, /function renderLightweightIssues/);
-  assert.match(source, /function renderLightweightIssueIntake/);
-  assert.match(source, /function renderLightweightRoutingPanel/);
+  assert.match(source, /function renderTaskAdminIssueWorkspace/);
+  assert.match(source, /function renderTaskAdminIssueBoard/);
+  assert.match(source, /function renderIssueSubmissionPanel/);
+  assert.match(source, /function renderSubmittedIssuePanel/);
+  assert.match(source, /function renderIssueDetailCard/);
+  assert.match(source, /function renderIssueOverviewCard/);
   assert.match(source, /function notifyIssueOwner/);
-  assert.match(source, /action: "create-lightweight-issue"/);
+  assert.match(source, /select-board-issue/);
+  assert.match(source, /select-submitted-issue/);
+  assert.match(source, /action: "create-issue-from-draft"/);
   assert.match(source, /action: "notify-issue-owner"/);
-  ["VN 轻量问题登记", "系统自动带出上下文", "问题分类", "问题说明", "图片/证据", "指定处理人", "飞书通知只提醒责任人", "复杂流转后置"].forEach((label) => {
+  ["问题看板", "提交问题", "已提交问题", "问题名称", "问题说明", "上报人", "指定处理角色", "处理人", "CC", "附件（图片/视频）", "提交时间", "处理时间", "处理说明"].forEach((label) => {
     assert.match(source, new RegExp(label));
   });
-  ["现场执行问题", "数据相关问题", "物料问题", "其他问题"].forEach((label) => {
-    assert.match(source, new RegExp(label));
-  });
-  assert.match(styles, /lightweight-issue-workspace/);
-  assert.match(styles, /issue-auto-context/);
-  assert.match(styles, /issue-minimal-form/);
-  assert.match(styles, /issue-route-grid/);
-  assert.match(styles, /issue-light-card/);
+  assert.match(styles, /issue-command-center/);
+  assert.match(styles, /issue-board-layout/);
+  assert.match(styles, /issue-overview-card/);
+  assert.match(styles, /issue-detail-card/);
+  assert.match(styles, /issue-detail-metadata/);
+  assert.match(styles, /issue-attachment-grid/);
 });
 
 test("frontend uses module navigation with role journey jumps", () => {

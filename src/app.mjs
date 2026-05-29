@@ -340,11 +340,17 @@ function issueDraftFromTemplate(type = "运营登记") {
       type,
       severity: route.severity,
       owner: route.owner,
+      reporter: "任务管理员",
+      assignee: route.owner,
+      cc: "",
       summary: "",
       impact: route.hint,
       evidence: "",
+      attachments: [],
       nextAction: route.nextAction,
       dueAt: route.dueAt,
+      handledAt: "",
+      processingNote: "",
     };
   }
   const template = issueSourceTemplates[type] ?? issueSourceTemplates["运营登记"];
@@ -354,11 +360,17 @@ function issueDraftFromTemplate(type = "运营登记") {
     type: issueSourceTemplates[type] ? template.type : type,
     severity: template.severity,
     owner: template.owner,
+    reporter: "任务管理员",
+    assignee: template.owner,
+    cc: "",
     summary: issueSourceTemplates[type] ? template.summary : `${type}待处理`,
     impact: template.impact,
     evidence: template.evidence,
+    attachments: [],
     nextAction: template.nextAction,
     dueAt: template.dueAt,
+    handledAt: "",
+    processingNote: "",
   };
 }
 
@@ -420,6 +432,8 @@ const state = {
   configuredCollectionTasks: [],
   startedCollectionTasks: [],
   issueDraft: issueDraftFromTemplate(),
+  selectedBoardIssueId: "",
+  selectedSubmittedIssueId: "",
   selectedExecutionDispatchId: "",
   materialReceiptStatus: {},
   stationExecutionNotes: {},
@@ -6370,11 +6384,325 @@ function renderLightweightRoutingPanel() {
 
 function issueReporter(issue) {
   const registered = (issue.history ?? []).find((item) => item.step === "登记");
-  return registered?.actor ?? issue.source ?? "系统";
+  return issue.reporter || registered?.actor || issue.source || "系统";
 }
 
 function issueWasNotified(issue) {
   return (issue.history ?? []).some((item) => item.step === "飞书提醒");
+}
+
+function issueSubmittedAt(issue) {
+  return issue.submittedAt
+    || (issue.history ?? []).find((item) => item.step === "登记")?.at
+    || "历史记录";
+}
+
+function issueHandledAt(issue) {
+  if (issue.handledAt) return issue.handledAt;
+  const closed = (issue.history ?? []).find((item) => item.step === "关闭");
+  if (closed) return closed.at;
+  if (issue.status === "已关闭") return "已处理";
+  return "未处理";
+}
+
+function issueHandler(issue) {
+  return issue.assignee || issue.handler || issue.owner || "待指定";
+}
+
+function issueCc(issue) {
+  if (Array.isArray(issue.cc)) return issue.cc.filter(Boolean).join("、") || "无";
+  return issue.cc || "无";
+}
+
+function issueDescription(issue) {
+  return issue.description || issue.impact || issue.summary || "问题说明待补充";
+}
+
+function issueProcessingNote(issue) {
+  return issue.processingNote || issue.resolution || issue.nextAction || "处理说明待补充";
+}
+
+function normalizeIssueAttachments(raw) {
+  if (!raw) return [];
+  const values = Array.isArray(raw)
+    ? raw
+    : String(raw).split(/[、,，\n]+/).map((item) => item.trim()).filter(Boolean);
+  return values
+    .map((item) => {
+      if (typeof item === "object" && item) {
+        return {
+          name: item.name || item.filename || "未命名附件",
+          type: item.type || item.kind || "",
+        };
+      }
+      const name = String(item).trim();
+      if (!name) return null;
+      return {
+        name,
+        type: /\.(mp4|mov|webm|m4v|avi)$/i.test(name) ? "video" : "image",
+      };
+    })
+    .filter(Boolean);
+}
+
+function issueAttachmentItems(issue) {
+  const explicit = normalizeIssueAttachments(issue.attachments);
+  if (explicit.length) return explicit;
+  const evidence = issue.evidence || "";
+  if (/\.(png|jpe?g|gif|webp|mp4|mov|webm|m4v|avi)$/i.test(evidence)) {
+    return normalizeIssueAttachments(evidence);
+  }
+  return [];
+}
+
+function renderIssueAttachments(issue) {
+  const attachments = issueAttachmentItems(issue);
+  if (!attachments.length) {
+    return `<div class="issue-attachment-empty">暂无附件</div>`;
+  }
+  return attachments.map((attachment) => {
+    const isVideo = String(attachment.type || "").includes("video") || /\.(mp4|mov|webm|m4v|avi)$/i.test(attachment.name);
+    return `
+      <div class="issue-attachment-tile ${isVideo ? "video" : "image"}">
+        <span>${isVideo ? "视频" : "图片"}</span>
+        <strong>${escapeHtml(attachment.name)}</strong>
+      </div>
+    `;
+  }).join("");
+}
+
+function renderIssueOverviewCard(issue, selectedId, action) {
+  const selected = issue.id === selectedId;
+  return `
+    <button class="issue-overview-card ${selected ? "active" : ""}" data-action="${escapeAttr(action)}" data-id="${escapeAttr(issue.id)}">
+      <span class="${badgeClass(issueStatusDisplay(issue.status))}">${issueStatusDisplay(issue.status)}</span>
+      <strong>${escapeHtml(issue.summary)}</strong>
+      <small>提交人：${escapeHtml(issueReporter(issue))}</small>
+      <time>${escapeHtml(issueSubmittedAt(issue))}</time>
+    </button>
+  `;
+}
+
+function renderIssueActionRow(issue) {
+  const status = issueStatusDisplay(issue.status);
+  const routeBlocker = issueRouteBlocker(issue);
+  return `
+    <div class="action-row issue-action-row">
+      ${actionButton({
+        label: issueWasNotified(issue) ? "再次提醒处理人" : "提醒处理人",
+        action: "notify-issue-owner",
+        permission: "notifyIssueOwner",
+        className: "secondary",
+        attrs: { id: issue.id },
+      })}
+      ${actionButton({
+        label: "确认处理中",
+        action: "advance-issue",
+        permission: "routeIssue",
+        className: "secondary",
+        attrs: { id: issue.id, status: "处理中" },
+        disabledReason: routeBlocker || (status !== "待分派" ? "只有待分派问题需要确认处理中。" : ""),
+      })}
+      ${actionButton({
+        label: "转补采/返工",
+        action: "advance-issue",
+        permission: "routeIssue",
+        className: "secondary",
+        attrs: { id: issue.id, status: "待补采/返工" },
+        disabledReason: routeBlocker || (status !== "处理中" ? "先进入处理中。" : ""),
+      })}
+      ${actionButton({
+        label: "提交复核",
+        action: "advance-issue",
+        permission: "routeIssue",
+        attrs: { id: issue.id, status: "待复核" },
+        disabledReason: routeBlocker || (["处理中", "待补采/返工"].includes(status) ? "" : "处理动作完成后才能提交复核。"),
+      })}
+      ${actionButton({
+        label: "关闭问题",
+        action: "close-issue",
+        permission: "closeIssue",
+        className: "danger-action",
+        attrs: { id: issue.id },
+        disabledReason: status !== "待复核" ? "先推进到待复核。" : !issue.resolution?.trim() ? "必须先填写处理说明。" : "",
+      })}
+    </div>
+  `;
+}
+
+function renderIssueDetailCard(issue, { title = "问题详情", editable = true } = {}) {
+  if (!issue) {
+    return `
+      <article class="issue-detail-card empty-detail">
+        <h3>${escapeHtml(title)}</h3>
+        ${empty("当前没有可展示的问题")}
+      </article>
+    `;
+  }
+  const status = issueStatusDisplay(issue.status);
+  return `
+    <article class="issue-detail-card">
+      <div class="issue-detail-head">
+        <div>
+          <span class="section-kicker">${escapeHtml(title)}</span>
+          <span class="issue-title-label">问题名称</span>
+          <h3>${escapeHtml(issue.summary)}</h3>
+        </div>
+        <span class="${badgeClass(status)}">${status}</span>
+      </div>
+      <div class="issue-description-block">
+        <span>问题说明</span>
+        <p>${escapeHtml(issueDescription(issue))}</p>
+      </div>
+      <dl class="issue-detail-metadata">
+        <div><dt>上报人</dt><dd>${escapeHtml(issueReporter(issue))}</dd></div>
+        <div><dt>指定处理角色</dt><dd>${escapeHtml(issue.owner || "待指定")}</dd></div>
+        <div><dt>处理人</dt><dd>${escapeHtml(issueHandler(issue))}</dd></div>
+        <div><dt>CC</dt><dd>${escapeHtml(issueCc(issue))}</dd></div>
+        <div><dt>提交时间</dt><dd>${escapeHtml(issueSubmittedAt(issue))}</dd></div>
+        <div><dt>处理时间</dt><dd>${escapeHtml(issueHandledAt(issue))}</dd></div>
+      </dl>
+      <div class="issue-attachment-section">
+        <span>附件（图片/视频）</span>
+        <div class="issue-attachment-grid">${renderIssueAttachments(issue)}</div>
+      </div>
+      <label class="issue-resolution-field issue-processing-field">
+        处理说明
+        ${editable
+          ? `<textarea data-action="issue-resolution-input" data-id="${escapeAttr(issue.id)}" placeholder="${escapeAttr(issueProcessingNote(issue))}">${escapeHtml(issue.resolution ?? "")}</textarea>`
+          : `<p>${escapeHtml(issueProcessingNote(issue))}</p>`}
+      </label>
+      ${editable ? renderIssueActionRow(issue) : ""}
+    </article>
+  `;
+}
+
+function projectAllIssues(ctx) {
+  return state.issues.filter((issue) => issue.projectId === ctx.project.id);
+}
+
+function taskAdminBoardIssues(ctx) {
+  return projectAllIssues(ctx).filter((issue) => issue.owner === "任务管理员" && issue.status !== "已关闭");
+}
+
+function renderTaskAdminIssueBoard(ctx) {
+  const boardIssues = taskAdminBoardIssues(ctx);
+  const selected = boardIssues.find((issue) => issue.id === state.selectedBoardIssueId) ?? boardIssues[0];
+  const selectedId = selected?.id ?? "";
+  return `
+    <section class="panel-card issue-board-panel">
+      <div class="issue-panel-head">
+        <div>
+          <h3>问题看板</h3>
+          <small>只显示流转到任务管理员的开放异常问题。</small>
+        </div>
+        <span class="${badgeClass(boardIssues.length ? "待分派" : "已关闭")}">${boardIssues.length} 个待处理</span>
+      </div>
+      <div class="issue-board-layout">
+        <div class="issue-overview-list">
+          ${boardIssues.map((issue) => renderIssueOverviewCard(issue, selectedId, "select-board-issue")).join("") || empty("当前没有流转到任务管理员的开放异常")}
+        </div>
+        ${renderIssueDetailCard(selected, { title: "问题详情", editable: true })}
+      </div>
+    </section>
+  `;
+}
+
+function renderIssueSubmissionPanel(ctx) {
+  const draft = state.issueDraft;
+  const ownerOptions = issueOwners.map((owner) => ({ value: owner, label: owner }));
+  const typeOptions = issueSources.map((type) => ({ value: type, label: type }));
+  const attachmentItems = normalizeIssueAttachments(draft.attachments);
+  return `
+    <article class="panel-card issue-submit-panel">
+      <div class="issue-panel-head">
+        <div>
+          <h3>提交问题</h3>
+          <small>登记后会进入已提交问题；指定给任务管理员的问题会同时进入上方看板。</small>
+        </div>
+      </div>
+      <div class="issue-form-grid issue-submit-form">
+        <label>问题名称
+          <input data-action="issue-draft-input" data-field="summary" value="${escapeAttr(draft.summary)}" placeholder="例如 排期任务缺少可用 SOP" />
+        </label>
+        <label>问题类型
+          <select data-action="issue-draft-input" data-field="type">${selectOptions(typeOptions, draft.type)}</select>
+        </label>
+        <label class="wide">问题说明
+          <textarea data-action="issue-draft-input" data-field="impact" placeholder="说明影响范围、当前卡点和期望处理结果">${escapeHtml(draft.impact)}</textarea>
+        </label>
+        <label>上报人
+          <input data-action="issue-draft-input" data-field="reporter" value="${escapeAttr(draft.reporter || currentRole().name)}" />
+        </label>
+        <label>指定处理角色
+          <select data-action="issue-draft-input" data-field="owner">${selectOptions(ownerOptions, draft.owner)}</select>
+        </label>
+        <label>处理人
+          <input data-action="issue-draft-input" data-field="assignee" value="${escapeAttr(draft.assignee || draft.owner || "")}" placeholder="输入处理人姓名或角色" />
+        </label>
+        <label>CC
+          <input data-action="issue-draft-input" data-field="cc" value="${escapeAttr(Array.isArray(draft.cc) ? draft.cc.join("、") : draft.cc || "")}" placeholder="例如 运营组长、物料采购员" />
+        </label>
+        <label class="wide">处理说明
+          <textarea data-action="issue-draft-input" data-field="nextAction" placeholder="建议处理路径、截止要求或补充说明">${escapeHtml(draft.nextAction)}</textarea>
+        </label>
+        <label class="wide issue-file-input-label">附件（图片/视频）
+          <input type="file" multiple accept="image/*,video/*" data-action="issue-draft-attachment-input" />
+        </label>
+      </div>
+      ${attachmentItems.length ? `
+        <div class="issue-draft-attachments">
+          ${attachmentItems.map((attachment) => `<span>${escapeHtml(attachment.name)}</span>`).join("")}
+        </div>
+      ` : ""}
+      <div class="action-row">
+        ${actionButton({
+          label: "提交问题",
+          action: "create-issue-from-draft",
+          permission: "reportIssue",
+          disabledReason: draft.summary.trim() ? "" : "先填写问题名称。",
+        })}
+        <button class="secondary" data-action="reset-issue-draft">清空</button>
+      </div>
+    </article>
+  `;
+}
+
+function renderSubmittedIssuePanel(ctx) {
+  const submittedIssues = projectAllIssues(ctx);
+  const selected = submittedIssues.find((issue) => issue.id === state.selectedSubmittedIssueId)
+    ?? submittedIssues.find((issue) => issue.id === state.selectedBoardIssueId)
+    ?? submittedIssues[0];
+  const selectedId = selected?.id ?? "";
+  return `
+    <section class="panel-card issue-submitted-panel">
+      <div class="issue-panel-head">
+        <div>
+          <h3>已提交问题</h3>
+          <small>概览卡只保留名称、状态、提交人和提交时间；右侧复用问题详情卡片。</small>
+        </div>
+        <span class="badge">${submittedIssues.length} 个问题</span>
+      </div>
+      <div class="issue-board-layout submitted">
+        <div class="issue-overview-list">
+          ${submittedIssues.map((issue) => renderIssueOverviewCard(issue, selectedId, "select-submitted-issue")).join("") || empty("当前项目还没有已提交问题")}
+        </div>
+        ${renderIssueDetailCard(selected, { title: "提交记录详情", editable: false })}
+      </div>
+    </section>
+  `;
+}
+
+function renderTaskAdminIssueWorkspace(ctx) {
+  return `
+    <div class="issue-command-center">
+      ${renderTaskAdminIssueBoard(ctx)}
+      <div class="issue-lower-grid">
+        ${renderIssueSubmissionPanel(ctx)}
+        ${renderSubmittedIssuePanel(ctx)}
+      </div>
+    </div>
+  `;
 }
 
 function renderLightweightIssueRow(issue) {
@@ -6497,7 +6825,7 @@ function renderIssueFlowGuide() {
 }
 
 function renderIssues(ctx) {
-  if (isVnTaskAdminIssueView(ctx)) return renderLightweightIssues(ctx);
+  if (isVnTaskAdminIssueView(ctx)) return renderTaskAdminIssueWorkspace(ctx);
   const openIssues = ctx.openIssues;
   const counts = issueStatusFlow.map((status) => ({
     status,
@@ -6752,12 +7080,20 @@ function createIssue(type = "运营登记", relatedId = "manual", owner = "任�
     type: draft.type || type,
     severity: draft.severity || "中",
     owner: draft.owner || owner,
+    reporter: draft.reporter || currentRole().name,
+    assignee: draft.assignee || draft.owner || owner,
+    cc: draft.cc || "",
     status: draft.status || "待分派",
     summary: draft.summary || `${currentRole().name}登记：${type}`,
+    description: draft.description || draft.impact || "问题说明待补充。",
     impact: draft.impact || "影响范围待补充。",
     evidence: draft.evidence || "证据待补充。",
+    attachments: normalizeIssueAttachments(draft.attachments),
     nextAction: draft.nextAction || "任务管理员判断补采、返工、暂停或关闭。",
     dueAt: draft.dueAt || "今日内",
+    submittedAt: draft.submittedAt || "刚刚",
+    handledAt: draft.handledAt || "",
+    processingNote: draft.processingNote || "",
     resolution: draft.resolution || "",
     history: [
       {
@@ -6827,6 +7163,19 @@ function createLightweightIssue() {
   });
   if (issue) notifyIssueOwner(issue.id);
   state.issueDraft = issueDraftFromTemplate(draft.type);
+}
+
+function handleIssueDraftFiles(files) {
+  if (!files?.length) return;
+  const incoming = Array.from(files).map((file) => ({
+    name: file.name || `issue-attachment-${Date.now()}`,
+    type: file.type || "",
+  }));
+  state.issueDraft.attachments = [
+    ...normalizeIssueAttachments(state.issueDraft.attachments),
+    ...incoming,
+  ];
+  log(`已加入 ${incoming.length} 个问题附件。`);
 }
 
 function handleMaterialInboundFiles(files) {
@@ -8027,12 +8376,27 @@ app.addEventListener("change", (event) => {
   }
   if (target?.dataset?.action === "issue-draft-input") {
     if (target.dataset.field === "type") {
-      const relatedId = state.issueDraft.relatedId;
-      state.issueDraft = { ...issueDraftFromTemplate(target.value), relatedId };
+      const previous = state.issueDraft;
+      state.issueDraft = {
+        ...issueDraftFromTemplate(target.value),
+        relatedId: previous.relatedId,
+        summary: previous.summary,
+        impact: previous.impact,
+        reporter: previous.reporter,
+        assignee: previous.assignee,
+        cc: previous.cc,
+        attachments: previous.attachments,
+      };
       render();
       return;
     }
     state.issueDraft[target.dataset.field] = target.value;
+    return;
+  }
+  if (target?.dataset?.action === "issue-draft-attachment-input") {
+    handleIssueDraftFiles(target.files);
+    target.value = "";
+    render();
     return;
   }
   if (target?.dataset?.action === "schedule-draft-input") {
@@ -8357,6 +8721,16 @@ app.addEventListener("click", (event) => {
     renderPreservingMainScroll();
     return;
   }
+  if (action === "select-board-issue") {
+    state.selectedBoardIssueId = id;
+    renderPreservingMainScroll();
+    return;
+  }
+  if (action === "select-submitted-issue") {
+    state.selectedSubmittedIssueId = id;
+    renderPreservingMainScroll();
+    return;
+  }
 
   if (action === "select-module") {
     if (canAccessModule(id)) {
@@ -8622,7 +8996,11 @@ app.addEventListener("click", (event) => {
   }
   if (action === "reset-issue-draft") state.issueDraft = issueDraftFromTemplate();
   if (action === "create-issue-from-draft") {
-    createIssue(state.issueDraft.type, state.issueDraft.relatedId, state.issueDraft.owner, state.issueDraft);
+    const createdIssue = createIssue(state.issueDraft.type, state.issueDraft.relatedId, state.issueDraft.owner, state.issueDraft);
+    if (createdIssue) {
+      state.selectedSubmittedIssueId = createdIssue.id;
+      if (createdIssue.owner === "任务管理员" && createdIssue.status !== "已关闭") state.selectedBoardIssueId = createdIssue.id;
+    }
     state.issueDraft = issueDraftFromTemplate(state.issueDraft.type);
   }
   if (action === "create-lightweight-issue") createLightweightIssue();
