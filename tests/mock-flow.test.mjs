@@ -897,6 +897,8 @@ test("task management module contains complete task operations center demo", () 
   assert.match(styles, /white-space: normal/);
   assert.match(styles, /schedule-calendar-filters/);
   assert.match(styles, /schedule-filter-chips/);
+  assert.match(styles, /shift-filter-chips/);
+  assert.match(styles, /opacity: 0/);
   assert.match(styles, /station-schedule-stack/);
   assert.match(styles, /station-shift-calendar-grid/);
   assert.match(styles, /media-placeholder-grid/);

@@ -4509,6 +4509,7 @@ function renderScheduleCalendarFilters(model) {
             ${allStations.map((station) => `
               <label class="${activeStations.includes(station) ? "checked" : ""}">
                 <input type="checkbox" data-action="schedule-calendar-filter" data-kind="station" value="${escapeAttr(station)}" ${activeStations.includes(station) ? "checked" : ""} />
+                <i aria-hidden="true"></i>
                 <span>${escapeHtml(station)}</span>
               </label>
             `).join("")}
@@ -4516,10 +4517,11 @@ function renderScheduleCalendarFilters(model) {
         </fieldset>
         <fieldset class="schedule-filter-group">
           <legend>班次</legend>
-          <div class="schedule-filter-chips">
+          <div class="schedule-filter-chips shift-filter-chips">
             ${scheduleShifts.map((shift) => `
               <label class="${activeShifts.includes(shift) ? "checked" : ""}">
                 <input type="checkbox" data-action="schedule-calendar-filter" data-kind="shift" value="${escapeAttr(shift)}" ${activeShifts.includes(shift) ? "checked" : ""} />
+                <i aria-hidden="true"></i>
                 <span>${escapeHtml(shift)}</span>
               </label>
             `).join("")}
