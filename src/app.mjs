@@ -4731,11 +4731,9 @@ function renderOpsLeadScheduleDispatch(ctx, plan) {
         <div>
           <span class="section-kicker">已发布排期</span>
           <h3>${escapeHtml(plan.title)}</h3>
-          <p>运营组长只查看已发布日历并做单任务级调整；批量排期、保存 revision 和发布工单由任务管理员处理。</p>
         </div>
         <div class="schedule-publish-state">
           <span class="${badgeClass("已发布")}">已发布</span>
-          <small>revision ${plan.publishedRevision ?? 0} · 单任务调整需留原因</small>
         </div>
         <div class="action-row">
           <button class="secondary" data-action="jump" data-module="execution">进入现场执行</button>
