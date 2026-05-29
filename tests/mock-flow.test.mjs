@@ -585,7 +585,7 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(source, /renderVnScheduleCalendar\(savedModel, ctx, \{ compact: true \}\)/);
   assert.match(source, /renderVnScheduleCalendar\(draft, ctx, \{ editable: true, compact: true \}\)/);
   assert.match(source, /vn-schedule-main-page/);
-  assert.match(source, /日期\/班次/);
+  assert.match(source, /班次 \/ 日期/);
   assert.match(source, /dropScheduledTask\(taskId, zone\.dataset\.station, zone\.dataset\.date, zone\.dataset\.shift, assignmentId\)/);
   assert.match(source, /ctx\.project\.id === "vn-tabletop"\) return renderVnScheduleDispatch\(ctx\)/);
   assert.match(mockSource, /scheduleAssignments/);
@@ -688,9 +688,12 @@ test("task management module contains complete task operations center demo", () 
   assert.match(source, /scheduleCalendarStationFilter/);
   assert.match(source, /scheduleCalendarShiftFilter/);
   assert.match(source, /function renderScheduleCalendarFilters/);
+  assert.match(source, /function renderStationScheduleCalendar/);
   assert.match(source, /function activeScheduleCalendarStations/);
   assert.match(source, /data-action="schedule-calendar-filter"/);
   assert.match(source, /data-action="schedule-calendar-preset"/);
+  assert.match(source, /station-schedule-stack/);
+  assert.doesNotMatch(source, /前 4 工位/);
   assert.match(source, /function batchImportTaskPoolRow/);
   assert.match(source, /batchImportRowOverrides/);
   assert.match(source, /batchImportTitle\(row\)/);
@@ -894,6 +897,8 @@ test("task management module contains complete task operations center demo", () 
   assert.match(styles, /white-space: normal/);
   assert.match(styles, /schedule-calendar-filters/);
   assert.match(styles, /schedule-filter-chips/);
+  assert.match(styles, /station-schedule-stack/);
+  assert.match(styles, /station-shift-calendar-grid/);
   assert.match(styles, /media-placeholder-grid/);
   assert.match(styles, /station-calendar-grid/);
   assert.match(styles, /calendar-drop-target/);

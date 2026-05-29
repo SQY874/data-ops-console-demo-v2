@@ -1152,6 +1152,112 @@ main {
   min-width: calc(72px + var(--station-count) * 276px);
 }
 
+.station-schedule-stack {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.station-schedule-card {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #d5dfd1;
+  border-radius: 8px;
+  background: #fbfdf9;
+}
+
+.station-schedule-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: start;
+  min-width: 0;
+}
+
+.station-schedule-head strong {
+  display: block;
+  font-size: 15px;
+  line-height: 1.25;
+}
+
+.station-schedule-head small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.station-schedule-head > span {
+  padding: 5px 8px;
+  border: 1px solid #cfe0d4;
+  border-radius: 999px;
+  background: #edf5ef;
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.station-schedule-board {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+}
+
+.station-shift-calendar-grid {
+  display: grid;
+  grid-template-columns: 84px repeat(var(--date-count), minmax(188px, 1fr));
+  min-width: calc(84px + var(--date-count) * 188px);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.station-shift-calendar-grid.compact {
+  grid-template-columns: 62px repeat(var(--date-count), minmax(168px, 1fr));
+  min-width: calc(62px + var(--date-count) * 168px);
+}
+
+.station-shift-corner,
+.station-date-head,
+.station-shift-head {
+  min-width: 0;
+  padding: 7px;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-soft);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.station-shift-corner,
+.station-date-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.station-shift-corner {
+  left: 0;
+  z-index: 3;
+}
+
+.station-shift-head {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  display: grid;
+  align-content: start;
+}
+
+.station-shift-calendar-grid .schedule-calendar-cell.compact {
+  max-height: none;
+  min-height: 104px;
+  overflow-y: visible;
+}
+
 .shift-calendar-corner,
 .shift-calendar-head,
 .shift-date-cell,

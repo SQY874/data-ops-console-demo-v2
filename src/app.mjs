@@ -4484,7 +4484,6 @@ function applyScheduleCalendarPreset(kind, preset) {
   }
   const stations = vnScheduleStations();
   if (preset === "all") state.scheduleCalendarStationFilter = [...stations];
-  if (preset === "first4") state.scheduleCalendarStationFilter = stations.slice(0, 4);
 }
 
 function renderScheduleCalendarFilters(model) {
@@ -4496,10 +4495,9 @@ function renderScheduleCalendarFilters(model) {
       <div class="schedule-filter-head">
         <div>
           <strong>日历筛选</strong>
-          <small>当前显示 ${activeStations.length} 个工位 / ${activeShifts.length} 个班次，日历按筛选后的工位横向展开。</small>
+          <small>当前显示 ${activeStations.length} 个工位 / ${activeShifts.length} 个班次，每个工位独立成一张日历。</small>
         </div>
         <div class="action-row">
-          <button class="secondary" data-action="schedule-calendar-preset" data-kind="station" data-preset="first4">前 4 工位</button>
           <button class="secondary" data-action="schedule-calendar-preset" data-kind="station" data-preset="all">全部工位</button>
           <button class="secondary" data-action="schedule-calendar-preset" data-kind="shift" data-preset="all">全部班次</button>
         </div>
@@ -4532,24 +4530,40 @@ function renderScheduleCalendarFilters(model) {
   `;
 }
 
+function renderStationScheduleCalendar(assignments, station, dates, shifts, { editable = false, compact = false, selectable = false } = {}) {
+  const stationAssignments = assignments.filter((assignment) => assignment.station === station);
+  const stationHours = stationAssignments.reduce((sum, assignment) => sum + scheduleAssignmentPlannedHours(assignment), 0);
+  return `
+    <section class="station-schedule-card">
+      <div class="station-schedule-head">
+        <div>
+          <strong>${escapeHtml(station)}</strong>
+          <small>${dates.length} 天 · ${shifts.length} 个班次 · ${stationAssignments.length} 张任务卡</small>
+        </div>
+        <span>${formatHours(stationHours)}h</span>
+      </div>
+      <div class="station-schedule-board" aria-label="${escapeAttr(`${station} 日历`)}">
+        <div class="station-shift-calendar-grid ${compact ? "compact" : ""}" style="--date-count: ${dates.length}">
+          <div class="station-shift-corner">班次 / 日期</div>
+          ${dates.map((date) => `<div class="station-date-head">${escapeHtml(date.slice(5))}</div>`).join("")}
+          ${shifts.map((shift) => `
+            <div class="station-shift-head">${escapeHtml(shift)}</div>
+            ${dates.map((date) => renderVnScheduleCalendarCell(assignments, station, date, shift, editable, compact, selectable)).join("")}
+          `).join("")}
+        </div>
+      </div>
+    </section>
+  `;
+}
+
 function renderVnScheduleCalendar(model, ctx, { editable = false, compact = false, selectable = false } = {}) {
   const assignments = (model?.scheduleAssignments ?? []).map(normalizeScheduleAssignment);
   const dates = scheduleDatesForPlan(model);
   const stations = activeScheduleCalendarStations(model);
   const shifts = activeScheduleCalendarShifts();
   return `
-    <div class="schedule-calendar-wrap vn-calendar-wrap" aria-label="日期班次工位日历">
-      <div class="shift-calendar-grid ${compact ? "compact" : ""}" style="--station-count: ${stations.length}">
-        <div class="shift-calendar-corner">${compact ? "日期/班次" : "日期 / 班次 / 工位"}</div>
-        ${stations.map((station) => `<div class="shift-calendar-head">${escapeHtml(station)}</div>`).join("")}
-        ${dates.flatMap((date) => shifts.map((shift) => `
-          <div class="shift-date-cell">
-            <strong>${escapeHtml(date.slice(5))}</strong>
-            <span>${escapeHtml(shift)}</span>
-          </div>
-          ${stations.map((station) => renderVnScheduleCalendarCell(assignments, station, date, shift, editable, compact, selectable)).join("")}
-        `)).join("")}
-      </div>
+    <div class="station-schedule-stack" aria-label="按工位分组日历">
+      ${stations.map((station) => renderStationScheduleCalendar(assignments, station, dates, shifts, { editable, compact, selectable })).join("")}
     </div>
   `;
 }
