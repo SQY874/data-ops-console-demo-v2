@@ -4855,6 +4855,37 @@ main {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+.ops-adjustment-panel > .schedule-section-head {
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.ops-adjustment-panel > .schedule-section-head strong {
+  color: var(--ink);
+  font-size: 20px;
+  line-height: 1.25;
+}
+
+.ops-adjustment-panel > .schedule-section-head .badge {
+  font-size: 12px;
+}
+
+.ops-adjustment-panel .compact-dl dt,
+.ops-add-task-request .schedule-section-head small {
+  font-size: 13px;
+}
+
+.ops-adjustment-panel .compact-dl dd {
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.ops-add-task-request > .schedule-section-head strong,
+.ops-schedule-request-history > .schedule-section-head strong {
+  font-size: 15px;
+  line-height: 1.35;
+}
+
 .ops-add-task-request {
   display: grid;
   gap: 10px;
