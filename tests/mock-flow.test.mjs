@@ -92,8 +92,12 @@ test("management owns project settings but not photo inbound", () => {
   assert.match(source, /data-action="approval-rule-input"/);
   assert.match(source, /action === "edit-project-settings"/);
   assert.match(source, /action === "cancel-project-settings"/);
+  assert.match(source, /action === "toggle-system-audit"/);
   assert.match(source, /action === "add-approval-rule"/);
   assert.match(source, /action === "remove-approval-rule"/);
+  assert.match(source, /preserveSystemScroll/);
+  assert.match(source, /renderPreservingMainScroll/);
+  assert.match(source, /aria-label="项目设置变更留痕"/);
   assert.match(source, /singleCollectionDurationMinutes/);
   assert.match(source, /单次采集时长（分钟）/);
   assert.match(source, /action === "save-project-settings"/);

@@ -386,6 +386,7 @@ const state = {
   moduleId: initialModuleId,
   projectSettings: structuredClone(projectSettings),
   systemSettingsDrafts: {},
+  systemAuditVisible: false,
   materials: structuredClone(materials),
   schedulePlans: structuredClone(schedulePlans),
   issues: structuredClone(issues),
@@ -7060,6 +7061,25 @@ function renderSettingSummary(label, value, hint = "") {
   `;
 }
 
+function renderSystemAuditTrail(settings) {
+  const entries = state.activityLog.slice(0, 5);
+  return `
+    <div class="setting-summary-item" aria-label="项目设置变更留痕">
+      <span>最近变更留痕</span>
+      <strong>规则版本 ${escapeHtml(settings.ruleVersion)}</strong>
+      <small>当前展示已保存配置，最近操作记录如下。</small>
+      <div class="approval-rule-summary-list">
+        ${entries.map((entry, index) => `
+          <div class="approval-rule-summary-row">
+            <span>${index + 1}</span>
+            <p>${escapeHtml(entry)}</p>
+          </div>
+        `).join("")}
+      </div>
+    </div>
+  `;
+}
+
 function renderProjectSettingsPanel(ctx) {
   const section = "projectConfig";
   const isEditing = isEditingSystemSettings(section);
@@ -7115,8 +7135,9 @@ function renderProjectSettingsPanel(ctx) {
           ${renderSettingSummary("默认执行团队", settings.capacity.defaultTeam, `${settings.capacity.concurrentStations} 个并发工位`)}
         </div>
         <div class="action-row">
-          <button class="secondary" data-action="mock-log" data-message="已生成项目设置变更记录，包含修改人、修改前后和修改原因。">查看变更留痕</button>
+          <button class="secondary" data-action="toggle-system-audit">${state.systemAuditVisible ? "收起变更留痕" : "查看变更留痕"}</button>
         </div>
+        ${state.systemAuditVisible ? renderSystemAuditTrail(settings) : ""}
       `}
     </article>
   `;
@@ -8844,17 +8865,16 @@ app.addEventListener("change", (event) => {
   }
   if (target?.dataset?.action === "project-setting-input") {
     updateProjectSetting(target.dataset.field, target.value);
-    render();
     return;
   }
   if (target?.dataset?.action === "task-standard-input") {
     updateTaskStandard(target.dataset.index, target.dataset.field, target.value, target.checked);
-    if (target.type === "checkbox") render();
+    if (target.type === "checkbox") renderPreservingMainScroll();
     return;
   }
   if (target?.dataset?.action === "release-gate-input") {
     updateReleaseGate(target.dataset.field, target.value, target.checked);
-    if (target.type === "checkbox") render();
+    if (target.type === "checkbox") renderPreservingMainScroll();
     return;
   }
   if (target?.dataset?.action === "approval-rule-input") {
@@ -9008,9 +9028,6 @@ app.addEventListener("input", (event) => {
     return;
   } else if (target?.dataset?.action === "project-setting-input") {
     updateProjectSetting(target.dataset.field, target.value);
-    if (composing) return;
-    render();
-    restoreRenderedInput(`[data-action="project-setting-input"][data-field="${target.dataset.field}"]`, target.value);
     return;
   } else if (target?.dataset?.action === "task-standard-input") {
     updateTaskStandard(target.dataset.index, target.dataset.field, target.value, target.checked);
@@ -9138,9 +9155,11 @@ app.addEventListener("click", (event) => {
   }
   const target = event.target.closest("button[data-action]");
   if (!target || target.disabled) return;
+  const preserveSystemScroll = Boolean(target.closest(".system-page"));
   if (target.dataset.permission && !canUseAction(target.dataset.permission)) {
     log(permissionDeniedMessage(target.dataset.permission));
-    render();
+    if (preserveSystemScroll) renderPreservingMainScroll();
+    else render();
     return;
   }
   const action = target.dataset.action;
@@ -9181,6 +9200,10 @@ app.addEventListener("click", (event) => {
   if (action === "remove-approval-rule") {
     removeApprovalRule(target.dataset.index);
     log("已删除一条审批规则。");
+  }
+  if (action === "toggle-system-audit") {
+    state.systemAuditVisible = !state.systemAuditVisible;
+    log(state.systemAuditVisible ? "已打开项目设置变更留痕。" : "已收起项目设置变更留痕。");
   }
   if (action === "select-board-issue") {
     state.selectedBoardIssueId = id;
@@ -9468,7 +9491,7 @@ app.addEventListener("click", (event) => {
   if (action === "create-issue") createIssue(target.dataset.type || "运营登记");
   if (action === "mock-log") log(target.dataset.message || "已执行演示操作。");
 
-  if (preserveBatchImportScroll) {
+  if (preserveBatchImportScroll || preserveSystemScroll) {
     renderPreservingMainScroll();
   } else {
     render();
