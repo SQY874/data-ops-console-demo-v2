@@ -200,6 +200,7 @@ const issueStatusFlow = ["待分派", "处理中", "待补采/返工", "待复�
 const issueSources = ["运营登记", "现场问题", "物料未就绪", "上传问题", "质检驳回", "标注退回"];
 const issueSeverities = ["高", "中", "低"];
 const issueOwners = ["任务管理员", "运营组长", "物料采购员", "研发/产品", "指定兜底人"];
+const issueManagementCc = "运营管理层";
 
 const lightweightIssueRoutes = {
   "现场执行问题": {
@@ -6874,9 +6875,15 @@ function issueHandler(issue) {
   return issue.assignee || issue.handler || issue.owner || "待指定";
 }
 
+function normalizedIssueCcList(cc) {
+  const values = Array.isArray(cc)
+    ? cc
+    : String(cc || "").split(/[、,，\n]+/);
+  return [...new Set([...values.map((item) => String(item).trim()).filter(Boolean), issueManagementCc])];
+}
+
 function issueCc(issue) {
-  if (Array.isArray(issue.cc)) return issue.cc.filter(Boolean).join("、") || "无";
-  return issue.cc || "无";
+  return normalizedIssueCcList(issue.cc).join("、") || "无";
 }
 
 function issueDescription(issue) {
@@ -7047,7 +7054,7 @@ function projectAllIssues(ctx) {
 }
 
 function taskAdminBoardIssues(ctx) {
-  return projectAllIssues(ctx).filter((issue) => issue.owner === "任务管理员" && issue.status !== "已关闭");
+  return projectAllIssues(ctx).filter((issue) => issue.status !== "已关闭");
 }
 
 function renderTaskAdminIssueBoard(ctx) {
@@ -7059,13 +7066,13 @@ function renderTaskAdminIssueBoard(ctx) {
       <div class="issue-panel-head">
         <div>
           <h3>问题看板</h3>
-          <small>只显示流转到任务管理员的开放异常问题。</small>
+          <small>显示项目内所有未关闭问题和申请；任务管理员负责统筹分派，具体处理角色保留在详情中。</small>
         </div>
         <span class="${badgeClass(boardIssues.length ? "待分派" : "已关闭")}">${boardIssues.length} 个待处理</span>
       </div>
       <div class="issue-board-layout">
         <div class="issue-overview-list">
-          ${boardIssues.map((issue) => renderIssueOverviewCard(issue, selectedId, "select-board-issue")).join("") || empty("当前没有流转到任务管理员的开放异常")}
+          ${boardIssues.map((issue) => renderIssueOverviewCard(issue, selectedId, "select-board-issue")).join("") || empty("当前没有未关闭问题和申请")}
         </div>
         ${renderIssueDetailCard(selected, { title: "问题详情", editable: true })}
       </div>
@@ -7083,7 +7090,7 @@ function renderIssueSubmissionPanel(ctx) {
       <div class="issue-panel-head">
         <div>
           <h3>提交问题</h3>
-          <small>登记后会进入已提交问题；指定给任务管理员的问题会同时进入上方看板。</small>
+          <small>登记后会进入已提交问题，并同步进入任务管理员上方看板统筹处理。</small>
         </div>
       </div>
       <div class="issue-form-grid issue-submit-form">
@@ -7945,7 +7952,7 @@ function createIssue(type = "运营登记", relatedId = "manual", owner = "任�
     owner: draft.owner || owner,
     reporter: draft.reporter || currentRole().name,
     assignee: draft.assignee || draft.owner || owner,
-    cc: draft.cc || "",
+    cc: normalizedIssueCcList(draft.cc),
     status: draft.status || "待分派",
     summary: draft.summary || `${currentRole().name}登记：${type}`,
     description: draft.description || draft.impact || "问题说明待补充。",
@@ -10096,7 +10103,7 @@ app.addEventListener("click", (event) => {
     const createdIssue = createIssue(state.issueDraft.type, state.issueDraft.relatedId, state.issueDraft.owner, state.issueDraft);
     if (createdIssue) {
       state.selectedSubmittedIssueId = createdIssue.id;
-      if (createdIssue.owner === "任务管理员" && createdIssue.status !== "已关闭") state.selectedBoardIssueId = createdIssue.id;
+      if (createdIssue.status !== "已关闭") state.selectedBoardIssueId = createdIssue.id;
     }
     state.issueDraft = issueDraftFromTemplate(state.issueDraft.type);
   }

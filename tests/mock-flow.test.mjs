@@ -237,6 +237,9 @@ test("issue handling captures required fields and explicit routing states", () =
 
   assert.match(source, /const issueStatusFlow = \["待分派", "处理中", "待补采\/返工", "待复核", "已关闭"\]/);
   assert.match(source, /const issueSourceTemplates/);
+  assert.match(source, /const issueManagementCc = "运营管理层"/);
+  assert.match(source, /function normalizedIssueCcList/);
+  assert.match(source, /cc: normalizedIssueCcList\(draft\.cc\)/);
   assert.match(source, /function renderIssueIntake/);
   assert.match(source, /function renderIssueFlowGuide/);
   assert.match(source, /function advanceIssue/);
@@ -267,6 +270,8 @@ test("VN task-admin issue view uses board, submission, and reusable detail cards
   assert.match(source, /function renderIssueDetailCard/);
   assert.match(source, /function renderIssueOverviewCard/);
   assert.match(source, /function notifyIssueOwner/);
+  assert.match(source, /function taskAdminBoardIssues\(ctx\) \{\n  return projectAllIssues\(ctx\)\.filter\(\(issue\) => issue\.status !== "已关闭"\);\n\}/);
+  assert.match(source, /显示项目内所有未关闭问题和申请/);
   assert.match(source, /select-board-issue/);
   assert.match(source, /select-submitted-issue/);
   assert.match(source, /action: "create-issue-from-draft"/);
