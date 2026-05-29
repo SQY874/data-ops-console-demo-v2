@@ -578,7 +578,7 @@ main {
 
 .project-config-metrics {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 10px;
 }
 
@@ -603,7 +603,7 @@ main {
 
 .setting-form-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(176px, 1fr));
   gap: 10px;
 }
 
@@ -636,8 +636,8 @@ main {
 .task-standard-head,
 .task-standard-row {
   display: grid;
-  grid-template-columns: minmax(82px, 0.7fr) minmax(66px, 0.45fr) minmax(150px, 1.1fr) minmax(180px, 1.4fr) minmax(150px, 1fr);
-  gap: 10px;
+  grid-template-columns: minmax(92px, 0.7fr) minmax(76px, 0.45fr) minmax(190px, 1fr) minmax(260px, 1.35fr) minmax(180px, 1fr);
+  gap: 12px;
   align-items: start;
 }
 
@@ -678,6 +678,59 @@ main {
   color: var(--ink);
   font-size: 12px;
   font-weight: 800;
+}
+
+.release-governance-panel {
+  gap: 16px;
+}
+
+.release-governance-layout {
+  display: grid;
+  grid-template-columns: minmax(260px, 0.85fr) minmax(320px, 1.15fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.release-rule-list,
+.approval-rule-list {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.release-rule-list h4,
+.approval-rule-list h4 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.release-rule-row,
+.approval-rule-row {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+}
+
+.release-rule-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.release-rule-row strong,
+.approval-rule-row strong {
+  overflow-wrap: anywhere;
+}
+
+.release-rule-row small,
+.approval-rule-row small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  line-height: 1.45;
 }
 
 .progress-line {
@@ -5809,6 +5862,7 @@ th {
   .project-config-title,
   .project-config-metrics,
   .setting-form-grid,
+  .release-governance-layout,
   .task-standard-head,
   .task-standard-row,
   .task-section-head,
@@ -5838,6 +5892,10 @@ th {
   }
 
   .batch-preview-topbar {
+    grid-template-columns: 1fr;
+  }
+
+  .command-header.vn-command-header {
     grid-template-columns: 1fr;
   }
 

@@ -77,13 +77,20 @@ test("management owns project settings but not photo inbound", () => {
   assert.match(source, /projectSettings/);
   assert.match(source, /function renderProjectSettingsPanel/);
   assert.match(source, /function renderTaskStandardPanel/);
-  assert.match(source, /function renderReleaseGatePanel/);
+  assert.match(source, /function renderReleaseGovernancePanel/);
   assert.match(source, /function updateProjectSetting/);
   assert.match(source, /data-action="project-setting-input"/);
   assert.match(source, /action === "save-project-settings"/);
+  assert.match(source, /发布与审批规则/);
   assert.match(source, /拍照入库仍只属于物料采购员/);
+  const systemBlock = source.slice(source.indexOf("function renderSystem"), source.indexOf("function renderJourneyLibrary"));
+  assert.doesNotMatch(systemBlock, /角色与权限/);
+  assert.doesNotMatch(systemBlock, /操作权限矩阵/);
+  assert.doesNotMatch(systemBlock, /项目阈值/);
+  assert.doesNotMatch(systemBlock, /审批与权限边界/);
   assert.match(styles, /project-config-hero/);
   assert.match(styles, /task-standard-table/);
+  assert.match(styles, /release-governance-layout/);
 });
 
 test("every core feature has owner, requirements, and completion criteria", () => {

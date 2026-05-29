@@ -29,7 +29,6 @@ import {
   planReleaseSummary,
   projectIssues,
   projectProgress,
-  roleClosureComplete,
   taskMaterialReady,
 } from "./domain.mjs";
 
@@ -7019,34 +7018,40 @@ function renderTaskStandardPanel(ctx) {
   `;
 }
 
-function renderReleaseGatePanel(ctx) {
+function renderReleaseGovernancePanel(ctx) {
   const settings = ctx.projectSettings;
   return `
-    <article class="panel-card">
-      <h3>发布门禁</h3>
-      ${releaseGateLabels(settings.releaseGate).map(([label, value]) => `
-        <div class="permission-row">
-          <div>
-            <strong>${escapeHtml(label)}</strong>
-            <small>${typeof value === "boolean" ? (value ? "必须满足" : "不强制") : escapeHtml(value)}</small>
-          </div>
-          <span class="${badgeClass(value === false ? "待处理" : "通过")}">${value === false ? "提醒" : "启用"}</span>
+    <article class="panel-card release-governance-panel">
+      <div class="project-config-title">
+        <div>
+          <h3>发布与审批规则</h3>
+          <small>发布前检查、风险放行和管理层变更留痕放在同一处看。</small>
         </div>
-      `).join("")}
-    </article>
-  `;
-}
-
-function renderApprovalRulesPanel(ctx) {
-  return `
-    <article class="panel-card">
-      <h3>审批与权限边界</h3>
-      ${ctx.projectSettings.approvalRules.map((rule) => `
-        <div class="work-card">
-          <strong>${escapeHtml(rule)}</strong>
-          <small>管理层操作会进入变更留痕；拍照入库仍只属于物料采购员。</small>
-        </div>
-      `).join("")}
+        <span class="${badgeClass(settings.releaseGate.allowPartialRelease ? "部分可发布" : "待处理")}">${settings.releaseGate.allowPartialRelease ? "支持部分发布" : "整包发布"}</span>
+      </div>
+      <div class="release-governance-layout">
+        <section class="release-rule-list">
+          <h4>发布门禁</h4>
+          ${releaseGateLabels(settings.releaseGate).map(([label, value]) => `
+            <div class="release-rule-row">
+              <div>
+                <strong>${escapeHtml(label)}</strong>
+                <small>${typeof value === "boolean" ? (value ? "必须满足" : "不强制") : escapeHtml(value)}</small>
+              </div>
+              <span class="${badgeClass(value === false ? "待处理" : "通过")}">${value === false ? "提醒" : "启用"}</span>
+            </div>
+          `).join("")}
+        </section>
+        <section class="approval-rule-list">
+          <h4>变更审批</h4>
+          ${settings.approvalRules.map((rule) => `
+            <div class="approval-rule-row">
+              <strong>${escapeHtml(rule)}</strong>
+              <small>管理层操作会进入变更留痕；拍照入库仍只属于物料采购员。</small>
+            </div>
+          `).join("")}
+        </section>
+      </div>
     </article>
   `;
 }
@@ -7055,54 +7060,8 @@ function renderSystem(ctx) {
   return `
     <div class="system-page">
       ${renderProjectSettingsPanel(ctx)}
-      <div class="content-grid two">
-        ${renderTaskStandardPanel(ctx)}
-        ${renderReleaseGatePanel(ctx)}
-        ${renderApprovalRulesPanel(ctx)}
-        <article class="panel-card">
-          <h3>项目阈值</h3>
-          ${projects.map((project) => {
-            const settings = currentProjectSettings(project.id);
-            return `
-              <div class="work-card">
-                <strong>${project.name}</strong>
-                <small>目标 ${formatHours(settings.targetEffectiveHours)}h；默认任务 ${formatHours(settings.defaultTaskEffectiveHours)}h；物料安全阈值：开始前 ${settings.releaseGate.materialReadyDaysBeforeStart} 天。</small>
-              </div>
-            `;
-          }).join("")}
-        </article>
-      </div>
-      <div class="content-grid two">
-      <article class="panel-card">
-        <h3>角色与权限</h3>
-        ${roles.map((role) => `
-          <div class="role-row">
-            <div>
-              <strong>${role.name}</strong>
-              <small>入口：${role.entry}</small>
-              <small>${role.scope}</small>
-              <div class="permission-inline">
-                <span>可做</span><small>${role.can.join("、")}</small>
-                <span>不可做</span><small>${role.cannot.join("、")}</small>
-              </div>
-            </div>
-            <span class="${roleClosureComplete(role) ? "badge success" : "badge danger"}">${roleClosureComplete(role) ? "已闭环" : "缺能力"}</span>
-          </div>
-        `).join("")}
-      </article>
-      <article class="panel-card">
-        <h3>操作权限矩阵</h3>
-        ${Object.entries(actionPolicies).map(([permissionId, policy]) => `
-          <div class="permission-row">
-            <div>
-              <strong>${policy.label}</strong>
-              <small>${permissionDeniedMessage(permissionId)}</small>
-            </div>
-            <span class="badge">${roleNames(policy.roles)}</span>
-          </div>
-        `).join("")}
-      </article>
-      </div>
+      ${renderTaskStandardPanel(ctx)}
+      ${renderReleaseGovernancePanel(ctx)}
     </div>
   `;
 }
