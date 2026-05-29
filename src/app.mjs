@@ -5,6 +5,7 @@ import {
   journeySteps,
   materials,
   projects,
+  projectSettings,
   reviews,
   roles,
   schedulePlans,
@@ -48,6 +49,7 @@ const modules = [
 const roleJourneys = {
   management: [
     ["看项目健康", "dashboard", "判断延期风险和产出缺口"],
+    ["维护项目设置", "system", "调整有效时长目标、任务限制标准和发布门禁"],
     ["看风险来源", "issues", "确认责任角色和关闭结论"],
     ["查看执行计划", "schedule-dispatch", "查看排期、工单和待处理项"],
   ],
@@ -71,35 +73,39 @@ const roleJourneys = {
 };
 
 const leadRoleIds = ["ops-lead"];
+const adminRoleIds = ["management", "task-admin"];
+const leadActionRoleIds = ["management", ...leadRoleIds];
+const materialLedgerRoleIds = ["management", "material"];
+const issueActionRoleIds = ["management", "task-admin", ...leadRoleIds, "material"];
 const leadModuleAccess = ["schedule-dispatch", "execution", "issues"];
 
 const moduleRoleActions = {
   dashboard: ["management"],
-  "task-intake": ["task-admin"],
-  "schedule-dispatch": ["task-admin", ...leadRoleIds],
-  execution: leadRoleIds,
-  materials: ["material"],
+  "task-intake": adminRoleIds,
+  "schedule-dispatch": ["management", "task-admin", ...leadRoleIds],
+  execution: leadActionRoleIds,
+  materials: materialLedgerRoleIds,
   "material-inbound": ["material"],
   submissions: [],
   "annotation-review": [],
-  issues: ["task-admin", ...leadRoleIds, "material", "management"],
+  issues: issueActionRoleIds,
   system: ["management"],
 };
 
 const roleModuleAccess = {
-  management: ["dashboard", "task-intake", "schedule-dispatch", "execution", "materials", "material-inbound", "issues", "system"],
+  management: ["dashboard", "task-intake", "schedule-dispatch", "execution", "materials", "issues", "system"],
   "task-admin": ["task-intake", "schedule-dispatch", "issues"],
   "ops-lead": leadModuleAccess,
   material: ["materials", "material-inbound", "issues"],
 };
 
 const taskOpsTabs = [
-  { id: "overview", label: "总览", roles: ["management", "task-admin"] },
-  { id: "pool", label: "任务池", roles: ["management", "task-admin"] },
-  { id: "import", label: "导入查重", roles: ["task-admin"] },
-  { id: "task-review", label: "任务审核", roles: ["task-admin"] },
-  { id: "dispatch", label: "下发工单", roles: ["task-admin"] },
-  { id: "exceptions", label: "异常闭环", roles: ["management", "task-admin"] },
+  { id: "overview", label: "总览", roles: adminRoleIds },
+  { id: "pool", label: "任务池", roles: adminRoleIds },
+  { id: "import", label: "导入查重", roles: adminRoleIds },
+  { id: "task-review", label: "任务审核", roles: adminRoleIds },
+  { id: "dispatch", label: "下发工单", roles: adminRoleIds },
+  { id: "exceptions", label: "异常闭环", roles: adminRoleIds },
 ];
 
 const reviewBacklogSamples = [
@@ -156,21 +162,22 @@ const materialPurchaseRequestSeeds = [
 ];
 
 const actionPolicies = {
-  approveTask: { label: "审核任务", roles: ["task-admin"] },
-  decideCandidate: { label: "审核候选任务", roles: ["task-admin"] },
-  submitTaskList: { label: "提交任务清单", roles: ["task-admin"] },
-  editSchedule: { label: "编辑排期", roles: ["task-admin"] },
-  publishWorkOrder: { label: "发布工单", roles: ["task-admin"] },
-  releaseDispatches: { label: "生成派工任务", roles: ["task-admin"] },
-  bulkDispatchAction: { label: "批量处理派工任务", roles: ["task-admin"] },
-  confirmWorkOrder: { label: "确认执行工单", roles: leadRoleIds },
-  manageStations: { label: "管理工位和执行对象", roles: leadRoleIds },
-  confirmMaterialReceipt: { label: "确认工位物料", roles: leadRoleIds },
-  requestReplenishment: { label: "发起补料请求", roles: leadRoleIds },
-  updateStationExecution: { label: "更新工位执行", roles: leadRoleIds },
-  reportIssue: { label: "登记问题", roles: ["task-admin", ...leadRoleIds, "material"] },
+  approveTask: { label: "审核任务", roles: adminRoleIds },
+  decideCandidate: { label: "审核候选任务", roles: adminRoleIds },
+  submitTaskList: { label: "提交任务清单", roles: adminRoleIds },
+  editSchedule: { label: "编辑排期", roles: adminRoleIds },
+  publishWorkOrder: { label: "发布工单", roles: adminRoleIds },
+  releaseDispatches: { label: "生成派工任务", roles: adminRoleIds },
+  bulkDispatchAction: { label: "批量处理派工任务", roles: adminRoleIds },
+  confirmWorkOrder: { label: "确认执行工单", roles: leadActionRoleIds },
+  manageStations: { label: "管理工位和执行对象", roles: leadActionRoleIds },
+  confirmMaterialReceipt: { label: "确认工位物料", roles: leadActionRoleIds },
+  requestReplenishment: { label: "发起补料请求", roles: leadActionRoleIds },
+  updateStationExecution: { label: "更新工位执行", roles: leadActionRoleIds },
+  manageProjectSettings: { label: "编辑项目设置", roles: ["management"] },
+  reportIssue: { label: "登记问题", roles: issueActionRoleIds },
   submitMaterialInbound: { label: "提交拍照入库", roles: ["material"] },
-  toggleMaterialAvailability: { label: "停用或恢复物料", roles: ["material"] },
+  toggleMaterialAvailability: { label: "停用或恢复物料", roles: materialLedgerRoleIds },
   claimCollectionTask: { label: "领取采集任务", roles: [] },
   configureCollectionTask: { label: "配置采集任务", roles: [] },
   startCollectionTask: { label: "开始采集任务", roles: [] },
@@ -184,9 +191,9 @@ const actionPolicies = {
   reviewSubmission: { label: "通过或驳回提交", roles: [] },
   retryUploadVerify: { label: "重新校验上传", roles: [] },
   reopenReview: { label: "重开审核", roles: [] },
-  routeIssue: { label: "推进问题", roles: ["task-admin", ...leadRoleIds, "material"] },
-  notifyIssueOwner: { label: "发送问题提醒", roles: ["task-admin"] },
-  closeIssue: { label: "关闭问题", roles: ["task-admin"] },
+  routeIssue: { label: "推进问题", roles: issueActionRoleIds },
+  notifyIssueOwner: { label: "发送问题提醒", roles: adminRoleIds },
+  closeIssue: { label: "关闭问题", roles: adminRoleIds },
 };
 
 const issueStatusFlow = ["待分派", "处理中", "待补采/返工", "待复核", "已关闭"];
@@ -378,6 +385,7 @@ const state = {
   projectId: initialProjectId,
   roleId: initialRoleId,
   moduleId: initialModuleId,
+  projectSettings: structuredClone(projectSettings),
   materials: structuredClone(materials),
   schedulePlans: structuredClone(schedulePlans),
   issues: structuredClone(issues),
@@ -482,6 +490,11 @@ const app = document.querySelector("#app");
 
 function currentProject() {
   return projects.find((project) => project.id === state.projectId) ?? projects[0];
+}
+
+function currentProjectSettings(projectId = state.projectId) {
+  return state.projectSettings.find((settings) => settings.projectId === projectId)
+    ?? state.projectSettings[0];
 }
 
 function currentModule() {
@@ -769,6 +782,7 @@ function projectContext() {
   const openIssues = projectIssues(project.id, state.issues);
   return {
     project,
+    projectSettings: currentProjectSettings(project.id),
     projectTasks,
     projectMaterials,
     projectOrders,
@@ -5702,7 +5716,14 @@ function renderMaterialPurchaseRequests(ctx) {
               <small>${escapeHtml(request.owner)}</small>
             </div>
             <div class="row-actions">
-              <button class="secondary" data-action="use-purchase-request-for-inbound" data-id="${escapeAttr(request.id)}" ${request.status === "已入库" ? "disabled" : ""}>拍照入库</button>
+              ${actionButton({
+                label: "拍照入库",
+                action: "use-purchase-request-for-inbound",
+                permission: "submitMaterialInbound",
+                className: "secondary",
+                attrs: { id: request.id },
+                disabledReason: request.status === "已入库" ? "该需求已入库。" : "",
+              })}
               <button class="secondary" data-action="mark-purchase-request-clarify" data-id="${escapeAttr(request.id)}" ${["已入库", "待任务补充"].includes(request.status) ? "disabled" : ""}>退回补充需求</button>
             </div>
           </div>
@@ -5766,7 +5787,13 @@ function renderSelectedMaterialCard(ctx) {
       </dl>
       <p>${escapeHtml(material.remark || "暂无备注")}${material.reuseRule ? ` · 复用规则：${escapeHtml(material.reuseRule)}` : ""}</p>
       <div class="action-row">
-        <button class="secondary" data-action="use-material-for-inbound" data-id="${escapeAttr(material.id)}">${state.moduleId === "material-inbound" ? "选为入库物料" : "去拍照入库"}</button>
+        ${actionButton({
+          label: state.moduleId === "material-inbound" ? "选为入库物料" : "去拍照入库",
+          action: "use-material-for-inbound",
+          permission: "submitMaterialInbound",
+          className: "secondary",
+          attrs: { id: material.id },
+        })}
         ${actionButton({
           label: material.status === "unavailable" ? "恢复可用" : "标记不可用",
           action: "toggle-material-availability",
@@ -6858,9 +6885,196 @@ function renderIssues(ctx) {
   `;
 }
 
-function renderSystem() {
+function releaseGateLabels(gate) {
+  return [
+    ["任务已审核通过", gate.requireApprovedTask],
+    ["物料齐套", gate.requireMaterialReady],
+    ["已维护目标有效时长", gate.requireTaskTargetHours],
+    ["阻塞高优问题", gate.blockHighSeverityIssue ? "禁止发布" : "仅提醒"],
+    ["部分发布", gate.allowPartialRelease ? "允许齐套任务先发" : "必须整包发布"],
+  ];
+}
+
+function settingNumber(value) {
+  return Number.isFinite(Number(value)) ? Number(value) : 0;
+}
+
+function updateProjectSetting(field, value) {
+  const settings = currentProjectSettings();
+  if (!settings) return;
+  const numericFields = new Set([
+    "targetEffectiveHours",
+    "acceptedEffectiveHours",
+    "pendingReviewEffectiveHours",
+    "defaultTaskEffectiveHours",
+    "minTaskEffectiveHours",
+    "maxTaskEffectiveHours",
+    "releaseGate.materialReadyDaysBeforeStart",
+    "capacity.stationDailyEffectiveHours",
+    "capacity.shiftTargetHours",
+    "capacity.concurrentStations",
+  ]);
+  const normalizedValue = numericFields.has(field)
+    ? Math.max(0, Number.parseFloat(value) || 0)
+    : value;
+  const path = field.split(".");
+  const lastKey = path.pop();
+  const target = path.reduce((object, key) => object?.[key], settings);
+  if (target && lastKey) target[lastKey] = normalizedValue;
+}
+
+function renderProjectSettingInput(label, field, value, options = {}) {
+  const type = options.type ?? "number";
+  const attrs = [
+    `data-action="project-setting-input"`,
+    `data-field="${escapeAttr(field)}"`,
+    type === "number" ? `min="${escapeAttr(options.min ?? 0)}"` : "",
+    type === "number" ? `step="${escapeAttr(options.step ?? 0.5)}"` : "",
+  ].filter(Boolean).join(" ");
+  if (options.choices) {
+    return `
+      <label>${escapeHtml(label)}
+        <select ${attrs}>
+          ${options.choices.map((choice) => `<option value="${escapeAttr(choice)}" ${choice === value ? "selected" : ""}>${escapeHtml(choice)}</option>`).join("")}
+        </select>
+      </label>
+    `;
+  }
   return `
-    <div class="content-grid two">
+    <label>${escapeHtml(label)}
+      <input type="${escapeAttr(type)}" value="${escapeAttr(value)}" ${attrs} />
+    </label>
+  `;
+}
+
+function renderProjectSettingsPanel(ctx) {
+  const settings = ctx.projectSettings;
+  const remainingHours = Math.max(0, settingNumber(settings.targetEffectiveHours) - settingNumber(settings.acceptedEffectiveHours));
+  return `
+    <article class="panel-card project-config-hero">
+      <div class="project-config-title">
+        <div>
+          <h3>项目配置 · ${escapeHtml(ctx.project.name)}</h3>
+          <small>规则版本 ${escapeHtml(settings.ruleVersion)} · 统计口径：${escapeHtml(settings.effectiveHoursBasis)}</small>
+        </div>
+        <span class="${badgeClass("通过")}">管理层可编辑</span>
+      </div>
+      <div class="project-config-metrics">
+        <div><span>总目标有效时长</span><strong>${formatHours(settings.targetEffectiveHours)}h</strong></div>
+        <div><span>已通过有效时长</span><strong>${formatHours(settings.acceptedEffectiveHours)}h</strong></div>
+        <div><span>待审核有效时长</span><strong>${formatHours(settings.pendingReviewEffectiveHours)}h</strong></div>
+        <div><span>剩余目标</span><strong>${formatHours(remainingHours)}h</strong></div>
+      </div>
+      <div class="setting-form-grid">
+        ${renderProjectSettingInput("总目标有效时长", "targetEffectiveHours", settings.targetEffectiveHours, { min: 1, step: 1 })}
+        ${renderProjectSettingInput("默认任务目标小时", "defaultTaskEffectiveHours", settings.defaultTaskEffectiveHours, { min: 0.5, step: 0.5 })}
+        ${renderProjectSettingInput("单任务最小时长", "minTaskEffectiveHours", settings.minTaskEffectiveHours, { min: 0.5, step: 0.5 })}
+        ${renderProjectSettingInput("单任务最大时长", "maxTaskEffectiveHours", settings.maxTaskEffectiveHours, { min: 1, step: 1 })}
+        ${renderProjectSettingInput("目标截止日期", "deadline", settings.deadline, { type: "date" })}
+        ${renderProjectSettingInput("超采策略", "overCollectionPolicy", settings.overCollectionPolicy, { choices: ["提醒但允许", "禁止继续排期", "需管理层审批"] })}
+        ${renderProjectSettingInput("物料提前准备天数", "releaseGate.materialReadyDaysBeforeStart", settings.releaseGate.materialReadyDaysBeforeStart, { min: 0, step: 1 })}
+        ${renderProjectSettingInput("工位每日有效小时", "capacity.stationDailyEffectiveHours", settings.capacity.stationDailyEffectiveHours, { min: 0.5, step: 0.5 })}
+        ${renderProjectSettingInput("每班次目标小时", "capacity.shiftTargetHours", settings.capacity.shiftTargetHours, { min: 0.5, step: 0.5 })}
+        ${renderProjectSettingInput("并发工位数", "capacity.concurrentStations", settings.capacity.concurrentStations, { min: 1, step: 1 })}
+        ${renderProjectSettingInput("默认执行团队", "capacity.defaultTeam", settings.capacity.defaultTeam, { type: "text" })}
+      </div>
+      <div class="action-row">
+        ${actionButton({ label: "保存项目配置", action: "save-project-settings", permission: "manageProjectSettings" })}
+        <button class="secondary" data-action="mock-log" data-message="已生成项目设置变更记录，包含修改人、修改前后和修改原因。">查看变更留痕</button>
+      </div>
+    </article>
+  `;
+}
+
+function renderTaskStandardPanel(ctx) {
+  const settings = ctx.projectSettings;
+  return `
+    <article class="panel-card project-standards-panel">
+      <div class="project-config-title">
+        <div>
+          <h3>任务限制标准</h3>
+          <small>用于任务入池、批量排期和发布前检查。</small>
+        </div>
+        <span class="${badgeClass(settings.overCollectionPolicy)}">${escapeHtml(settings.overCollectionPolicy)}</span>
+      </div>
+      <div class="task-standard-table">
+        <div class="task-standard-head">
+          <span>任务类型</span>
+          <span>默认小时</span>
+          <span>准入要求</span>
+          <span>限制标准</span>
+          <span>质量门槛</span>
+        </div>
+        ${settings.taskTypeStandards.map((standard) => `
+          <div class="task-standard-row ${standard.enabled ? "" : "disabled"}">
+            <strong>${escapeHtml(standard.type)}</strong>
+            <span>${formatHours(standard.defaultTaskEffectiveHours)}h</span>
+            <small>${escapeHtml(standard.requiredSetup)}</small>
+            <div class="rule-chip-list">
+              ${standard.constraints.map((rule) => `<span>${escapeHtml(rule)}</span>`).join("")}
+            </div>
+            <small>${escapeHtml(standard.qualityGate)}</small>
+          </div>
+        `).join("")}
+      </div>
+    </article>
+  `;
+}
+
+function renderReleaseGatePanel(ctx) {
+  const settings = ctx.projectSettings;
+  return `
+    <article class="panel-card">
+      <h3>发布门禁</h3>
+      ${releaseGateLabels(settings.releaseGate).map(([label, value]) => `
+        <div class="permission-row">
+          <div>
+            <strong>${escapeHtml(label)}</strong>
+            <small>${typeof value === "boolean" ? (value ? "必须满足" : "不强制") : escapeHtml(value)}</small>
+          </div>
+          <span class="${badgeClass(value === false ? "待处理" : "通过")}">${value === false ? "提醒" : "启用"}</span>
+        </div>
+      `).join("")}
+    </article>
+  `;
+}
+
+function renderApprovalRulesPanel(ctx) {
+  return `
+    <article class="panel-card">
+      <h3>审批与权限边界</h3>
+      ${ctx.projectSettings.approvalRules.map((rule) => `
+        <div class="work-card">
+          <strong>${escapeHtml(rule)}</strong>
+          <small>管理层操作会进入变更留痕；拍照入库仍只属于物料采购员。</small>
+        </div>
+      `).join("")}
+    </article>
+  `;
+}
+
+function renderSystem(ctx) {
+  return `
+    <div class="system-page">
+      ${renderProjectSettingsPanel(ctx)}
+      <div class="content-grid two">
+        ${renderTaskStandardPanel(ctx)}
+        ${renderReleaseGatePanel(ctx)}
+        ${renderApprovalRulesPanel(ctx)}
+        <article class="panel-card">
+          <h3>项目阈值</h3>
+          ${projects.map((project) => {
+            const settings = currentProjectSettings(project.id);
+            return `
+              <div class="work-card">
+                <strong>${project.name}</strong>
+                <small>目标 ${formatHours(settings.targetEffectiveHours)}h；默认任务 ${formatHours(settings.defaultTaskEffectiveHours)}h；物料安全阈值：开始前 ${settings.releaseGate.materialReadyDaysBeforeStart} 天。</small>
+              </div>
+            `;
+          }).join("")}
+        </article>
+      </div>
+      <div class="content-grid two">
       <article class="panel-card">
         <h3>角色与权限</h3>
         ${roles.map((role) => `
@@ -6890,15 +7104,7 @@ function renderSystem() {
           </div>
         `).join("")}
       </article>
-      <article class="panel-card">
-        <h3>项目阈值</h3>
-        ${projects.map((project) => `
-          <div class="work-card">
-            <strong>${project.name}</strong>
-            <small>物料安全阈值：开始前 10 天；外采项目关闭移动端领取，打开外部链接交付。</small>
-          </div>
-        `).join("")}
-      </article>
+      </div>
     </div>
   `;
 }
@@ -8439,6 +8645,11 @@ app.addEventListener("change", (event) => {
     render();
     return;
   }
+  if (target?.dataset?.action === "project-setting-input") {
+    updateProjectSetting(target.dataset.field, target.value);
+    render();
+    return;
+  }
   if (target?.dataset?.action === "select-project") {
     state.projectId = target.value;
     state.taskManagementPage = "home";
@@ -8584,6 +8795,12 @@ app.addEventListener("input", (event) => {
   } else if (target?.dataset?.action === "schedule-task-quota") {
     updateScheduleTaskQuota(target.dataset.taskId, target.value);
     return;
+  } else if (target?.dataset?.action === "project-setting-input") {
+    updateProjectSetting(target.dataset.field, target.value);
+    if (composing) return;
+    render();
+    restoreRenderedInput(`[data-action="project-setting-input"][data-field="${target.dataset.field}"]`, target.value);
+    return;
   } else {
     return;
   }
@@ -8720,6 +8937,10 @@ app.addEventListener("click", (event) => {
     applyScheduleCalendarPreset(target.dataset.kind, target.dataset.preset);
     renderPreservingMainScroll();
     return;
+  }
+  if (action === "save-project-settings") {
+    const settings = currentProjectSettings();
+    log(`${currentProject().name} 项目配置已保存：目标 ${formatHours(settings.targetEffectiveHours)}h，默认任务 ${formatHours(settings.defaultTaskEffectiveHours)}h。`);
   }
   if (action === "select-board-issue") {
     state.selectedBoardIssueId = id;

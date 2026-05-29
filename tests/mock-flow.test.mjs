@@ -7,6 +7,7 @@ import {
   journeySteps,
   materials,
   projects,
+  projectSettings,
   reviews,
   roles,
   schedulePlans,
@@ -55,6 +56,34 @@ test("every role has a complete closure definition", () => {
   ["collector", "annotator", "reviewer"].forEach((roleId) => {
     assert.equal(roles.some((role) => role.id === roleId), false);
   });
+});
+
+test("management owns project settings but not photo inbound", () => {
+  const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
+  const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+  const management = roles.find((role) => role.id === "management");
+  const tabletopSettings = projectSettings.find((settings) => settings.projectId === "vn-tabletop");
+
+  assert.ok(management.can.includes("编辑项目设置"));
+  assert.ok(management.can.includes("维护任务限制标准"));
+  assert.ok(management.cannot.includes("拍照入库"));
+  assert.equal(tabletopSettings.targetEffectiveHours, 1500);
+  assert.equal(tabletopSettings.effectiveHoursBasis, "质检通过有效时长");
+  assert.ok(tabletopSettings.taskTypeStandards.some((standard) => standard.type === "Tabletop" && standard.enabled));
+  assert.ok(tabletopSettings.taskTypeStandards.some((standard) => standard.type === "ITW"));
+  assert.ok(tabletopSettings.taskTypeStandards.some((standard) => standard.type === "真机数据"));
+  assert.equal(tabletopSettings.releaseGate.materialReadyDaysBeforeStart, 10);
+  assert.equal(tabletopSettings.releaseGate.allowPartialRelease, true);
+  assert.match(source, /projectSettings/);
+  assert.match(source, /function renderProjectSettingsPanel/);
+  assert.match(source, /function renderTaskStandardPanel/);
+  assert.match(source, /function renderReleaseGatePanel/);
+  assert.match(source, /function updateProjectSetting/);
+  assert.match(source, /data-action="project-setting-input"/);
+  assert.match(source, /action === "save-project-settings"/);
+  assert.match(source, /拍照入库仍只属于物料采购员/);
+  assert.match(styles, /project-config-hero/);
+  assert.match(styles, /task-standard-table/);
 });
 
 test("every core feature has owner, requirements, and completion criteria", () => {
@@ -240,7 +269,8 @@ test("frontend uses module navigation with role journey jumps", () => {
   assert.match(source, /const leadRoleIds = \["ops-lead"\]/);
   assert.match(source, /const leadModuleAccess = \["schedule-dispatch", "execution", "issues"\]/);
   assert.match(source, /const roleModuleAccess/);
-  assert.match(source, /management: \["dashboard", "task-intake", "schedule-dispatch", "execution", "materials", "material-inbound", "issues", "system"\]/);
+  assert.match(source, /management: \["dashboard", "task-intake", "schedule-dispatch", "execution", "materials", "issues", "system"\]/);
+  assert.doesNotMatch(source, /management: \[[^\]]*"material-inbound"/);
   assert.doesNotMatch(source, /\bcollector: \[/);
   assert.doesNotMatch(source, /\bannotator: \[/);
   assert.doesNotMatch(source, /\breviewer: \[/);
@@ -313,11 +343,14 @@ test("frontend renders role permissions as disabled guarded actions", () => {
   assert.match(source, /function actionButton/);
   assert.match(source, /data-permission/);
   assert.match(source, /disabled aria-disabled="true"/);
-  assert.match(source, /confirmWorkOrder: \{ label: "确认执行工单", roles: leadRoleIds \}/);
-  assert.match(source, /manageStations: \{ label: "管理工位和执行对象", roles: leadRoleIds \}/);
-  assert.match(source, /confirmMaterialReceipt: \{ label: "确认工位物料", roles: leadRoleIds \}/);
-  assert.match(source, /requestReplenishment: \{ label: "发起补料请求", roles: leadRoleIds \}/);
-  assert.match(source, /updateStationExecution: \{ label: "更新工位执行", roles: leadRoleIds \}/);
+  assert.match(source, /const adminRoleIds = \["management", "task-admin"\]/);
+  assert.match(source, /const leadActionRoleIds = \["management", \.\.\.leadRoleIds\]/);
+  assert.match(source, /confirmWorkOrder: \{ label: "确认执行工单", roles: leadActionRoleIds \}/);
+  assert.match(source, /manageStations: \{ label: "管理工位和执行对象", roles: leadActionRoleIds \}/);
+  assert.match(source, /confirmMaterialReceipt: \{ label: "确认工位物料", roles: leadActionRoleIds \}/);
+  assert.match(source, /requestReplenishment: \{ label: "发起补料请求", roles: leadActionRoleIds \}/);
+  assert.match(source, /updateStationExecution: \{ label: "更新工位执行", roles: leadActionRoleIds \}/);
+  assert.match(source, /manageProjectSettings: \{ label: "编辑项目设置", roles: \["management"\] \}/);
   assert.match(source, /claimCollectionTask: \{ label: "领取采集任务", roles: \[\] \}/);
   assert.match(source, /configureCollectionTask: \{ label: "配置采集任务", roles: \[\] \}/);
   assert.match(source, /startCollectionTask: \{ label: "开始采集任务", roles: \[\] \}/);
@@ -325,7 +358,7 @@ test("frontend renders role permissions as disabled guarded actions", () => {
   assert.match(source, /submitAnnotation: \{ label: "提交标注", roles: \[\] \}/);
   assert.match(source, /reviewSubmission: \{ label: "通过或驳回提交", roles: \[\] \}/);
   assert.match(source, /submitMaterialInbound: \{ label: "提交拍照入库", roles: \["material"\] \}/);
-  assert.match(source, /toggleMaterialAvailability: \{ label: "停用或恢复物料", roles: \["material"\] \}/);
+  assert.match(source, /toggleMaterialAvailability: \{ label: "停用或恢复物料", roles: materialLedgerRoleIds \}/);
   assert.match(source, /function roleNames\(roleIds\)/);
   assert.match(source, /if \(!roleIds\.length\) return "已停用角色"/);
   assert.match(source, /if \(!target \|\| target\.disabled\) return/);
@@ -362,7 +395,7 @@ test("specialist collection, annotation, and review roles are retired from navig
   ["collector", "annotator", "reviewer"].forEach((roleId) => {
     assert.equal(roles.some((role) => role.id === roleId), false);
   });
-  assert.match(source, /execution: leadRoleIds/);
+  assert.match(source, /execution: leadActionRoleIds/);
   assert.match(source, /submissions: \[\]/);
   assert.match(source, /"annotation-review": \[\]/);
   assert.doesNotMatch(source, /data-role="collector"/);
@@ -646,7 +679,7 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(styles, /schedule-detail-panel/);
   assert.deepEqual(materialRole.can, ["拍照入库", "维护物料台账", "处理待采购需求", "查看物料问题", "补充缺口处理结论"]);
   assert.ok(!materialRole.scope.includes("发布暂停解除"));
-  assert.match(source, /"schedule-dispatch": \["task-admin", \.\.\.leadRoleIds\]/);
+  assert.match(source, /"schedule-dispatch": \["management", "task-admin", \.\.\.leadRoleIds\]/);
   assert.match(source, /material: \["materials", "material-inbound", "issues"\]/);
   assert.match(source, /function renderScheduleDispatch/);
   assert.match(source, /function renderScheduleEditor/);
@@ -937,8 +970,8 @@ test("task admin stays scoped to task-management responsibilities", () => {
   assert.match(source, /"task-admin": \["task-intake", "schedule-dispatch", "issues"\]/);
   assert.match(source, /material: \["materials", "material-inbound", "issues"\]/);
   assert.match(source, /dashboard: \["management"\]/);
-  assert.match(source, /execution: leadRoleIds/);
-  assert.match(source, /materials: \["material"\]/);
+  assert.match(source, /execution: leadActionRoleIds/);
+  assert.match(source, /materials: materialLedgerRoleIds/);
   assert.match(source, /"material-inbound": \["material"\]/);
   assert.match(source, /system: \["management"\]/);
   assert.doesNotMatch(source, /\{ id: "uploads", label: "上传回传"/);

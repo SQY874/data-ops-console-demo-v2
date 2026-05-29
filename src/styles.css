@@ -553,6 +553,133 @@ main {
   font-weight: 800;
 }
 
+.system-page {
+  display: grid;
+  gap: 14px;
+}
+
+.project-config-hero {
+  gap: 16px;
+}
+
+.project-config-title {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.project-config-title small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.project-config-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.project-config-metrics div {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+}
+
+.project-config-metrics span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.project-config-metrics strong {
+  font-size: 24px;
+}
+
+.setting-form-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.setting-form-grid label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.setting-form-grid input,
+.setting-form-grid select {
+  min-width: 0;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+}
+
+.task-standard-table {
+  display: grid;
+  gap: 8px;
+}
+
+.task-standard-head,
+.task-standard-row {
+  display: grid;
+  grid-template-columns: minmax(82px, 0.7fr) minmax(66px, 0.45fr) minmax(150px, 1.1fr) minmax(180px, 1.4fr) minmax(150px, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.task-standard-head {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.task-standard-row {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+}
+
+.task-standard-row.disabled {
+  opacity: 0.68;
+}
+
+.task-standard-row small,
+.task-standard-row span {
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.rule-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rule-chip-list span {
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel-soft);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 800;
+}
+
 .progress-line {
   height: 8px;
   overflow: hidden;
@@ -5641,6 +5768,8 @@ th {
   .task-pool-ledger-summary,
   .batch-import-context,
   .role-doc-grid,
+  .project-config-metrics,
+  .setting-form-grid,
   .issue-kpis,
   .issue-detail-metadata,
   .issue-attachment-grid,
@@ -5677,9 +5806,22 @@ th {
   .task-form-grid,
   .task-pool-ledger-summary,
   .task-pool-ledger-meta,
+  .project-config-title,
+  .project-config-metrics,
+  .setting-form-grid,
+  .task-standard-head,
+  .task-standard-row,
   .task-section-head,
   .import-layout {
     grid-template-columns: 1fr;
+  }
+
+  .project-config-title {
+    display: grid;
+  }
+
+  .task-standard-head {
+    display: none;
   }
 
   .issue-overview-list {
