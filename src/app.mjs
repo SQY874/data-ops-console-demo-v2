@@ -4627,7 +4627,7 @@ function renderVnScheduleEditor(plan, ctx) {
         <section class="schedule-calendar-panel">
           <div class="schedule-section-head">
             <strong>日期 x 白/夜班 x 工位</strong>
-            <small>可按工位和班次筛选，支持横向滚动、同格多任务和鼠标拖拽调整。</small>
+            <small>可按工位和班次筛选，日历按容器宽度展开，同格多任务可拖拽调整。</small>
           </div>
           ${renderScheduleCalendarFilters(draft)}
           ${renderVnScheduleCalendar(draft, ctx, { editable: true, compact: true })}

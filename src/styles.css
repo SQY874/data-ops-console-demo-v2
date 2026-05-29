@@ -1253,22 +1253,23 @@ main {
 
 .station-schedule-board {
   max-width: 100%;
-  overflow-x: auto;
+  overflow-x: hidden;
   overscroll-behavior: contain;
 }
 
 .station-shift-calendar-grid {
   display: grid;
-  grid-template-columns: 82px repeat(var(--shift-count), minmax(320px, 1fr));
-  min-width: calc(82px + var(--shift-count) * 320px);
+  grid-template-columns: 82px repeat(var(--shift-count), minmax(0, 1fr));
+  width: 100%;
+  min-width: 0;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: #fff;
 }
 
 .station-shift-calendar-grid.compact {
-  grid-template-columns: 72px repeat(var(--shift-count), minmax(340px, 1fr));
-  min-width: min(100%, calc(72px + var(--shift-count) * 340px));
+  grid-template-columns: 64px repeat(var(--shift-count), minmax(0, 1fr));
+  min-width: 0;
 }
 
 .station-shift-corner,
@@ -1371,7 +1372,7 @@ main {
 }
 
 .schedule-calendar-cell.compact {
-  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 4px;
   max-height: 180px;
   min-height: 72px;

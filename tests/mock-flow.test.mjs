@@ -631,7 +631,8 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(styles, /schedule-calendar-cell/);
   assert.match(styles, /schedule-calendar-cell\.compact/);
   assert.match(styles, /\.shift-calendar-corner,\n\.shift-calendar-head \{[\s\S]*position: sticky;[\s\S]*top: 0;/);
-  assert.match(styles, /repeat\(auto-fill, minmax\(128px, 1fr\)\)/);
+  assert.match(styles, /repeat\(auto-fit, minmax\(120px, 1fr\)\)/);
+  assert.match(styles, /repeat\(var\(--shift-count\), minmax\(0, 1fr\)\)/);
   assert.match(styles, /max-height: 180px/);
   assert.match(styles, /overflow-y: auto/);
   assert.match(styles, /min-height: 72px/);
