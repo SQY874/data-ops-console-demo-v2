@@ -4517,12 +4517,12 @@ function renderStationScheduleCalendar(assignments, station, dates, shifts, { ed
         <span>${formatHours(stationHours)}h</span>
       </div>
       <div class="station-schedule-board" aria-label="${escapeAttr(`${station} 日历`)}">
-        <div class="station-shift-calendar-grid ${compact ? "compact" : ""}" style="--date-count: ${dates.length}">
-          <div class="station-shift-corner">班次 / 日期</div>
-          ${dates.map((date) => `<div class="station-date-head">${escapeHtml(date.slice(5))}</div>`).join("")}
-          ${shifts.map((shift) => `
-            <div class="station-shift-head">${escapeHtml(shift)}</div>
-            ${dates.map((date) => renderVnScheduleCalendarCell(assignments, station, date, shift, editable, compact, selectable)).join("")}
+        <div class="station-shift-calendar-grid ${compact ? "compact" : ""}" style="--shift-count: ${shifts.length}">
+          <div class="station-shift-corner">日期 / 班次</div>
+          ${shifts.map((shift) => `<div class="station-shift-head">${escapeHtml(shift)}</div>`).join("")}
+          ${dates.map((date) => `
+            <div class="station-date-head">${escapeHtml(date.slice(5))}</div>
+            ${shifts.map((shift) => renderVnScheduleCalendarCell(assignments, station, date, shift, editable, compact, selectable)).join("")}
           `).join("")}
         </div>
       </div>

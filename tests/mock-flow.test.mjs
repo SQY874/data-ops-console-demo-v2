@@ -592,7 +592,8 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(source, /renderVnScheduleCalendar\(savedModel, ctx, \{ compact: true \}\)/);
   assert.match(source, /renderVnScheduleCalendar\(draft, ctx, \{ editable: true, compact: true \}\)/);
   assert.match(source, /vn-schedule-main-page/);
-  assert.match(source, /班次 \/ 日期/);
+  assert.match(source, /日期 \/ 班次/);
+  assert.match(source, /--shift-count: \$\{shifts\.length\}/);
   assert.match(source, /dropScheduledTask\(taskId, zone\.dataset\.station, zone\.dataset\.date, zone\.dataset\.shift, assignmentId\)/);
   assert.match(source, /ctx\.project\.id === "vn-tabletop"\) return renderVnScheduleDispatch\(ctx\)/);
   assert.match(mockSource, /scheduleAssignments/);

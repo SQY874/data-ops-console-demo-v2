@@ -1233,16 +1233,16 @@ main {
 
 .station-shift-calendar-grid {
   display: grid;
-  grid-template-columns: 84px repeat(var(--date-count), minmax(188px, 1fr));
-  min-width: calc(84px + var(--date-count) * 188px);
+  grid-template-columns: 82px repeat(var(--shift-count), minmax(320px, 1fr));
+  min-width: calc(82px + var(--shift-count) * 320px);
   border: 1px solid var(--line);
   border-radius: 8px;
   background: #fff;
 }
 
 .station-shift-calendar-grid.compact {
-  grid-template-columns: 62px repeat(var(--date-count), minmax(168px, 1fr));
-  min-width: calc(62px + var(--date-count) * 168px);
+  grid-template-columns: 72px repeat(var(--shift-count), minmax(340px, 1fr));
+  min-width: min(100%, calc(72px + var(--shift-count) * 340px));
 }
 
 .station-shift-corner,
@@ -1259,7 +1259,7 @@ main {
 }
 
 .station-shift-corner,
-.station-date-head {
+.station-shift-head {
   position: sticky;
   top: 0;
   z-index: 2;
@@ -1270,7 +1270,7 @@ main {
   z-index: 3;
 }
 
-.station-shift-head {
+.station-date-head {
   position: sticky;
   left: 0;
   z-index: 1;
