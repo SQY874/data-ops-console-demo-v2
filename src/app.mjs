@@ -477,6 +477,8 @@ const state = {
   editingScheduleId: "",
   scheduleDraft: null,
   scheduleBulkDraft: null,
+  scheduleCalendarStationFilter: ["工位 01", "工位 02", "工位 03", "工位 04"],
+  scheduleCalendarShiftFilter: ["白班", "夜班"],
   selectedScheduleAssignmentId: "",
   scheduleConflictReport: null,
   fastWeekProjects: [],
@@ -4450,16 +4452,97 @@ function renderVnScheduleCalendarCell(assignments, station, date, shift, editabl
   `;
 }
 
+function scheduleCalendarAllStations(model) {
+  return isVnSchedulePlan(model) ? vnScheduleStations() : projectWorkstations();
+}
+
+function activeScheduleCalendarStations(model) {
+  const allStations = scheduleCalendarAllStations(model);
+  const selected = state.scheduleCalendarStationFilter.filter((station) => allStations.includes(station));
+  return selected.length ? selected : allStations;
+}
+
+function activeScheduleCalendarShifts() {
+  const selected = state.scheduleCalendarShiftFilter.filter((shift) => scheduleShifts.includes(shift));
+  return selected.length ? selected : scheduleShifts;
+}
+
+function updateScheduleCalendarFilter(kind, value, checked) {
+  const key = kind === "shift" ? "scheduleCalendarShiftFilter" : "scheduleCalendarStationFilter";
+  const allowed = kind === "shift" ? scheduleShifts : vnScheduleStations();
+  const current = state[key].filter((item) => allowed.includes(item));
+  const next = checked
+    ? [...new Set([...current, value])]
+    : current.filter((item) => item !== value);
+  state[key] = next.length ? next : current;
+}
+
+function applyScheduleCalendarPreset(kind, preset) {
+  if (kind === "shift") {
+    state.scheduleCalendarShiftFilter = preset === "day" ? ["白班"] : preset === "night" ? ["夜班"] : [...scheduleShifts];
+    return;
+  }
+  const stations = vnScheduleStations();
+  if (preset === "all") state.scheduleCalendarStationFilter = [...stations];
+  if (preset === "first4") state.scheduleCalendarStationFilter = stations.slice(0, 4);
+}
+
+function renderScheduleCalendarFilters(model) {
+  const allStations = scheduleCalendarAllStations(model);
+  const activeStations = activeScheduleCalendarStations(model);
+  const activeShifts = activeScheduleCalendarShifts();
+  return `
+    <div class="schedule-calendar-filters" aria-label="日历筛选">
+      <div class="schedule-filter-head">
+        <div>
+          <strong>日历筛选</strong>
+          <small>当前显示 ${activeStations.length} 个工位 / ${activeShifts.length} 个班次，日历按筛选后的工位横向展开。</small>
+        </div>
+        <div class="action-row">
+          <button class="secondary" data-action="schedule-calendar-preset" data-kind="station" data-preset="first4">前 4 工位</button>
+          <button class="secondary" data-action="schedule-calendar-preset" data-kind="station" data-preset="all">全部工位</button>
+          <button class="secondary" data-action="schedule-calendar-preset" data-kind="shift" data-preset="all">全部班次</button>
+        </div>
+      </div>
+      <div class="schedule-filter-grid">
+        <fieldset class="schedule-filter-group">
+          <legend>工位</legend>
+          <div class="schedule-filter-chips station-filter-chips">
+            ${allStations.map((station) => `
+              <label class="${activeStations.includes(station) ? "checked" : ""}">
+                <input type="checkbox" data-action="schedule-calendar-filter" data-kind="station" value="${escapeAttr(station)}" ${activeStations.includes(station) ? "checked" : ""} />
+                <span>${escapeHtml(station)}</span>
+              </label>
+            `).join("")}
+          </div>
+        </fieldset>
+        <fieldset class="schedule-filter-group">
+          <legend>班次</legend>
+          <div class="schedule-filter-chips">
+            ${scheduleShifts.map((shift) => `
+              <label class="${activeShifts.includes(shift) ? "checked" : ""}">
+                <input type="checkbox" data-action="schedule-calendar-filter" data-kind="shift" value="${escapeAttr(shift)}" ${activeShifts.includes(shift) ? "checked" : ""} />
+                <span>${escapeHtml(shift)}</span>
+              </label>
+            `).join("")}
+          </div>
+        </fieldset>
+      </div>
+    </div>
+  `;
+}
+
 function renderVnScheduleCalendar(model, ctx, { editable = false, compact = false, selectable = false } = {}) {
   const assignments = (model?.scheduleAssignments ?? []).map(normalizeScheduleAssignment);
   const dates = scheduleDatesForPlan(model);
-  const stations = isVnSchedulePlan(model) ? vnScheduleStations() : projectWorkstations();
+  const stations = activeScheduleCalendarStations(model);
+  const shifts = activeScheduleCalendarShifts();
   return `
     <div class="schedule-calendar-wrap vn-calendar-wrap" aria-label="日期班次工位日历">
       <div class="shift-calendar-grid ${compact ? "compact" : ""}" style="--station-count: ${stations.length}">
         <div class="shift-calendar-corner">${compact ? "日期/班次" : "日期 / 班次 / 工位"}</div>
         ${stations.map((station) => `<div class="shift-calendar-head">${escapeHtml(station)}</div>`).join("")}
-        ${dates.flatMap((date) => scheduleShifts.map((shift) => `
+        ${dates.flatMap((date) => shifts.map((shift) => `
           <div class="shift-date-cell">
             <strong>${escapeHtml(date.slice(5))}</strong>
             <span>${escapeHtml(shift)}</span>
@@ -4559,8 +4642,9 @@ function renderVnScheduleEditor(plan, ctx) {
         <section class="schedule-calendar-panel">
           <div class="schedule-section-head">
             <strong>日期 x 白/夜班 x 工位</strong>
-            <small>样式与主页面一致，支持横向滚动、同格多任务和鼠标拖拽调整。</small>
+            <small>可按工位和班次筛选，支持横向滚动、同格多任务和鼠标拖拽调整。</small>
           </div>
+          ${renderScheduleCalendarFilters(draft)}
           ${renderVnScheduleCalendar(draft, ctx, { editable: true, compact: true })}
           ${renderScheduleConflictPanel(report)}
         </section>
@@ -4611,8 +4695,9 @@ function renderVnScheduleDispatch(ctx) {
       <section class="schedule-calendar-panel">
         <div class="schedule-section-head">
           <strong>保存后的日历视图</strong>
-          <small>日期和白/夜班分行，工位横向展开。</small>
+          <small>先筛选工位和班次，再按工位横向展开，降低单屏信息密度。</small>
         </div>
+        ${renderScheduleCalendarFilters(savedModel)}
         ${renderVnScheduleCalendar(savedModel, ctx, { compact: true })}
       </section>
     </div>
@@ -4653,8 +4738,9 @@ function renderOpsLeadScheduleDispatch(ctx, plan) {
       <section class="schedule-calendar-panel">
         <div class="schedule-section-head">
           <strong>已发布日历视图</strong>
-          <small>日期和白/夜班分行，工位横向展开；点击任务卡后在下方查看单任务调整影响。</small>
+          <small>先筛选工位和班次，再按工位横向展开；点击任务卡后在下方查看单任务调整影响。</small>
         </div>
+        ${renderScheduleCalendarFilters(savedModel)}
         ${renderVnScheduleCalendar(savedModel, ctx, { compact: true, selectable: true })}
       </section>
       <section class="panel-card ops-adjustment-panel">
@@ -7984,6 +8070,11 @@ app.addEventListener("change", (event) => {
     render();
     return;
   }
+  if (target?.dataset?.action === "schedule-calendar-filter") {
+    updateScheduleCalendarFilter(target.dataset.kind, target.value, target.checked);
+    renderPreservingMainScroll();
+    return;
+  }
   if (target?.dataset?.action === "schedule-bulk-task-toggle") {
     toggleBulkScheduleTask(target.dataset.taskId, target.checked);
     render();
@@ -8287,6 +8378,11 @@ app.addEventListener("click", (event) => {
     "select-new-batch-task-material",
     "remove-batch-task-material-selection",
   ].includes(action);
+  if (action === "schedule-calendar-preset") {
+    applyScheduleCalendarPreset(target.dataset.kind, target.dataset.preset);
+    renderPreservingMainScroll();
+    return;
+  }
 
   if (action === "select-module") {
     if (canAccessModule(id)) {

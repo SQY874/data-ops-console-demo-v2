@@ -685,6 +685,12 @@ test("task management module contains complete task operations center demo", () 
   assert.match(source, /function batchRowGroup/);
   assert.match(source, /const BATCH_IMPORT_EFFECTIVE_HOURS = 0\.5/);
   assert.match(source, /\$\{targetEffectiveHours\}h/);
+  assert.match(source, /scheduleCalendarStationFilter/);
+  assert.match(source, /scheduleCalendarShiftFilter/);
+  assert.match(source, /function renderScheduleCalendarFilters/);
+  assert.match(source, /function activeScheduleCalendarStations/);
+  assert.match(source, /data-action="schedule-calendar-filter"/);
+  assert.match(source, /data-action="schedule-calendar-preset"/);
   assert.match(source, /function batchImportTaskPoolRow/);
   assert.match(source, /batchImportRowOverrides/);
   assert.match(source, /batchImportTitle\(row\)/);
@@ -886,6 +892,8 @@ test("task management module contains complete task operations center demo", () 
   assert.match(styles, /batch-task-edit-panel/);
   assert.match(styles, /batch-task-edit-panel \.selected-material-facts/);
   assert.match(styles, /white-space: normal/);
+  assert.match(styles, /schedule-calendar-filters/);
+  assert.match(styles, /schedule-filter-chips/);
   assert.match(styles, /media-placeholder-grid/);
   assert.match(styles, /station-calendar-grid/);
   assert.match(styles, /calendar-drop-target/);

@@ -987,6 +987,94 @@ main {
   line-height: 1.2;
 }
 
+.schedule-calendar-filters {
+  display: grid;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-soft);
+}
+
+.schedule-filter-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.schedule-filter-head strong {
+  display: block;
+  font-size: 13px;
+}
+
+.schedule-filter-head small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.schedule-filter-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(150px, 0.18fr);
+  gap: 10px;
+  min-width: 0;
+}
+
+.schedule-filter-group {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.schedule-filter-group legend {
+  padding: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.schedule-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.station-filter-chips {
+  max-height: 74px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.schedule-filter-chips label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 850;
+  cursor: pointer;
+}
+
+.schedule-filter-chips label.checked {
+  border-color: #b9d5bf;
+  background: #edf5ef;
+  color: var(--primary);
+}
+
+.schedule-filter-chips input {
+  margin: 0;
+}
+
 .schedule-task-progress-list {
   max-height: calc(100vh - 250px);
   overflow: auto;
