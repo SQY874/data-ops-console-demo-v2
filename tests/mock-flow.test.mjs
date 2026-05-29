@@ -65,9 +65,11 @@ test("management owns project settings but not photo inbound", () => {
   const tabletopSettings = projectSettings.find((settings) => settings.projectId === "vn-tabletop");
 
   assert.ok(management.can.includes("编辑项目设置"));
+  assert.ok(management.can.includes("规定单次采集时长"));
   assert.ok(management.can.includes("维护任务限制标准"));
   assert.ok(management.cannot.includes("拍照入库"));
   assert.equal(tabletopSettings.targetEffectiveHours, 1500);
+  assert.equal(tabletopSettings.singleCollectionDurationMinutes, 15);
   assert.equal(tabletopSettings.effectiveHoursBasis, "质检通过有效时长");
   assert.ok(tabletopSettings.taskTypeStandards.some((standard) => standard.type === "Tabletop" && standard.enabled));
   assert.ok(tabletopSettings.taskTypeStandards.some((standard) => standard.type === "ITW"));
@@ -80,6 +82,8 @@ test("management owns project settings but not photo inbound", () => {
   assert.match(source, /function renderReleaseGovernancePanel/);
   assert.match(source, /function updateProjectSetting/);
   assert.match(source, /data-action="project-setting-input"/);
+  assert.match(source, /singleCollectionDurationMinutes/);
+  assert.match(source, /单次采集时长（分钟）/);
   assert.match(source, /action === "save-project-settings"/);
   assert.match(source, /发布与审批规则/);
   assert.match(source, /拍照入库仍只属于物料采购员/);

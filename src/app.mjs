@@ -6904,6 +6904,7 @@ function updateProjectSetting(field, value) {
     "acceptedEffectiveHours",
     "pendingReviewEffectiveHours",
     "defaultTaskEffectiveHours",
+    "singleCollectionDurationMinutes",
     "minTaskEffectiveHours",
     "maxTaskEffectiveHours",
     "releaseGate.materialReadyDaysBeforeStart",
@@ -6961,10 +6962,12 @@ function renderProjectSettingsPanel(ctx) {
         <div><span>已通过有效时长</span><strong>${formatHours(settings.acceptedEffectiveHours)}h</strong></div>
         <div><span>待审核有效时长</span><strong>${formatHours(settings.pendingReviewEffectiveHours)}h</strong></div>
         <div><span>剩余目标</span><strong>${formatHours(remainingHours)}h</strong></div>
+        <div><span>单次采集时长</span><strong>${formatHours(settings.singleCollectionDurationMinutes)}min</strong></div>
       </div>
       <div class="setting-form-grid">
         ${renderProjectSettingInput("总目标有效时长", "targetEffectiveHours", settings.targetEffectiveHours, { min: 1, step: 1 })}
         ${renderProjectSettingInput("默认任务目标小时", "defaultTaskEffectiveHours", settings.defaultTaskEffectiveHours, { min: 0.5, step: 0.5 })}
+        ${renderProjectSettingInput("单次采集时长（分钟）", "singleCollectionDurationMinutes", settings.singleCollectionDurationMinutes, { min: 1, step: 1 })}
         ${renderProjectSettingInput("单任务最小时长", "minTaskEffectiveHours", settings.minTaskEffectiveHours, { min: 0.5, step: 0.5 })}
         ${renderProjectSettingInput("单任务最大时长", "maxTaskEffectiveHours", settings.maxTaskEffectiveHours, { min: 1, step: 1 })}
         ${renderProjectSettingInput("目标截止日期", "deadline", settings.deadline, { type: "date" })}
@@ -8897,7 +8900,7 @@ app.addEventListener("click", (event) => {
   }
   if (action === "save-project-settings") {
     const settings = currentProjectSettings();
-    log(`${currentProject().name} 项目配置已保存：目标 ${formatHours(settings.targetEffectiveHours)}h，默认任务 ${formatHours(settings.defaultTaskEffectiveHours)}h。`);
+    log(`${currentProject().name} 项目配置已保存：目标 ${formatHours(settings.targetEffectiveHours)}h，单次采集 ${formatHours(settings.singleCollectionDurationMinutes)}min。`);
   }
   if (action === "select-board-issue") {
     state.selectedBoardIssueId = id;
