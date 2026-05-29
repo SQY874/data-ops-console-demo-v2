@@ -576,6 +576,18 @@ main {
   line-height: 1.45;
 }
 
+.settings-title-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.settings-title-actions button {
+  white-space: nowrap;
+}
+
 .project-config-metrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -628,9 +640,101 @@ main {
   font: inherit;
 }
 
+.setting-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(178px, 1fr));
+  gap: 10px;
+}
+
+.setting-summary-item {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+}
+
+.setting-summary-item span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.setting-summary-item strong {
+  overflow-wrap: anywhere;
+}
+
+.setting-summary-item small {
+  color: var(--muted);
+  line-height: 1.45;
+}
+
 .task-standard-edit-list {
   display: grid;
   gap: 12px;
+}
+
+.task-standard-summary-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.task-standard-summary-card {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.task-standard-summary-card.disabled {
+  opacity: 0.68;
+}
+
+.task-standard-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.task-standard-summary-head strong {
+  overflow-wrap: anywhere;
+}
+
+.task-standard-summary-meta {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.rule-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rule-chip-list span {
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel-soft);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.task-standard-summary-card > small {
+  color: var(--muted);
+  line-height: 1.45;
 }
 
 .task-standard-edit-card {
@@ -735,6 +839,36 @@ main {
   font-size: 14px;
 }
 
+.release-rule-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+}
+
+.release-rule-summary.disabled {
+  opacity: 0.64;
+}
+
+.release-rule-summary span,
+.release-rule-summary strong {
+  overflow-wrap: anywhere;
+}
+
+.release-rule-summary span {
+  font-weight: 850;
+}
+
+.release-rule-summary small {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
 .approval-rule-row {
   display: grid;
   gap: 7px;
@@ -743,6 +877,40 @@ main {
   border: 1px solid var(--line);
   border-radius: 7px;
   background: #fff;
+}
+
+.approval-rule-summary-list {
+  display: grid;
+  gap: 10px;
+}
+
+.approval-rule-summary-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+}
+
+.approval-rule-summary-row span {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--panel-soft);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.approval-rule-summary-row p {
+  margin: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .release-rule-toggle strong,
@@ -5897,6 +6065,10 @@ th {
 
   .project-config-title {
     display: grid;
+  }
+
+  .settings-title-actions {
+    justify-content: flex-start;
   }
 
   .issue-overview-list {

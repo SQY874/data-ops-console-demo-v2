@@ -385,6 +385,7 @@ const state = {
   roleId: initialRoleId,
   moduleId: initialModuleId,
   projectSettings: structuredClone(projectSettings),
+  systemSettingsDrafts: {},
   materials: structuredClone(materials),
   schedulePlans: structuredClone(schedulePlans),
   issues: structuredClone(issues),
@@ -6882,12 +6883,77 @@ function renderIssues(ctx) {
   `;
 }
 
+const releaseGateOptions = [
+  ["requireApprovedTask", "任务已审核通过", "未通过审核的任务不能进入发布。"],
+  ["requireMaterialReady", "物料齐套", "缺物料时阻止发布或进入部分发布。"],
+  ["requireTaskTargetHours", "已维护目标有效时长", "任务必须有目标有效时长。"],
+  ["blockHighSeverityIssue", "阻塞高优问题", "存在高优问题时禁止发布。"],
+  ["allowPartialRelease", "部分发布", "齐套任务可先发布，缺口任务留在计划中。"],
+];
+
+const systemSettingSections = {
+  projectConfig: "项目配置",
+  taskStandards: "任务限制标准",
+  releaseGovernance: "发布与审批规则",
+};
+
 function settingNumber(value) {
   return Number.isFinite(Number(value)) ? Number(value) : 0;
 }
 
-function updateProjectSetting(field, value) {
+function systemSettingsDraftKey(section) {
+  return `${state.projectId}:${section}`;
+}
+
+function isEditingSystemSettings(section) {
+  return Boolean(state.systemSettingsDrafts[systemSettingsDraftKey(section)]);
+}
+
+function editableProjectSettings(section) {
+  return state.systemSettingsDrafts[systemSettingsDraftKey(section)] ?? currentProjectSettings();
+}
+
+function beginProjectSettingsEdit(section) {
+  if (!systemSettingSections[section]) return;
+  state.systemSettingsDrafts[systemSettingsDraftKey(section)] = structuredClone(currentProjectSettings());
+}
+
+function cancelProjectSettingsEdit(section) {
+  delete state.systemSettingsDrafts[systemSettingsDraftKey(section)];
+}
+
+function saveProjectSettingsEdit(section) {
+  const draft = state.systemSettingsDrafts[systemSettingsDraftKey(section)];
   const settings = currentProjectSettings();
+  if (!draft || !settings) return false;
+  if (section === "projectConfig") {
+    [
+      "targetEffectiveHours",
+      "defaultTaskEffectiveHours",
+      "singleCollectionDurationMinutes",
+      "minTaskEffectiveHours",
+      "maxTaskEffectiveHours",
+      "deadline",
+      "overCollectionPolicy",
+    ].forEach((field) => {
+      settings[field] = draft[field];
+    });
+    settings.releaseGate.materialReadyDaysBeforeStart = draft.releaseGate.materialReadyDaysBeforeStart;
+    settings.capacity = structuredClone(draft.capacity);
+  }
+  if (section === "taskStandards") {
+    settings.taskTypeStandards = structuredClone(draft.taskTypeStandards);
+  }
+  if (section === "releaseGovernance") {
+    settings.releaseGate = structuredClone(draft.releaseGate);
+    settings.approvalRules = structuredClone(draft.approvalRules);
+  }
+  delete state.systemSettingsDrafts[systemSettingsDraftKey(section)];
+  return true;
+}
+
+function updateProjectSetting(field, value) {
+  const settings = editableProjectSettings("projectConfig");
   if (!settings) return;
   const numericFields = new Set([
     "targetEffectiveHours",
@@ -6912,7 +6978,7 @@ function updateProjectSetting(field, value) {
 }
 
 function updateTaskStandard(index, field, value, checked = false) {
-  const standard = currentProjectSettings()?.taskTypeStandards?.[Number.parseInt(index, 10)];
+  const standard = editableProjectSettings("taskStandards")?.taskTypeStandards?.[Number.parseInt(index, 10)];
   if (!standard) return;
   if (field === "enabled") {
     standard.enabled = checked;
@@ -6933,7 +6999,7 @@ function updateTaskStandard(index, field, value, checked = false) {
 }
 
 function updateReleaseGate(field, value, checked = false) {
-  const gate = currentProjectSettings()?.releaseGate;
+  const gate = editableProjectSettings("releaseGovernance")?.releaseGate;
   if (!gate) return;
   if (field === "materialReadyDaysBeforeStart") {
     gate.materialReadyDaysBeforeStart = Math.max(0, Number.parseInt(value, 10) || 0);
@@ -6943,18 +7009,18 @@ function updateReleaseGate(field, value, checked = false) {
 }
 
 function updateApprovalRule(index, value) {
-  const settings = currentProjectSettings();
+  const settings = editableProjectSettings("releaseGovernance");
   const ruleIndex = Number.parseInt(index, 10);
   if (!settings?.approvalRules?.[ruleIndex]) return;
   settings.approvalRules[ruleIndex] = value;
 }
 
 function addApprovalRule() {
-  currentProjectSettings()?.approvalRules?.push("新增审批规则待填写");
+  editableProjectSettings("releaseGovernance")?.approvalRules?.push("新增审批规则待填写");
 }
 
 function removeApprovalRule(index) {
-  const settings = currentProjectSettings();
+  const settings = editableProjectSettings("releaseGovernance");
   const ruleIndex = Number.parseInt(index, 10);
   if (!settings?.approvalRules || settings.approvalRules.length <= 1) return;
   settings.approvalRules.splice(ruleIndex, 1);
@@ -6984,8 +7050,20 @@ function renderProjectSettingInput(label, field, value, options = {}) {
   `;
 }
 
+function renderSettingSummary(label, value, hint = "") {
+  return `
+    <div class="setting-summary-item">
+      <span>${escapeHtml(label)}</span>
+      <strong>${escapeHtml(value)}</strong>
+      ${hint ? `<small>${escapeHtml(hint)}</small>` : ""}
+    </div>
+  `;
+}
+
 function renderProjectSettingsPanel(ctx) {
-  const settings = ctx.projectSettings;
+  const section = "projectConfig";
+  const isEditing = isEditingSystemSettings(section);
+  const settings = isEditing ? editableProjectSettings(section) : ctx.projectSettings;
   const remainingHours = Math.max(0, settingNumber(settings.targetEffectiveHours) - settingNumber(settings.acceptedEffectiveHours));
   return `
     <article class="panel-card project-config-hero">
@@ -6994,7 +7072,12 @@ function renderProjectSettingsPanel(ctx) {
           <h3>项目配置 · ${escapeHtml(ctx.project.name)}</h3>
           <small>规则版本 ${escapeHtml(settings.ruleVersion)} · 统计口径：${escapeHtml(settings.effectiveHoursBasis)}</small>
         </div>
-        <span class="${badgeClass("通过")}">管理层可编辑</span>
+        <div class="settings-title-actions">
+          <span class="${badgeClass(isEditing ? "处理中" : "通过")}">${isEditing ? "编辑中" : "已保存"}</span>
+          ${isEditing
+            ? actionButton({ label: "取消", action: "cancel-project-settings", permission: "manageProjectSettings", className: "secondary", attrs: { section } })
+            : actionButton({ label: "编辑项目配置", action: "edit-project-settings", permission: "manageProjectSettings", className: "secondary", attrs: { section } })}
+        </div>
       </div>
       <div class="project-config-metrics">
         <div><span>总目标有效时长</span><strong>${formatHours(settings.targetEffectiveHours)}h</strong></div>
@@ -7003,30 +7086,46 @@ function renderProjectSettingsPanel(ctx) {
         <div><span>剩余目标</span><strong>${formatHours(remainingHours)}h</strong></div>
         <div><span>单次采集时长</span><strong>${formatHours(settings.singleCollectionDurationMinutes)}min</strong></div>
       </div>
-      <div class="setting-form-grid">
-        ${renderProjectSettingInput("总目标有效时长", "targetEffectiveHours", settings.targetEffectiveHours, { min: 1, step: 1 })}
-        ${renderProjectSettingInput("默认任务目标小时", "defaultTaskEffectiveHours", settings.defaultTaskEffectiveHours, { min: 0.5, step: 0.5 })}
-        ${renderProjectSettingInput("单次采集时长（分钟）", "singleCollectionDurationMinutes", settings.singleCollectionDurationMinutes, { min: 1, step: 1 })}
-        ${renderProjectSettingInput("单任务最小时长", "minTaskEffectiveHours", settings.minTaskEffectiveHours, { min: 0.5, step: 0.5 })}
-        ${renderProjectSettingInput("单任务最大时长", "maxTaskEffectiveHours", settings.maxTaskEffectiveHours, { min: 1, step: 1 })}
-        ${renderProjectSettingInput("目标截止日期", "deadline", settings.deadline, { type: "date" })}
-        ${renderProjectSettingInput("超采策略", "overCollectionPolicy", settings.overCollectionPolicy, { choices: ["提醒但允许", "禁止继续排期", "需管理层审批"] })}
-        ${renderProjectSettingInput("物料提前准备天数", "releaseGate.materialReadyDaysBeforeStart", settings.releaseGate.materialReadyDaysBeforeStart, { min: 0, step: 1 })}
-        ${renderProjectSettingInput("工位每日有效小时", "capacity.stationDailyEffectiveHours", settings.capacity.stationDailyEffectiveHours, { min: 0.5, step: 0.5 })}
-        ${renderProjectSettingInput("每班次目标小时", "capacity.shiftTargetHours", settings.capacity.shiftTargetHours, { min: 0.5, step: 0.5 })}
-        ${renderProjectSettingInput("并发工位数", "capacity.concurrentStations", settings.capacity.concurrentStations, { min: 1, step: 1 })}
-        ${renderProjectSettingInput("默认执行团队", "capacity.defaultTeam", settings.capacity.defaultTeam, { type: "text" })}
-      </div>
-      <div class="action-row">
-        ${actionButton({ label: "保存项目配置", action: "save-project-settings", permission: "manageProjectSettings" })}
-        <button class="secondary" data-action="mock-log" data-message="已生成项目设置变更记录，包含修改人、修改前后和修改原因。">查看变更留痕</button>
-      </div>
+      ${isEditing ? `
+        <div class="setting-form-grid">
+          ${renderProjectSettingInput("总目标有效时长", "targetEffectiveHours", settings.targetEffectiveHours, { min: 1, step: 1 })}
+          ${renderProjectSettingInput("默认任务目标小时", "defaultTaskEffectiveHours", settings.defaultTaskEffectiveHours, { min: 0.5, step: 0.5 })}
+          ${renderProjectSettingInput("单次采集时长（分钟）", "singleCollectionDurationMinutes", settings.singleCollectionDurationMinutes, { min: 1, step: 1 })}
+          ${renderProjectSettingInput("单任务最小时长", "minTaskEffectiveHours", settings.minTaskEffectiveHours, { min: 0.5, step: 0.5 })}
+          ${renderProjectSettingInput("单任务最大时长", "maxTaskEffectiveHours", settings.maxTaskEffectiveHours, { min: 1, step: 1 })}
+          ${renderProjectSettingInput("目标截止日期", "deadline", settings.deadline, { type: "date" })}
+          ${renderProjectSettingInput("超采策略", "overCollectionPolicy", settings.overCollectionPolicy, { choices: ["提醒但允许", "禁止继续排期", "需管理层审批"] })}
+          ${renderProjectSettingInput("物料提前准备天数", "releaseGate.materialReadyDaysBeforeStart", settings.releaseGate.materialReadyDaysBeforeStart, { min: 0, step: 1 })}
+          ${renderProjectSettingInput("工位每日有效小时", "capacity.stationDailyEffectiveHours", settings.capacity.stationDailyEffectiveHours, { min: 0.5, step: 0.5 })}
+          ${renderProjectSettingInput("每班次目标小时", "capacity.shiftTargetHours", settings.capacity.shiftTargetHours, { min: 0.5, step: 0.5 })}
+          ${renderProjectSettingInput("并发工位数", "capacity.concurrentStations", settings.capacity.concurrentStations, { min: 1, step: 1 })}
+          ${renderProjectSettingInput("默认执行团队", "capacity.defaultTeam", settings.capacity.defaultTeam, { type: "text" })}
+        </div>
+        <div class="action-row">
+          ${actionButton({ label: "保存项目配置", action: "save-project-settings", permission: "manageProjectSettings", attrs: { section } })}
+          ${actionButton({ label: "取消", action: "cancel-project-settings", permission: "manageProjectSettings", className: "secondary", attrs: { section } })}
+        </div>
+      ` : `
+        <div class="setting-summary-grid">
+          ${renderSettingSummary("默认任务目标", `${formatHours(settings.defaultTaskEffectiveHours)}h`, "新任务未单独配置时使用")}
+          ${renderSettingSummary("单次采集时长", `${formatHours(settings.singleCollectionDurationMinutes)}min`, "规定一个任务单次需要采集的时长")}
+          ${renderSettingSummary("单任务有效时长范围", `${formatHours(settings.minTaskEffectiveHours)}h - ${formatHours(settings.maxTaskEffectiveHours)}h`, "超过范围需要审批或退回调整")}
+          ${renderSettingSummary("目标截止日期", settings.deadline, settings.overCollectionPolicy)}
+          ${renderSettingSummary("物料提前准备", `${settings.releaseGate.materialReadyDaysBeforeStart} 天`, "进入发布检查前的准备窗口")}
+          ${renderSettingSummary("默认执行团队", settings.capacity.defaultTeam, `${settings.capacity.concurrentStations} 个并发工位`)}
+        </div>
+        <div class="action-row">
+          <button class="secondary" data-action="mock-log" data-message="已生成项目设置变更记录，包含修改人、修改前后和修改原因。">查看变更留痕</button>
+        </div>
+      `}
     </article>
   `;
 }
 
 function renderTaskStandardPanel(ctx) {
-  const settings = ctx.projectSettings;
+  const section = "taskStandards";
+  const isEditing = isEditingSystemSettings(section);
+  const settings = isEditing ? editableProjectSettings(section) : ctx.projectSettings;
   return `
     <article class="panel-card project-standards-panel">
       <div class="project-config-title">
@@ -7034,51 +7133,80 @@ function renderTaskStandardPanel(ctx) {
           <h3>任务限制标准</h3>
           <small>用于任务入池、批量排期和发布前检查。</small>
         </div>
-        <span class="${badgeClass(settings.overCollectionPolicy)}">${escapeHtml(settings.overCollectionPolicy)}</span>
+        <div class="settings-title-actions">
+          <span class="${badgeClass(isEditing ? "处理中" : settings.overCollectionPolicy)}">${isEditing ? "编辑中" : escapeHtml(settings.overCollectionPolicy)}</span>
+          ${isEditing
+            ? actionButton({ label: "取消", action: "cancel-project-settings", permission: "manageProjectSettings", className: "secondary", attrs: { section } })
+            : actionButton({ label: "编辑任务标准", action: "edit-project-settings", permission: "manageProjectSettings", className: "secondary", attrs: { section } })}
+        </div>
       </div>
-      <div class="task-standard-edit-list">
-        ${settings.taskTypeStandards.map((standard, index) => `
-          <div class="task-standard-edit-card ${standard.enabled ? "" : "disabled"}">
-            <div class="task-standard-edit-head">
-              <label class="switch-field">
-                <input type="checkbox" data-action="task-standard-input" data-index="${index}" data-field="enabled" ${standard.enabled ? "checked" : ""} />
-                <span>${standard.enabled ? "启用" : "停用"}</span>
-              </label>
-              <label class="editable-card-field compact">
-                <span>任务类型</span>
-                <input data-action="task-standard-input" data-index="${index}" data-field="type" value="${escapeAttr(standard.type)}" />
-              </label>
-              <label class="editable-card-field compact">
-                <span>默认小时</span>
-                <input type="number" min="0.5" step="0.5" data-action="task-standard-input" data-index="${index}" data-field="defaultTaskEffectiveHours" value="${escapeAttr(standard.defaultTaskEffectiveHours)}" />
-              </label>
+      ${isEditing ? `
+        <div class="task-standard-edit-list">
+          ${settings.taskTypeStandards.map((standard, index) => `
+            <div class="task-standard-edit-card ${standard.enabled ? "" : "disabled"}">
+              <div class="task-standard-edit-head">
+                <label class="switch-field">
+                  <input type="checkbox" data-action="task-standard-input" data-index="${index}" data-field="enabled" ${standard.enabled ? "checked" : ""} />
+                  <span>${standard.enabled ? "启用" : "停用"}</span>
+                </label>
+                <label class="editable-card-field compact">
+                  <span>任务类型</span>
+                  <input data-action="task-standard-input" data-index="${index}" data-field="type" value="${escapeAttr(standard.type)}" />
+                </label>
+                <label class="editable-card-field compact">
+                  <span>默认小时</span>
+                  <input type="number" min="0.5" step="0.5" data-action="task-standard-input" data-index="${index}" data-field="defaultTaskEffectiveHours" value="${escapeAttr(standard.defaultTaskEffectiveHours)}" />
+                </label>
+              </div>
+              <div class="task-standard-edit-grid">
+                <label class="editable-card-field">
+                  <span>准入要求</span>
+                  <textarea rows="2" data-action="task-standard-input" data-index="${index}" data-field="requiredSetup">${escapeHtml(standard.requiredSetup)}</textarea>
+                </label>
+                <label class="editable-card-field">
+                  <span>限制标准（每行一条）</span>
+                  <textarea rows="4" data-action="task-standard-input" data-index="${index}" data-field="constraints">${escapeHtml(standard.constraints.join("\n"))}</textarea>
+                </label>
+                <label class="editable-card-field">
+                  <span>质量门槛</span>
+                  <textarea rows="2" data-action="task-standard-input" data-index="${index}" data-field="qualityGate">${escapeHtml(standard.qualityGate)}</textarea>
+                </label>
+              </div>
             </div>
-            <div class="task-standard-edit-grid">
-              <label class="editable-card-field">
-                <span>准入要求</span>
-                <textarea rows="2" data-action="task-standard-input" data-index="${index}" data-field="requiredSetup">${escapeHtml(standard.requiredSetup)}</textarea>
-              </label>
-              <label class="editable-card-field">
-                <span>限制标准（每行一条）</span>
-                <textarea rows="4" data-action="task-standard-input" data-index="${index}" data-field="constraints">${escapeHtml(standard.constraints.join("\n"))}</textarea>
-              </label>
-              <label class="editable-card-field">
-                <span>质量门槛</span>
-                <textarea rows="2" data-action="task-standard-input" data-index="${index}" data-field="qualityGate">${escapeHtml(standard.qualityGate)}</textarea>
-              </label>
+          `).join("")}
+        </div>
+        <div class="action-row">
+          ${actionButton({ label: "保存任务标准", action: "save-project-settings", permission: "manageProjectSettings", attrs: { section } })}
+          ${actionButton({ label: "取消", action: "cancel-project-settings", permission: "manageProjectSettings", className: "secondary", attrs: { section } })}
+        </div>
+      ` : `
+        <div class="task-standard-summary-list">
+          ${settings.taskTypeStandards.map((standard) => `
+            <div class="task-standard-summary-card ${standard.enabled ? "" : "disabled"}">
+              <div class="task-standard-summary-head">
+                <strong>${escapeHtml(standard.type)}</strong>
+                <span class="${badgeClass(standard.enabled ? "通过" : "待处理")}">${standard.enabled ? "启用" : "停用"}</span>
+              </div>
+              <div class="task-standard-summary-meta">
+                <span>默认 ${formatHours(standard.defaultTaskEffectiveHours)}h</span>
+                <span>${escapeHtml(standard.requiredSetup)}</span>
+              </div>
+              <div class="rule-chip-list">
+                ${standard.constraints.map((rule) => `<span>${escapeHtml(rule)}</span>`).join("") || "<span>暂无限制条款</span>"}
+              </div>
+              <small>${escapeHtml(standard.qualityGate)}</small>
             </div>
-          </div>
-        `).join("")}
-      </div>
-      <div class="action-row">
-        ${actionButton({ label: "保存任务标准", action: "save-project-settings", permission: "manageProjectSettings" })}
-      </div>
+          `).join("")}
+        </div>
+      `}
     </article>
   `;
 }
 
 function renderReleaseGovernancePanel(ctx) {
-  const settings = ctx.projectSettings;
+  const section = "releaseGovernance";
+  const isEditing = isEditingSystemSettings(section);
+  const settings = isEditing ? editableProjectSettings(section) : ctx.projectSettings;
   return `
     <article class="panel-card release-governance-panel">
       <div class="project-config-title">
@@ -7086,54 +7214,83 @@ function renderReleaseGovernancePanel(ctx) {
           <h3>发布与审批规则</h3>
           <small>发布前检查、风险放行和管理层变更留痕放在同一处看；拍照入库仍只属于物料采购员。</small>
         </div>
-        <span class="${badgeClass(settings.releaseGate.allowPartialRelease ? "部分可发布" : "待处理")}">${settings.releaseGate.allowPartialRelease ? "支持部分发布" : "整包发布"}</span>
+        <div class="settings-title-actions">
+          <span class="${badgeClass(isEditing ? "处理中" : (settings.releaseGate.allowPartialRelease ? "部分可发布" : "待处理"))}">${isEditing ? "编辑中" : (settings.releaseGate.allowPartialRelease ? "支持部分发布" : "整包发布")}</span>
+          ${isEditing
+            ? actionButton({ label: "取消", action: "cancel-project-settings", permission: "manageProjectSettings", className: "secondary", attrs: { section } })
+            : actionButton({ label: "编辑审批规则", action: "edit-project-settings", permission: "manageProjectSettings", className: "secondary", attrs: { section } })}
+        </div>
       </div>
       <div class="release-governance-layout">
-        <section class="release-rule-list">
-          <h4>发布门禁</h4>
-          <label class="editable-card-field">
-            <span>物料提前准备天数</span>
-            <input type="number" min="0" step="1" data-action="release-gate-input" data-field="materialReadyDaysBeforeStart" value="${escapeAttr(settings.releaseGate.materialReadyDaysBeforeStart)}" />
-          </label>
-          ${[
-            ["requireApprovedTask", "任务已审核通过", "未通过审核的任务不能进入发布。"],
-            ["requireMaterialReady", "物料齐套", "缺物料时阻止发布或进入部分发布。"],
-            ["requireTaskTargetHours", "已维护目标有效时长", "任务必须有目标有效时长。"],
-            ["blockHighSeverityIssue", "阻塞高优问题", "存在高优问题时禁止发布。"],
-            ["allowPartialRelease", "部分发布", "齐套任务可先发布，缺口任务留在计划中。"],
-          ].map(([field, label, hint]) => `
-            <label class="release-rule-toggle">
-              <input type="checkbox" data-action="release-gate-input" data-field="${field}" ${settings.releaseGate[field] ? "checked" : ""} />
-              <span>
-                <strong>${label}</strong>
-                <small>${hint}</small>
-              </span>
+        ${isEditing ? `
+          <section class="release-rule-list">
+            <h4>发布门禁</h4>
+            <label class="editable-card-field">
+              <span>物料提前准备天数</span>
+              <input type="number" min="0" step="1" data-action="release-gate-input" data-field="materialReadyDaysBeforeStart" value="${escapeAttr(settings.releaseGate.materialReadyDaysBeforeStart)}" />
             </label>
-          `).join("")}
-        </section>
-        <section class="approval-rule-list">
-          <h4>变更审批</h4>
-          ${settings.approvalRules.map((rule, index) => `
-            <div class="approval-rule-row">
-              <label class="editable-card-field">
-                <span>审批规则 ${index + 1}</span>
-                <textarea rows="2" data-action="approval-rule-input" data-index="${index}">${escapeHtml(rule)}</textarea>
+            ${releaseGateOptions.map(([field, label, hint]) => `
+              <label class="release-rule-toggle">
+                <input type="checkbox" data-action="release-gate-input" data-field="${field}" ${settings.releaseGate[field] ? "checked" : ""} />
+                <span>
+                  <strong>${label}</strong>
+                  <small>${hint}</small>
+                </span>
               </label>
-              ${actionButton({
-                label: "删除",
-                action: "remove-approval-rule",
-                permission: "manageProjectSettings",
-                className: "secondary",
-                attrs: { index },
-                disabledReason: settings.approvalRules.length <= 1 ? "至少保留一条审批规则。" : "",
-              })}
+            `).join("")}
+          </section>
+          <section class="approval-rule-list">
+            <h4>变更审批</h4>
+            ${settings.approvalRules.map((rule, index) => `
+              <div class="approval-rule-row">
+                <label class="editable-card-field">
+                  <span>审批规则 ${index + 1}</span>
+                  <textarea rows="2" data-action="approval-rule-input" data-index="${index}">${escapeHtml(rule)}</textarea>
+                </label>
+                ${actionButton({
+                  label: "删除",
+                  action: "remove-approval-rule",
+                  permission: "manageProjectSettings",
+                  className: "secondary",
+                  attrs: { index },
+                  disabledReason: settings.approvalRules.length <= 1 ? "至少保留一条审批规则。" : "",
+                })}
+              </div>
+            `).join("")}
+            <div class="action-row">
+              ${actionButton({ label: "新增审批规则", action: "add-approval-rule", permission: "manageProjectSettings", className: "secondary" })}
+              ${actionButton({ label: "保存发布与审批规则", action: "save-project-settings", permission: "manageProjectSettings", attrs: { section } })}
+              ${actionButton({ label: "取消", action: "cancel-project-settings", permission: "manageProjectSettings", className: "secondary", attrs: { section } })}
             </div>
-          `).join("")}
-          <div class="action-row">
-            ${actionButton({ label: "新增审批规则", action: "add-approval-rule", permission: "manageProjectSettings", className: "secondary" })}
-            ${actionButton({ label: "保存发布与审批规则", action: "save-project-settings", permission: "manageProjectSettings" })}
-          </div>
-        </section>
+          </section>
+        ` : `
+          <section class="release-rule-list">
+            <h4>发布门禁</h4>
+            <div class="release-rule-summary">
+              <span>物料提前准备</span>
+              <strong>${settings.releaseGate.materialReadyDaysBeforeStart} 天</strong>
+              <small>发布前必须完成齐套检查窗口。</small>
+            </div>
+            ${releaseGateOptions.map(([field, label, hint]) => `
+              <div class="release-rule-summary ${settings.releaseGate[field] ? "" : "disabled"}">
+                <span>${escapeHtml(label)}</span>
+                <strong>${settings.releaseGate[field] ? "开启" : "关闭"}</strong>
+                <small>${hint}</small>
+              </div>
+            `).join("")}
+          </section>
+          <section class="approval-rule-list">
+            <h4>变更审批</h4>
+            <div class="approval-rule-summary-list">
+              ${settings.approvalRules.map((rule, index) => `
+                <div class="approval-rule-summary-row">
+                  <span>${index + 1}</span>
+                  <p>${escapeHtml(rule)}</p>
+                </div>
+              `).join("")}
+            </div>
+          </section>
+        `}
       </div>
     </article>
   `;
@@ -9001,9 +9158,21 @@ app.addEventListener("click", (event) => {
     renderPreservingMainScroll();
     return;
   }
+  if (action === "edit-project-settings") {
+    beginProjectSettingsEdit(target.dataset.section);
+  }
+  if (action === "cancel-project-settings") {
+    cancelProjectSettingsEdit(target.dataset.section);
+    log(`已取消编辑${systemSettingSections[target.dataset.section] ?? "项目设置"}，未保存的改动不会生效。`);
+  }
   if (action === "save-project-settings") {
+    const section = target.dataset.section || "projectConfig";
+    const sectionLabel = systemSettingSections[section] ?? "项目设置";
+    const saved = saveProjectSettingsEdit(section);
     const settings = currentProjectSettings();
-    log(`${currentProject().name} 项目配置已保存：目标 ${formatHours(settings.targetEffectiveHours)}h，单次采集 ${formatHours(settings.singleCollectionDurationMinutes)}min。`);
+    log(saved
+      ? `${currentProject().name} ${sectionLabel}已保存：目标 ${formatHours(settings.targetEffectiveHours)}h，单次采集 ${formatHours(settings.singleCollectionDurationMinutes)}min。`
+      : `${currentProject().name} ${sectionLabel}当前没有待保存改动。`);
   }
   if (action === "add-approval-rule") {
     addApprovalRule();
