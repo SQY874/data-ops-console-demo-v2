@@ -6958,6 +6958,7 @@ function renderIssueOverviewCard(issue, selectedId, action) {
 function renderIssueActionRow(issue) {
   const status = issueStatusDisplay(issue.status);
   const routeBlocker = issueRouteBlocker(issue);
+  const notifyBlocker = canUseAction("notifyIssueOwner") ? "" : permissionDeniedMessage("notifyIssueOwner");
   return `
     <div class="action-row issue-action-row">
       ${actionButton({
@@ -6966,6 +6967,7 @@ function renderIssueActionRow(issue) {
         permission: "notifyIssueOwner",
         className: "secondary",
         attrs: { id: issue.id },
+        disabledReason: notifyBlocker,
       })}
       ${actionButton({
         label: "确认处理中",
@@ -6996,7 +6998,7 @@ function renderIssueActionRow(issue) {
         permission: "closeIssue",
         className: "danger-action",
         attrs: { id: issue.id },
-        disabledReason: status !== "待复核" ? "先推进到待复核。" : !issue.resolution?.trim() ? "必须先填写处理说明。" : "",
+        disabledReason: routeBlocker || (status !== "待复核" ? "先推进到待复核。" : !issue.resolution?.trim() ? "必须先填写处理说明。" : ""),
       })}
     </div>
   `;
@@ -7053,12 +7055,76 @@ function projectAllIssues(ctx) {
   return state.issues.filter((issue) => issue.projectId === ctx.project.id);
 }
 
-function taskAdminBoardIssues(ctx) {
-  return projectAllIssues(ctx).filter((issue) => issue.status !== "已关闭");
+function issueVisibleForRole(issue, roleId = state.roleId) {
+  if (roleId === "management" || roleId === "task-admin") return true;
+  const owners = roleIssueOwners[roleId] ?? [];
+  const currentRoleName = roleName(roleId);
+  return owners.includes(issue.owner)
+    || issueReporter(issue) === currentRoleName
+    || issueCc(issue).split("、").includes(currentRoleName);
 }
 
-function renderTaskAdminIssueBoard(ctx) {
-  const boardIssues = taskAdminBoardIssues(ctx);
+function roleBoardIssues(ctx) {
+  return projectAllIssues(ctx)
+    .filter((issue) => issue.status !== "已关闭")
+    .filter((issue) => issueVisibleForRole(issue));
+}
+
+function roleSubmittedIssues(ctx) {
+  return projectAllIssues(ctx).filter((issue) => issueVisibleForRole(issue));
+}
+
+function roleIssueWorkspaceCopy() {
+  const copy = {
+    management: {
+      boardHint: "显示项目内所有未关闭问题，用于督办风险、确认责任角色和关闭结论。",
+      boardEmpty: "当前项目没有开放问题",
+      submitHint: "管理层可登记需要下钻处理的问题，并指定责任角色。",
+      submittedHint: "显示项目内全部问题记录，便于回看关闭结论和处理说明。",
+    },
+    "task-admin": {
+      boardHint: "显示项目内所有未关闭问题和申请；任务管理员负责统筹分派，具体处理角色保留在详情中。",
+      boardEmpty: "当前没有未关闭问题和申请",
+      submitHint: "登记后会进入已提交问题，并同步进入问题看板统筹处理。",
+      submittedHint: "显示项目内全部问题记录，便于追踪分派、复核和关闭结论。",
+    },
+    "ops-lead": {
+      boardHint: "显示与运营组长相关的开放问题，包括流转给运营组长、由运营组长提交或抄送的问题。",
+      boardEmpty: "当前没有与运营组长相关的开放问题",
+      submitHint: "现场卡点、执行异常或需要任务管理员判断的问题可以在这里提交。",
+      submittedHint: "显示与运营组长相关的问题记录，便于跟踪处理状态。",
+    },
+    material: {
+      boardHint: "显示与物料采购员相关的开放问题，包括缺料、入库异常、待采购和抄送事项。",
+      boardEmpty: "当前没有与物料采购员相关的开放问题",
+      submitHint: "物料缺口、规格不清或入库异常可以在这里提交并指定责任角色。",
+      submittedHint: "显示与物料采购员相关的问题记录，便于追踪入库和采购处理。",
+    },
+  };
+  return copy[state.roleId] ?? copy["task-admin"];
+}
+
+function roleIssueDraftReporter(draft) {
+  if (!draft.reporter) return currentRole().name;
+  if (draft.reporter === "任务管理员" && state.roleId !== "task-admin") return currentRole().name;
+  return draft.reporter;
+}
+
+function issueDraftForSubmit(draft) {
+  return {
+    ...draft,
+    reporter: roleIssueDraftReporter(draft),
+    assignee: draft.assignee || draft.owner || "任务管理员",
+  };
+}
+
+function taskAdminBoardIssues(ctx) {
+  return roleBoardIssues(ctx);
+}
+
+function renderRoleIssueBoard(ctx) {
+  const copy = roleIssueWorkspaceCopy();
+  const boardIssues = roleBoardIssues(ctx);
   const selected = boardIssues.find((issue) => issue.id === state.selectedBoardIssueId) ?? boardIssues[0];
   const selectedId = selected?.id ?? "";
   return `
@@ -7066,13 +7132,13 @@ function renderTaskAdminIssueBoard(ctx) {
       <div class="issue-panel-head">
         <div>
           <h3>问题看板</h3>
-          <small>显示项目内所有未关闭问题和申请；任务管理员负责统筹分派，具体处理角色保留在详情中。</small>
+          <small>${escapeHtml(copy.boardHint)}</small>
         </div>
         <span class="${badgeClass(boardIssues.length ? "待分派" : "已关闭")}">${boardIssues.length} 个待处理</span>
       </div>
       <div class="issue-board-layout">
         <div class="issue-overview-list">
-          ${boardIssues.map((issue) => renderIssueOverviewCard(issue, selectedId, "select-board-issue")).join("") || empty("当前没有未关闭问题和申请")}
+          ${boardIssues.map((issue) => renderIssueOverviewCard(issue, selectedId, "select-board-issue")).join("") || empty(copy.boardEmpty)}
         </div>
         ${renderIssueDetailCard(selected, { title: "问题详情", editable: true })}
       </div>
@@ -7080,17 +7146,23 @@ function renderTaskAdminIssueBoard(ctx) {
   `;
 }
 
+function renderTaskAdminIssueBoard(ctx) {
+  return renderRoleIssueBoard(ctx);
+}
+
 function renderIssueSubmissionPanel(ctx) {
   const draft = state.issueDraft;
+  const copy = roleIssueWorkspaceCopy();
   const ownerOptions = issueOwners.map((owner) => ({ value: owner, label: owner }));
   const typeOptions = issueSources.map((type) => ({ value: type, label: type }));
   const attachmentItems = normalizeIssueAttachments(draft.attachments);
+  const reporter = roleIssueDraftReporter(draft);
   return `
     <article class="panel-card issue-submit-panel">
       <div class="issue-panel-head">
         <div>
           <h3>提交问题</h3>
-          <small>登记后会进入已提交问题，并同步进入任务管理员上方看板统筹处理。</small>
+          <small>${escapeHtml(copy.submitHint)}</small>
         </div>
       </div>
       <div class="issue-form-grid issue-submit-form">
@@ -7104,7 +7176,7 @@ function renderIssueSubmissionPanel(ctx) {
           <textarea data-action="issue-draft-input" data-field="impact" placeholder="说明影响范围、当前卡点和期望处理结果">${escapeHtml(draft.impact)}</textarea>
         </label>
         <label>上报人
-          <input data-action="issue-draft-input" data-field="reporter" value="${escapeAttr(draft.reporter || currentRole().name)}" />
+          <input data-action="issue-draft-input" data-field="reporter" value="${escapeAttr(reporter)}" />
         </label>
         <label>指定处理角色
           <select data-action="issue-draft-input" data-field="owner">${selectOptions(ownerOptions, draft.owner)}</select>
@@ -7141,7 +7213,8 @@ function renderIssueSubmissionPanel(ctx) {
 }
 
 function renderSubmittedIssuePanel(ctx) {
-  const submittedIssues = projectAllIssues(ctx);
+  const copy = roleIssueWorkspaceCopy();
+  const submittedIssues = roleSubmittedIssues(ctx);
   const selected = submittedIssues.find((issue) => issue.id === state.selectedSubmittedIssueId)
     ?? submittedIssues.find((issue) => issue.id === state.selectedBoardIssueId)
     ?? submittedIssues[0];
@@ -7151,7 +7224,7 @@ function renderSubmittedIssuePanel(ctx) {
       <div class="issue-panel-head">
         <div>
           <h3>已提交问题</h3>
-          <small>概览卡只保留名称、状态、提交人和提交时间；右侧复用问题详情卡片。</small>
+          <small>${escapeHtml(copy.submittedHint)} 概览卡只保留名称、状态、提交人和提交时间；右侧复用问题详情卡片。</small>
         </div>
         <span class="badge">${submittedIssues.length} 个问题</span>
       </div>
@@ -7165,16 +7238,20 @@ function renderSubmittedIssuePanel(ctx) {
   `;
 }
 
-function renderTaskAdminIssueWorkspace(ctx) {
+function renderRoleIssueWorkspace(ctx) {
   return `
     <div class="issue-command-center">
-      ${renderTaskAdminIssueBoard(ctx)}
+      ${renderRoleIssueBoard(ctx)}
       <div class="issue-lower-grid">
         ${renderIssueSubmissionPanel(ctx)}
         ${renderSubmittedIssuePanel(ctx)}
       </div>
     </div>
   `;
+}
+
+function renderTaskAdminIssueWorkspace(ctx) {
+  return renderRoleIssueWorkspace(ctx);
 }
 
 function renderLightweightIssueRow(issue) {
@@ -7297,37 +7374,7 @@ function renderIssueFlowGuide() {
 }
 
 function renderIssues(ctx) {
-  if (isVnTaskAdminIssueView(ctx)) return renderTaskAdminIssueWorkspace(ctx);
-  const openIssues = ctx.openIssues;
-  const counts = issueStatusFlow.map((status) => ({
-    status,
-    count: state.issues.filter((issue) => issue.projectId === ctx.project.id && issueStatusDisplay(issue.status) === status).length,
-  }));
-  return `
-    <div class="issue-workspace">
-      <div class="issue-kpis">
-        ${counts.map(({ status, count }) => `
-          <div>
-            <span>${status}</span>
-            <strong>${count}</strong>
-          </div>
-        `).join("")}
-      </div>
-      ${renderIssueIntake(ctx)}
-      <article class="panel-card issue-list-panel">
-        <div class="issue-panel-head">
-          <div>
-            <h3>问题池</h3>
-            <small>每条问题都要能看见来源、证据、责任人、下一步和处理记录。</small>
-          </div>
-          <span class="${badgeClass(openIssues.length ? "待分派" : "已关闭")}">${openIssues.length} 个开放</span>
-        </div>
-        ${openIssues.map((issue) => issueRow(issue)).join("") || empty("当前项目没有开放问题")}
-      </article>
-      ${renderIssueFlowGuide()}
-      ${renderIssueTemplates()}
-    </div>
-  `;
+  return renderRoleIssueWorkspace(ctx);
 }
 
 const releaseGateOptions = [
@@ -10100,12 +10147,13 @@ app.addEventListener("click", (event) => {
   }
   if (action === "reset-issue-draft") state.issueDraft = issueDraftFromTemplate();
   if (action === "create-issue-from-draft") {
-    const createdIssue = createIssue(state.issueDraft.type, state.issueDraft.relatedId, state.issueDraft.owner, state.issueDraft);
+    const submitDraft = issueDraftForSubmit(state.issueDraft);
+    const createdIssue = createIssue(submitDraft.type, submitDraft.relatedId, submitDraft.owner, submitDraft);
     if (createdIssue) {
       state.selectedSubmittedIssueId = createdIssue.id;
-      if (createdIssue.status !== "已关闭") state.selectedBoardIssueId = createdIssue.id;
+      if (createdIssue.status !== "已关闭" && issueVisibleForRole(createdIssue)) state.selectedBoardIssueId = createdIssue.id;
     }
-    state.issueDraft = issueDraftFromTemplate(state.issueDraft.type);
+    state.issueDraft = issueDraftFromTemplate(submitDraft.type);
   }
   if (action === "create-lightweight-issue") createLightweightIssue();
   if (action === "create-issue") createIssue(target.dataset.type || "运营登记");

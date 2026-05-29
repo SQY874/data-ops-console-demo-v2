@@ -258,11 +258,16 @@ test("issue handling captures required fields and explicit routing states", () =
   assert.doesNotMatch(styles, /issue-list-panel\s*\{[^}]*grid-row:\s*span/s);
 });
 
-test("VN task-admin issue view uses board, submission, and reusable detail cards", () => {
+test("issue view uses one shared board submission detail layout across roles", () => {
   const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
   const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
 
-  assert.match(source, /function isVnTaskAdminIssueView/);
+  assert.match(source, /function renderRoleIssueWorkspace/);
+  assert.match(source, /function renderRoleIssueBoard/);
+  assert.match(source, /function roleIssueWorkspaceCopy/);
+  assert.match(source, /function roleBoardIssues/);
+  assert.match(source, /function roleSubmittedIssues/);
+  assert.match(source, /function issueVisibleForRole/);
   assert.match(source, /function renderTaskAdminIssueWorkspace/);
   assert.match(source, /function renderTaskAdminIssueBoard/);
   assert.match(source, /function renderIssueSubmissionPanel/);
@@ -270,8 +275,12 @@ test("VN task-admin issue view uses board, submission, and reusable detail cards
   assert.match(source, /function renderIssueDetailCard/);
   assert.match(source, /function renderIssueOverviewCard/);
   assert.match(source, /function notifyIssueOwner/);
-  assert.match(source, /function taskAdminBoardIssues\(ctx\) \{\n  return projectAllIssues\(ctx\)\.filter\(\(issue\) => issue\.status !== "已关闭"\);\n\}/);
+  assert.match(source, /function renderIssues\(ctx\) \{\n  return renderRoleIssueWorkspace\(ctx\);\n\}/);
+  assert.match(source, /roleId === "management" \|\| roleId === "task-admin"/);
+  assert.match(source, /owners\.includes\(issue\.owner\)/);
   assert.match(source, /显示项目内所有未关闭问题和申请/);
+  assert.match(source, /与运营组长相关的开放问题/);
+  assert.match(source, /与物料采购员相关的开放问题/);
   assert.match(source, /select-board-issue/);
   assert.match(source, /select-submitted-issue/);
   assert.match(source, /action: "create-issue-from-draft"/);
