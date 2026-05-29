@@ -42,30 +42,26 @@ test("mock projects cover station and field collection modes", () => {
 });
 
 test("every role has a complete closure definition", () => {
-  assert.equal(roles.length, 7);
+  assert.equal(roles.length, 4);
   assert.ok(roles.every(roleClosureComplete));
   assert.deepEqual(roles.map((role) => role.name), [
     "运营管理层",
     "任务管理员",
     "运营组长",
-    "采集员",
-    "标注员",
-    "质检审核员",
     "物料采购员",
   ]);
   assert.ok(roles.every((role) => role.scope && role.can.length > 0 && role.cannot.length > 0));
-  const collector = roles.find((role) => role.id === "collector");
-  assert.ok(collector.cannot.includes("确认运营组长工单"));
-  assert.ok(collector.cannot.includes("进入质检审核"));
-  assert.ok(collector.can.includes("提交采集数据"));
+  assert.deepEqual(roles.map((role) => role.id), ["management", "task-admin", "ops-lead", "material"]);
+  ["collector", "annotator", "reviewer"].forEach((roleId) => {
+    assert.equal(roles.some((role) => role.id === roleId), false);
+  });
 });
 
 test("every core feature has owner, requirements, and completion criteria", () => {
-  assert.equal(featureClosures.length, 10);
+  assert.equal(featureClosures.length, 6);
   assert.ok(featureClosures.every(featureClosureComplete));
   assert.ok(featureClosures.some(([feature]) => feature === "问题处理"));
-  assert.ok(featureClosures.some(([feature]) => feature === "外部交付"));
-  assert.ok(featureClosures.some(([feature]) => feature === "标注工作台"));
+  assert.equal(featureClosures.some(([, owner]) => ["采集员", "标注员", "质检审核员"].includes(owner)), false);
 });
 
 test("main flow has all production-control stages", () => {
@@ -241,8 +237,10 @@ test("frontend uses module navigation with role journey jumps", () => {
   assert.match(source, /const leadRoleIds = \["ops-lead"\]/);
   assert.match(source, /const leadModuleAccess = \["schedule-dispatch", "execution", "issues"\]/);
   assert.match(source, /const roleModuleAccess/);
-  assert.match(source, /management: modules\.map\(\(module\) => module\.id\)/);
-  assert.match(source, /collector: \["execution", "submissions", "issues"\]/);
+  assert.match(source, /management: \["dashboard", "task-intake", "schedule-dispatch", "execution", "materials", "material-inbound", "issues", "system"\]/);
+  assert.doesNotMatch(source, /\bcollector: \[/);
+  assert.doesNotMatch(source, /\bannotator: \[/);
+  assert.doesNotMatch(source, /\breviewer: \[/);
   assert.match(source, /function accessibleModulesForRole/);
   assert.match(source, /return ids\.map\(\(id\) => modules\.find/);
   assert.match(source, /function ensureModuleForRole/);
@@ -260,7 +258,8 @@ test("frontend uses module navigation with role journey jumps", () => {
   assert.match(source, /data-action="select-module"/);
   assert.match(source, /data-action="jump"/);
   assert.match(source, /data-role="ops-lead"/);
-  assert.match(source, /data-role="collector"/);
+  assert.doesNotMatch(source, /data-role="collector"/);
+  assert.doesNotMatch(source, /data-role="reviewer"/);
   assert.match(source, /target\.dataset\.role/);
   assert.match(source, /closest\("button\[data-action\]"\)/);
   assert.doesNotMatch(source, /closest\("\[data-action\]"\)/);
@@ -312,18 +311,20 @@ test("frontend renders role permissions as disabled guarded actions", () => {
   assert.match(source, /data-permission/);
   assert.match(source, /disabled aria-disabled="true"/);
   assert.match(source, /confirmWorkOrder: \{ label: "确认执行工单", roles: leadRoleIds \}/);
-  assert.match(source, /manageStations: \{ label: "管理工位和采集员", roles: leadRoleIds \}/);
+  assert.match(source, /manageStations: \{ label: "管理工位和执行对象", roles: leadRoleIds \}/);
   assert.match(source, /confirmMaterialReceipt: \{ label: "确认工位物料", roles: leadRoleIds \}/);
   assert.match(source, /requestReplenishment: \{ label: "发起补料请求", roles: leadRoleIds \}/);
   assert.match(source, /updateStationExecution: \{ label: "更新工位执行", roles: leadRoleIds \}/);
-  assert.match(source, /claimCollectionTask: \{ label: "领取采集任务", roles: \["collector"\] \}/);
-  assert.match(source, /configureCollectionTask: \{ label: "配置采集任务", roles: \["collector"\] \}/);
-  assert.match(source, /startCollectionTask: \{ label: "开始采集任务", roles: \["collector"\] \}/);
-  assert.match(source, /submitCollection: \{ label: "提交采集数据", roles: \["collector"\] \}/);
-  assert.match(source, /submitAnnotation: \{ label: "提交标注", roles: \["annotator"\] \}/);
-  assert.match(source, /reviewSubmission: \{ label: "通过或驳回提交", roles: \["reviewer"\] \}/);
+  assert.match(source, /claimCollectionTask: \{ label: "领取采集任务", roles: \[\] \}/);
+  assert.match(source, /configureCollectionTask: \{ label: "配置采集任务", roles: \[\] \}/);
+  assert.match(source, /startCollectionTask: \{ label: "开始采集任务", roles: \[\] \}/);
+  assert.match(source, /submitCollection: \{ label: "提交采集数据", roles: \[\] \}/);
+  assert.match(source, /submitAnnotation: \{ label: "提交标注", roles: \[\] \}/);
+  assert.match(source, /reviewSubmission: \{ label: "通过或驳回提交", roles: \[\] \}/);
   assert.match(source, /submitMaterialInbound: \{ label: "提交拍照入库", roles: \["material"\] \}/);
   assert.match(source, /toggleMaterialAvailability: \{ label: "停用或恢复物料", roles: \["material"\] \}/);
+  assert.match(source, /function roleNames\(roleIds\)/);
+  assert.match(source, /if \(!roleIds\.length\) return "已停用角色"/);
   assert.match(source, /if \(!target \|\| target\.disabled\) return/);
   assert.match(styles, /button:disabled/);
   assert.match(styles, /locked-action/);
@@ -341,7 +342,7 @@ test("ops lead stays scoped to published schedule and station execution", () => 
   });
   assert.match(source, /"ops-lead": leadModuleAccess/);
   assert.match(source, /const leadModuleAccess = \["schedule-dispatch", "execution", "issues"\]/);
-  assert.match(source, /"annotation-review": \["annotator", "reviewer"\]/);
+  assert.match(source, /"annotation-review": \[\]/);
   assert.match(source, /function renderOpsLeadScheduleDispatch/);
   assert.match(source, /function renderOpsLeadExecutionWorkbench/);
   assert.match(source, /确认物料已接收/);
@@ -351,10 +352,18 @@ test("ops lead stays scoped to published schedule and station execution", () => 
   assert.doesNotMatch(source, /supplier-lead/);
 });
 
-test("collector workflow uses task cards with claim and configuration", () => {
+test("specialist collection, annotation, and review roles are retired from navigation", () => {
   const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
   const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
 
+  ["collector", "annotator", "reviewer"].forEach((roleId) => {
+    assert.equal(roles.some((role) => role.id === roleId), false);
+  });
+  assert.match(source, /execution: leadRoleIds/);
+  assert.match(source, /submissions: \[\]/);
+  assert.match(source, /"annotation-review": \[\]/);
+  assert.doesNotMatch(source, /data-role="collector"/);
+  assert.doesNotMatch(source, /data-role="reviewer"/);
   assert.match(source, /function renderCollectorTaskBoard/);
   assert.match(source, /function renderCollectorTaskCard/);
   assert.match(source, /collectionBacklogSamples/);
@@ -365,21 +374,19 @@ test("collector workflow uses task cards with claim and configuration", () => {
   assert.match(source, /action: "configure-collection-task"/);
   assert.match(source, /action: "start-collection-task"/);
   assert.match(source, /action: "submit-collection-task"/);
-  assert.match(source, /state\.roleId === "collector"/);
   assert.match(styles, /collector-card-grid/);
   assert.match(styles, /collector-task-card/);
 });
 
-test("collector cannot jump into quality review", () => {
+test("retired specialist roles cannot be selected as handoff targets", () => {
   const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
   const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
 
   assert.match(source, /function isCollectorReviewJump/);
-  assert.match(source, /state\.roleId === "collector"[\s\S]*target\.dataset\.module === "annotation-review"[\s\S]*target\.dataset\.taskTab === "quality-review"/);
+  assert.match(source, /return false;/);
   assert.match(source, /if \(isCollectorReviewJump\(target\)\) \{/);
-  assert.match(source, /采集员只查看提交回执，质检审核由质检审核员处理。/);
-  assert.match(source, /已流转给质检审核员，采集员不进入质检页。/);
-  assert.match(source, /质检由质检审核员处理，采集员只看回执状态。/);
+  assert.doesNotMatch(source, /data-role="collector"/);
+  assert.doesNotMatch(source, /data-role="reviewer"/);
   assert.match(styles, /handoff-note/);
 });
 
@@ -469,12 +476,12 @@ test("material center uses ledger, purchase requests, inbound photos, and confli
   assert.match(styles, /material-history-item/);
 });
 
-test("data submission supports project-task video upload by collector", () => {
+test("data submission upload code is retained but no longer assigned to a selectable role", () => {
   const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
   const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
 
-  assert.match(source, /submitTaskVideoBatch: \{ label: "提交任务视频批次", roles: \["collector"\] \}/);
+  assert.match(source, /submitTaskVideoBatch: \{ label: "提交任务视频批次", roles: \[\] \}/);
   assert.match(source, /selectedSubmissionTaskId/);
   assert.match(source, /submissionFiles/);
   assert.match(source, /function renderSubmissionUploadWorkbench/);
@@ -484,7 +491,7 @@ test("data submission supports project-task video upload by collector", () => {
   assert.match(source, /function enqueueSubmissionReview/);
   assert.match(source, /function markTaskDispatchesSubmitted/);
   assert.match(source, /按项目-任务提交/);
-  assert.match(source, /采集员按项目和任务提交到质检/);
+  assert.match(source, /按项目和任务提交到质检/);
   assert.match(source, /data-action="select-submission-task"/);
   assert.match(source, /data-dropzone="submission-video"/);
   assert.match(source, /data-action="submission-video-input"/);
@@ -497,7 +504,7 @@ test("data submission supports project-task video upload by collector", () => {
   assert.match(styles, /submission-task-item/);
   assert.match(styles, /submission-dropzone/);
   assert.match(styles, /submission-file-list/);
-  assert.match(readme, /项目 -> 任务/);
+  assert.match(readme, /采集、标注和质检专职角色不再作为独立后台视角展示/);
 });
 
 test("module copy keeps role-specific surfaces discoverable inside the system", () => {
@@ -724,7 +731,7 @@ test("task management module contains complete task operations center demo", () 
   ["总览", "导入查重", "任务审核", "下发工单", "上传回传", "质检审核", "异常闭环"].forEach((label) => {
     assert.doesNotMatch(vnHomeBlock, new RegExp(label));
   });
-  ["生成派工任务", "派工任务进度", "派工接收与采集员", "当前项目没有派工任务"].forEach((label) => {
+  ["生成派工任务", "派工任务进度", "派工接收与工位执行", "当前项目没有派工任务"].forEach((label) => {
     assert.match(source, new RegExp(label));
   });
   ["来源：外部任务清单", "外部任务编号", "等待质检", "任务名称/编号"].forEach((label) => {
@@ -804,7 +811,8 @@ test("task management module contains complete task operations center demo", () 
   assert.doesNotMatch(source, /编辑任务物料/);
   assert.doesNotMatch(source, /标记复核/);
   assert.doesNotMatch(source, /<span class="\$\{badgeClass\(taskPoolMaterialList\(row\) \? "可用" : "待处理"\)\}">\$\{escapeHtml\(taskPoolMaterialStatus\(row\)\)\}<\/span>/);
-  assert.match(source, /reviewer: \["task-intake", "submissions", "annotation-review", "issues"\]/);
+  assert.match(source, /submissions: \[\]/);
+  assert.match(source, /"annotation-review": \[\]/);
   assert.match(source, /任务管理员待审核/);
   assert.match(source, /任务管理员当前没有待审核候选任务/);
   assert.match(source, /action: "decide-candidate"/);
@@ -860,7 +868,7 @@ test("task management module contains complete task operations center demo", () 
   assert.match(source, /action: "release-dispatches"/);
   assert.match(source, /action: "confirm-work-order"/);
   assert.match(source, /data-role="ops-lead"/);
-  assert.match(source, /data-role="collector"/);
+  assert.doesNotMatch(source, /data-role="collector"/);
   assert.match(source, /dispatch\.status = "已提交"/);
   assert.match(source, /action: "retry-upload-verify"/);
   assert.match(source, /action: "reopen-review"/);
@@ -921,12 +929,12 @@ test("task admin stays scoped to task-management responsibilities", () => {
   assert.match(source, /"task-admin": \["task-intake", "schedule-dispatch", "issues"\]/);
   assert.match(source, /material: \["materials", "material-inbound", "issues"\]/);
   assert.match(source, /dashboard: \["management"\]/);
-  assert.match(source, /execution: \[\.\.\.leadRoleIds, "collector"\]/);
+  assert.match(source, /execution: leadRoleIds/);
   assert.match(source, /materials: \["material"\]/);
   assert.match(source, /"material-inbound": \["material"\]/);
   assert.match(source, /system: \["management"\]/);
-  assert.match(source, /\{ id: "uploads", label: "上传回传", roles: \["reviewer"\] \}/);
-  assert.match(source, /\{ id: "quality-review", label: "质检审核", roles: \["reviewer"\] \}/);
+  assert.doesNotMatch(source, /\{ id: "uploads", label: "上传回传"/);
+  assert.doesNotMatch(source, /\{ id: "quality-review", label: "质检审核"/);
   assert.doesNotMatch(source, /material-bindings/);
   assert.doesNotMatch(source, /reviewMaterialBinding/);
   assert.doesNotMatch(source, /\["跟进现场", "execution"/);

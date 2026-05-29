@@ -62,22 +62,6 @@ const roleJourneys = {
     ["组织现场执行", "execution", "跟踪每个工位当前任务和采集状态"],
     ["上报现场问题", "issues", "缺料、设备或执行卡点回流给责任人"],
   ],
-  collector: [
-    ["查看任务", "execution", "只看任务说明和采集规范"],
-    ["提交数据", "submissions", "移动端或轻量入口提交"],
-    ["上报问题", "issues", "曝光、设备、物料、场景问题"],
-  ],
-  annotator: [
-    ["领取标注", "annotation-review", "查看标注队列和预处理信息"],
-    ["提交标注", "annotation-review", "按规范提交或退回说明"],
-    ["退回问题", "issues", "不可标注时形成问题"],
-  ],
-  reviewer: [
-    ["查看任务回传", "task-intake", "上传回传、质检审核和异常回流"],
-    ["查看待审", "annotation-review", "检查提交批次和标注结果"],
-    ["通过或驳回", "task-intake", "在质检审核页填写原因后处理"],
-    ["回流问题", "issues", "补链、补采、返工进入闭环"],
-  ],
   material: [
     ["维护台账", "materials", "看单品物料、可用数量和运营状态"],
     ["处理待采购", "materials", "承接任务新增或导入产生的新物料需求"],
@@ -93,34 +77,29 @@ const moduleRoleActions = {
   dashboard: ["management"],
   "task-intake": ["task-admin"],
   "schedule-dispatch": ["task-admin", ...leadRoleIds],
-  execution: [...leadRoleIds, "collector"],
+  execution: leadRoleIds,
   materials: ["material"],
   "material-inbound": ["material"],
-  submissions: ["collector", "reviewer"],
-  "annotation-review": ["annotator", "reviewer"],
-  issues: ["task-admin", ...leadRoleIds, "collector", "material", "reviewer", "annotator", "management"],
+  submissions: [],
+  "annotation-review": [],
+  issues: ["task-admin", ...leadRoleIds, "material", "management"],
   system: ["management"],
 };
 
 const roleModuleAccess = {
-  management: modules.map((module) => module.id),
+  management: ["dashboard", "task-intake", "schedule-dispatch", "execution", "materials", "material-inbound", "issues", "system"],
   "task-admin": ["task-intake", "schedule-dispatch", "issues"],
   "ops-lead": leadModuleAccess,
-  collector: ["execution", "submissions", "issues"],
-  annotator: ["annotation-review", "issues"],
-  reviewer: ["task-intake", "submissions", "annotation-review", "issues"],
   material: ["materials", "material-inbound", "issues"],
 };
 
 const taskOpsTabs = [
-  { id: "overview", label: "总览", roles: ["management", "task-admin", "reviewer"] },
+  { id: "overview", label: "总览", roles: ["management", "task-admin"] },
   { id: "pool", label: "任务池", roles: ["management", "task-admin"] },
   { id: "import", label: "导入查重", roles: ["task-admin"] },
   { id: "task-review", label: "任务审核", roles: ["task-admin"] },
   { id: "dispatch", label: "下发工单", roles: ["task-admin"] },
-  { id: "uploads", label: "上传回传", roles: ["reviewer"] },
-  { id: "quality-review", label: "质检审核", roles: ["reviewer"] },
-  { id: "exceptions", label: "异常闭环", roles: ["management", "task-admin", "reviewer"] },
+  { id: "exceptions", label: "异常闭环", roles: ["management", "task-admin"] },
 ];
 
 const reviewBacklogSamples = [
@@ -185,27 +164,27 @@ const actionPolicies = {
   releaseDispatches: { label: "生成派工任务", roles: ["task-admin"] },
   bulkDispatchAction: { label: "批量处理派工任务", roles: ["task-admin"] },
   confirmWorkOrder: { label: "确认执行工单", roles: leadRoleIds },
-  manageStations: { label: "管理工位和采集员", roles: leadRoleIds },
+  manageStations: { label: "管理工位和执行对象", roles: leadRoleIds },
   confirmMaterialReceipt: { label: "确认工位物料", roles: leadRoleIds },
   requestReplenishment: { label: "发起补料请求", roles: leadRoleIds },
   updateStationExecution: { label: "更新工位执行", roles: leadRoleIds },
-  reportIssue: { label: "登记问题", roles: ["task-admin", ...leadRoleIds, "collector", "material", "reviewer", "annotator"] },
+  reportIssue: { label: "登记问题", roles: ["task-admin", ...leadRoleIds, "material"] },
   submitMaterialInbound: { label: "提交拍照入库", roles: ["material"] },
   toggleMaterialAvailability: { label: "停用或恢复物料", roles: ["material"] },
-  claimCollectionTask: { label: "领取采集任务", roles: ["collector"] },
-  configureCollectionTask: { label: "配置采集任务", roles: ["collector"] },
-  startCollectionTask: { label: "开始采集任务", roles: ["collector"] },
-  submitCollection: { label: "提交采集数据", roles: ["collector"] },
-  submitTaskVideoBatch: { label: "提交任务视频批次", roles: ["collector"] },
-  submitExternalBatch: { label: "登记外部交付", roles: ["reviewer"] },
-  startAnnotation: { label: "开始标注", roles: ["annotator"] },
-  startReview: { label: "开始审核", roles: ["reviewer"] },
-  submitAnnotation: { label: "提交标注", roles: ["annotator"] },
-  returnAnnotation: { label: "退回标注问题", roles: ["annotator"] },
-  reviewSubmission: { label: "通过或驳回提交", roles: ["reviewer"] },
-  retryUploadVerify: { label: "重新校验上传", roles: ["reviewer"] },
-  reopenReview: { label: "重开审核", roles: ["reviewer"] },
-  routeIssue: { label: "推进问题", roles: ["task-admin", ...leadRoleIds, "material", "reviewer", "annotator"] },
+  claimCollectionTask: { label: "领取采集任务", roles: [] },
+  configureCollectionTask: { label: "配置采集任务", roles: [] },
+  startCollectionTask: { label: "开始采集任务", roles: [] },
+  submitCollection: { label: "提交采集数据", roles: [] },
+  submitTaskVideoBatch: { label: "提交任务视频批次", roles: [] },
+  submitExternalBatch: { label: "登记外部交付", roles: [] },
+  startAnnotation: { label: "开始标注", roles: [] },
+  startReview: { label: "开始审核", roles: [] },
+  submitAnnotation: { label: "提交标注", roles: [] },
+  returnAnnotation: { label: "退回标注问题", roles: [] },
+  reviewSubmission: { label: "通过或驳回提交", roles: [] },
+  retryUploadVerify: { label: "重新校验上传", roles: [] },
+  reopenReview: { label: "重开审核", roles: [] },
+  routeIssue: { label: "推进问题", roles: ["task-admin", ...leadRoleIds, "material"] },
   notifyIssueOwner: { label: "发送问题提醒", roles: ["task-admin"] },
   closeIssue: { label: "关闭问题", roles: ["task-admin"] },
 };
@@ -213,7 +192,7 @@ const actionPolicies = {
 const issueStatusFlow = ["待分派", "处理中", "待补采/返工", "待复核", "已关闭"];
 const issueSources = ["运营登记", "现场问题", "物料未就绪", "上传问题", "质检驳回", "标注退回"];
 const issueSeverities = ["高", "中", "低"];
-const issueOwners = ["任务管理员", "运营组长", "物料采购员", "质检审核员", "标注员", "采集员", "研发/产品", "指定兜底人"];
+const issueOwners = ["任务管理员", "运营组长", "物料采购员", "研发/产品", "指定兜底人"];
 
 const lightweightIssueRoutes = {
   "现场执行问题": {
@@ -299,7 +278,7 @@ const issueSourceTemplates = {
     summary: "提交批次链接或文件清单不可用",
     impact: "影响质检拉取数据和审核进度。",
     evidence: "填写批次号、网盘链接、提取码、文件数和缺失说明。",
-    nextAction: "运营组长补链或重新提交，质检审核员复核后关闭。",
+    nextAction: "运营组长补链或重新提交，任务管理员复核后关闭。",
     dueAt: "半日内",
   },
   质检驳回: {
@@ -631,8 +610,6 @@ const taskOpsStageOwners = {
   "task-review": "task-admin",
   pool: "task-admin",
   dispatch: "task-admin",
-  uploads: "reviewer",
-  "quality-review": "reviewer",
   exceptions: "task-admin",
 };
 
@@ -660,12 +637,7 @@ function moduleJumpAttrs(moduleId, preferredRoleId = state.roleId) {
 }
 
 function isCollectorReviewJump(target) {
-  return state.roleId === "collector"
-    && (
-      target.dataset.role === "reviewer"
-      || target.dataset.module === "annotation-review"
-      || target.dataset.taskTab === "quality-review"
-    );
+  return false;
 }
 
 function taskOpsStageHint(tabId) {
@@ -697,6 +669,7 @@ function ensureModuleForRole() {
 }
 
 function roleNames(roleIds) {
+  if (!roleIds.length) return "已停用角色";
   return roleIds.map((roleId) => roles.find((role) => role.id === roleId)?.name ?? roleId).join("、");
 }
 
@@ -1610,7 +1583,6 @@ function moduleWorkTitle() {
       issues: "问题回流",
     }[state.annotationMode] ?? "标注与质检";
   }
-  if (state.moduleId === "submissions" && state.roleId === "collector") return "提交回执";
   return currentModule().name;
 }
 
@@ -1659,7 +1631,7 @@ function renderDashboard() {
       <article class="panel-card">
         <h3>待处理风险</h3>
         ${riskRow("物料未就绪", blocked, "material", "materials", "物料采购员处理拍照入库、可用数量和异常说明")}
-        ${riskRow("待审核积压", projects.filter((project) => project.pendingReview > 100).length, "reviewer", "annotation-review", "质检审核员处理提交和驳回")}
+        ${riskRow("待审核积压", projects.filter((project) => project.pendingReview > 100).length, "task-admin", "issues", "任务管理员处理审核积压分流")}
         ${riskRow("开放问题", openIssueCount, "task-admin", "issues", "任务管理员做补采、返工、暂停或关闭")}
       </article>
     </div>
@@ -3666,7 +3638,7 @@ function renderTaskOpsDispatch(ctx) {
               ${progressBar(Math.round((dispatch.completedQuota / Math.max(dispatch.targetQuota, 1)) * 100))}
               <span>${dispatch.completedQuota}/${dispatch.targetQuota}</span>
             </div>
-            <button class="secondary" data-action="jump" data-role="collector" data-module="execution">查看领取入口</button>
+            <button class="secondary" data-action="jump" data-role="ops-lead" data-module="execution">查看现场执行</button>
           </div>
         `).join("") || empty("当前项目没有派工任务")}
       </article>
@@ -3746,7 +3718,7 @@ function renderSubmissionUploadWorkbench(ctx) {
       <div class="submission-panel-head">
         <div>
           <h3>按项目-任务提交</h3>
-          <small>${escapeHtml(ctx.project.name)} · 采集员按项目和任务提交到质检</small>
+          <small>${escapeHtml(ctx.project.name)} · 按项目和任务提交到质检</small>
         </div>
         <span class="${badgeClass(canSubmit ? "待处理" : "采集中")}">${canSubmit ? "待提交" : "待拖入视频"}</span>
       </div>
@@ -3798,7 +3770,7 @@ function renderSubmissionUploadWorkbench(ctx) {
             ${currentProject().kind === "field"
               ? actionButton({ label: "登记外部链接", action: "submit-external-batch", permission: "submitExternalBatch", className: "secondary" })
               : ""}
-            <button class="secondary" ${moduleJumpAttrs("annotation-review", "reviewer")}>查看质检队列</button>
+            <button class="secondary" ${moduleJumpAttrs("issues", "task-admin")}>查看问题处理</button>
           </div>
         </div>
       </div>
@@ -3810,10 +3782,10 @@ function renderSubmissionStatusPanel(ctx) {
   const title = state.roleId === "collector" ? "我的提交回执" : "批次回传状态";
   const hint = state.roleId === "collector"
     ? "采集员只查看自己已提交批次的回执和补传状态，提交动作在采集任务卡内完成。"
-    : "质检审核员只查看批次、文件状态和审核入口，不处理上传动作。";
+    : "只查看批次、文件状态和审核入口，不处理上传动作。";
   const reviewStatusAction = state.roleId === "collector"
     ? `<small class="handoff-note">已流转给质检审核员，采集员不进入质检页。</small>`
-    : `<button class="secondary" ${moduleJumpAttrs("annotation-review", "reviewer")}>查看审核状态</button>`;
+    : `<button class="secondary" ${moduleJumpAttrs("issues", "task-admin")}>查看问题处理</button>`;
   return `
     <article class="panel-card submission-upload-panel">
       <div class="submission-panel-head">
@@ -5035,7 +5007,7 @@ function renderExecutionDispatchBoard(ctx) {
   if (!activeDispatches.length) {
     return `
       <article class="panel-card">
-        <h3>工位与采集员</h3>
+        <h3>工位与执行对象</h3>
         <div class="station-grid">
           ${Array.from({ length: 8 }, (_, index) => `
             ${actionButton({
@@ -5056,7 +5028,7 @@ function renderExecutionDispatchBoard(ctx) {
   }
   return `
     <article class="panel-card">
-      <h3>派工接收与采集员</h3>
+      <h3>派工接收与工位执行</h3>
       ${activeDispatches.map((dispatch, index) => `
         <div class="dispatch-row">
           <div>
@@ -5068,7 +5040,6 @@ function renderExecutionDispatchBoard(ctx) {
             ${progressBar(Math.round((dispatch.completedQuota / Math.max(dispatch.targetQuota, 1)) * 100))}
             <span>${dispatch.completedQuota}/${dispatch.targetQuota}</span>
           </div>
-          <button class="secondary" data-action="jump" data-role="collector" data-module="execution">查看领取入口</button>
         </div>
       `).join("")}
       ${actionButton({ label: "上报现场问题", action: "create-issue", permission: "reportIssue", attrs: { type: "现场问题" } })}
@@ -5831,7 +5802,7 @@ function renderMaterialInboundPage(ctx) {
 function renderSubmissions(ctx) {
   return `
     <div class="submission-page">
-      ${state.roleId === "collector" ? renderSubmissionUploadWorkbench(ctx) : renderSubmissionStatusPanel(ctx)}
+      ${renderSubmissionStatusPanel(ctx)}
       <div class="content-grid two">
       <article class="panel-card">
         <h3>提交批次</h3>
@@ -5841,9 +5812,7 @@ function renderSubmissions(ctx) {
             <strong>${escapeHtml(submissionBatchLabel(submission))}</strong>
             <small>${escapeHtml(relatedEntityLabel(submission.taskId))} · ${escapeHtml(submission.method)} · ${submission.fileCount} 文件 · 预计 ${submission.expectedHours} 小时</small>
             ${submission.link ? `<small>${escapeHtml(submission.link)} · 提取码 ${escapeHtml(submission.accessCode)}</small>` : ""}
-            ${state.roleId === "collector"
-              ? `<small class="handoff-note">质检由质检审核员处理，采集员只看回执状态。</small>`
-              : `<button class="secondary" ${moduleJumpAttrs("annotation-review", "reviewer")}>进入质检</button>`}
+            <button class="secondary" ${moduleJumpAttrs("issues", "task-admin")}>查看问题处理</button>
           </div>
         `).join("") || empty("当前项目还没有提交批次")}
       </article>
@@ -5857,12 +5826,7 @@ function renderSubmissions(ctx) {
           </div>
         `).join("") || empty("按任务提交后会在这里形成质检记录")}
         <div class="action-row">
-          ${currentProject().kind === "field" && state.roleId === "reviewer"
-            ? actionButton({ label: "登记外部链接", action: "submit-external-batch", permission: "submitExternalBatch", className: "secondary" })
-            : ""}
-          ${state.roleId === "collector"
-            ? `<small class="handoff-note">采集员提交后等待回执，不进入质检处理页。</small>`
-            : `<button class="secondary" ${moduleJumpAttrs("annotation-review", "reviewer")}>查看质检</button>`}
+          <button class="secondary" ${moduleJumpAttrs("issues", "task-admin")}>查看问题处理</button>
         </div>
       </article>
       </div>
@@ -6149,12 +6113,9 @@ function issueStatusIndex(status) {
 }
 
 const roleIssueOwners = {
-  "task-admin": ["任务管理员", "运营组长", "物料采购员", "质检审核员", "标注员", "采集员"],
-  "ops-lead": ["运营组长", "采集员"],
-  collector: ["采集员"],
+  "task-admin": ["任务管理员", "运营组长", "物料采购员"],
+  "ops-lead": ["运营组长"],
   material: ["物料采购员"],
-  reviewer: ["质检审核员"],
-  annotator: ["标注员"],
   management: [],
 };
 
