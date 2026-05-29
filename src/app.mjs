@@ -38,6 +38,8 @@ const modules = [
   { id: "schedule-dispatch", name: "排期与发布" },
   { id: "execution", name: "现场执行" },
   { id: "materials", name: "物料台账" },
+  { id: "material-station-check", name: "工位物料盘点" },
+  { id: "material-purchase", name: "待采购需求" },
   { id: "material-inbound", name: "拍照入库" },
   { id: "submissions", name: "数据提交" },
   { id: "annotation-review", name: "标注与质检" },
@@ -65,7 +67,8 @@ const roleJourneys = {
   ],
   material: [
     ["维护台账", "materials", "看单品物料、可用数量和运营状态"],
-    ["处理待采购", "materials", "承接任务新增或导入产生的新物料需求"],
+    ["工位物料盘点", "material-station-check", "按日期、班次和工位准备物料"],
+    ["处理待采购", "material-purchase", "承接任务新增或导入产生的新物料需求"],
     ["拍照入库", "material-inbound", "上传照片、登记数量并刷新发布检查"],
     ["处理物料问题", "issues", "缺口、待采购或入库异常回到问题池"],
   ],
@@ -84,6 +87,8 @@ const moduleRoleActions = {
   "schedule-dispatch": ["management", "task-admin", ...leadRoleIds],
   execution: leadActionRoleIds,
   materials: materialLedgerRoleIds,
+  "material-station-check": materialLedgerRoleIds,
+  "material-purchase": materialLedgerRoleIds,
   "material-inbound": ["material"],
   submissions: [],
   "annotation-review": [],
@@ -92,10 +97,10 @@ const moduleRoleActions = {
 };
 
 const roleModuleAccess = {
-  management: ["dashboard", "task-intake", "schedule-dispatch", "execution", "materials", "issues", "system"],
+  management: ["dashboard", "task-intake", "schedule-dispatch", "execution", "materials", "material-station-check", "material-purchase", "issues", "system"],
   "task-admin": ["task-intake", "schedule-dispatch", "issues"],
   "ops-lead": leadModuleAccess,
-  material: ["materials", "material-inbound", "issues"],
+  material: ["materials", "material-station-check", "material-purchase", "material-inbound", "issues"],
 };
 
 const taskOpsTabs = [
@@ -453,6 +458,7 @@ const state = {
   materialLedgerStatusFilter: "all",
   materialLedgerOwnerFilter: "all",
   materialLedgerBindingFilter: "all",
+  materialStationDate: "",
   materialPurchaseRequests: structuredClone(materialPurchaseRequestSeeds),
   materialInboundDraft: {
     materialName: "",
@@ -1782,6 +1788,8 @@ function renderModule(ctx) {
 function moduleWorkTitle() {
   if (state.moduleId === "task-intake") return "任务管理";
   if (state.moduleId === "materials") return "物料台账";
+  if (state.moduleId === "material-station-check") return "工位物料盘点";
+  if (state.moduleId === "material-purchase") return "待采购需求";
   if (state.moduleId === "material-inbound") return "拍照入库";
   if (state.moduleId === "annotation-review") {
     return {
@@ -1800,6 +1808,8 @@ function renderModuleBody(ctx) {
   if (state.moduleId === "schedule-dispatch") return renderScheduleDispatch(ctx);
   if (state.moduleId === "execution") return renderExecution(ctx);
   if (state.moduleId === "materials") return renderMaterials(ctx);
+  if (state.moduleId === "material-station-check") return renderMaterialStationCheckPage(ctx);
+  if (state.moduleId === "material-purchase") return renderMaterialPurchasePage(ctx);
   if (state.moduleId === "material-inbound") return renderMaterialInboundPage(ctx);
   if (state.moduleId === "submissions") return renderSubmissions(ctx);
   if (state.moduleId === "annotation-review") return renderAnnotationReview(ctx);
@@ -5875,6 +5885,26 @@ function renderMaterialStatusStrip(rows) {
   `;
 }
 
+function materialImageLabel(material) {
+  const imageUrl = material.imageUrl || material.latestPhotoUrl;
+  if (!imageUrl) return "待补图";
+  return imageUrl.replace(/^mock:\/\/materials\//, "").replace(/\.(jpg|jpeg|png|webp)$/i, "");
+}
+
+function renderMaterialImageThumb(material, compact = false) {
+  const imageUrl = material.imageUrl || material.latestPhotoUrl;
+  const renderableImage = imageUrl && !imageUrl.startsWith("mock://");
+  const initial = Array.from(material.name || "物")[0] || "物";
+  return `
+    <figure class="material-image-thumb ${compact ? "compact" : ""} ${imageUrl ? "ready" : "missing"}">
+      ${renderableImage
+        ? `<img src="${escapeAttr(imageUrl)}" alt="${escapeAttr(material.name)}" />`
+        : `<span aria-hidden="true">${escapeHtml(initial)}</span>`}
+      <figcaption>${escapeHtml(materialImageLabel(material))}</figcaption>
+    </figure>
+  `;
+}
+
 function renderMaterialLedgerRow(row) {
   const material = row.material;
   const selected = state.selectedMaterialId === material.id;
@@ -5882,24 +5912,20 @@ function renderMaterialLedgerRow(row) {
   const latestPhoto = material.latestPhotoUrl || material.imageUrl ? "有照片" : "缺照片";
   const sourceStatus = materialStatusLabel(material.status);
   const bindingSummary = materialBindingSummary(row.bindings);
-  const conflictText = row.conflictRows.length
-    ? row.conflictRows.map((conflict) => `${conflict.date} ${conflict.stations.map((station) => station.station).join("、")}`).join("；")
-    : "无冲突";
   return `
-    <button class="material-ledger-row ${selected ? "selected" : ""}" data-action="select-material-row" data-id="${escapeAttr(material.id)}">
-      <span class="${badgeClass(row.statusLabel)}">${row.statusLabel}</span>
-      <div class="material-ledger-main">
-        <strong>${escapeHtml(material.name)}</strong>
-        <small>${escapeHtml(material.id)} · ${escapeHtml(material.specification ?? "未维护规格")}</small>
-        <small>${escapeHtml(row.boundTaskTitles)}</small>
-      </div>
-      <div><span>mock 状态</span><b>${escapeHtml(sourceStatus)}</b><small>${escapeHtml(material.status ?? "idle")}</small></div>
-      <div><span>数量 state</span><b>可用 ${row.availableQuantity}${escapeHtml(unit)}</b><small>库存 ${material.stockQuantity ?? 0} / 预留 ${material.reservedQuantity ?? 0} / 需求 ${material.requiredQuantity ?? 0}</small></div>
-      <div><span>绑定 state</span><b>${row.bindings.length} 条</b><small>${escapeHtml(bindingSummary)}</small></div>
-      <div><span>入库 state</span><b>${escapeHtml(material.latestInboundAt || "待入库")}</b><small>${latestPhoto}</small></div>
-      <div><span>运营 state</span><b>${escapeHtml(material.owner ?? "未分配")}</b><small>${material.reusable ? "可复用" : "不可复用"}</small></div>
-      <div><span>冲突 state</span><b>${escapeHtml(conflictText)}</b></div>
-    </button>
+    <tr class="material-ledger-row ${selected ? "selected" : ""}" data-material-row-id="${escapeAttr(material.id)}">
+      <td>${renderMaterialImageThumb(material)}</td>
+      <td>
+        <div class="material-ledger-main">
+          <span class="${badgeClass(row.statusLabel)}">${row.statusLabel}</span>
+          <strong>${escapeHtml(material.name)}</strong>
+          <small>${escapeHtml(material.id)} · ${escapeHtml(material.specification ?? "未维护规格")}</small>
+        </div>
+      </td>
+      <td><span class="${badgeClass(row.statusLabel)}">${row.statusLabel}</span><b>${escapeHtml(sourceStatus)}</b><small>mock 状态：${escapeHtml(material.status ?? "idle")}</small></td>
+      <td><b>可用 ${row.availableQuantity}${escapeHtml(unit)}</b><small>库存 ${material.stockQuantity ?? 0} / 预留 ${material.reservedQuantity ?? 0} / 需求 ${material.requiredQuantity ?? 0}</small></td>
+      <td><b>${row.bindings.length} 条绑定</b><small>绑定 state：${escapeHtml(bindingSummary)}</small><small>入库 state：${escapeHtml(material.latestInboundAt || "待入库")} · ${latestPhoto}</small></td>
+    </tr>
   `;
 }
 
@@ -5913,7 +5939,7 @@ function renderMaterialLedger(ctx) {
       <div class="material-panel-head">
         <div>
           <h3>单品物料台账</h3>
-          <small>数据来源：mock/mockData.mjs 的 materials；这里同时展示 mock 原始状态和发布门禁派生状态。</small>
+          <small>数据来源：mock/mockData.mjs 的 materials；表格按单品物料维护图片、数量、绑定任务和发布门禁状态，右侧物料卡片随滚动保持固定。</small>
         </div>
         <div class="material-counts" aria-label="物料概览">
           <span><b>${allRows.length}</b>单品</span>
@@ -5923,18 +5949,21 @@ function renderMaterialLedger(ctx) {
       </div>
       ${renderMaterialStatusStrip(allRows)}
       ${renderMaterialFilters(allRows)}
-      <div class="material-ledger-table" role="table" aria-label="单品物料台账">
-        <div class="material-ledger-head" role="row">
-          <span>发布状态</span>
-          <span>物料</span>
-          <span>mock 状态</span>
-          <span>数量 state</span>
-          <span>绑定 state</span>
-          <span>入库 state</span>
-          <span>运营 state</span>
-          <span>冲突 state</span>
-        </div>
-        ${rows.map((row) => renderMaterialLedgerRow(row)).join("") || empty("没有符合筛选条件的物料")}
+      <div class="material-ledger-scroll" aria-label="单品物料台账表格">
+        <table class="material-ledger-table">
+          <thead>
+            <tr>
+              <th>图片</th>
+              <th>物料</th>
+              <th>状态</th>
+              <th>数量 state</th>
+              <th>绑定 / 入库</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map((row) => renderMaterialLedgerRow(row)).join("") || `<tr><td colspan="5">${empty("没有符合筛选条件的物料")}</td></tr>`}
+          </tbody>
+        </table>
       </div>
     </article>
   `;
@@ -6210,6 +6239,7 @@ function renderSelectedMaterialCard(ctx) {
         </div>
         <span class="${badgeClass(materialStatusLabel(status))}">${materialStatusLabel(status)}</span>
       </div>
+      ${renderMaterialImageThumb(material, true)}
       <dl class="compact-dl">
         <div><dt>mock status</dt><dd>${escapeHtml(material.status ?? "idle")}</dd></div>
         <div><dt>发布状态</dt><dd>${escapeHtml(materialStatusLabel(status))}</dd></div>
@@ -6245,14 +6275,199 @@ function renderSelectedMaterialCard(ctx) {
   `;
 }
 
+function materialStationDateOptions(ctx) {
+  const plan = primarySchedulePlan(ctx);
+  return scheduleDatesForPlan(plan);
+}
+
+function activeMaterialStationDate(ctx) {
+  const dates = materialStationDateOptions(ctx);
+  if (dates.includes(state.materialStationDate)) return state.materialStationDate;
+  return dates[0] ?? "2026-05-22";
+}
+
+function materialStationInventoryRows(ctx, assignments, station, date, shift) {
+  const rows = new Map();
+  assignments
+    .filter((assignment) => assignment.station === station && assignment.date === date && assignment.shift === shift)
+    .forEach((assignment) => {
+      const task = taskById(assignment.taskId);
+      if (!task) return;
+      taskMaterialLinksForTask(task.id)
+        .filter((link) => !link.reviewStatus || link.reviewStatus === "approved" || link.reviewStatus === "已通过")
+        .forEach((link) => {
+          const material = ctx.projectMaterials.find((item) => item.id === link.materialId);
+          const materialId = material?.id ?? link.materialId;
+          const row = rows.get(materialId) ?? {
+            material,
+            materialId,
+            name: material?.name ?? link.materialId,
+            unit: material?.unit ?? "件",
+            requiredQuantity: 0,
+            availableQuantity: material ? materialAvailableQuantity(material) : 0,
+            taskTitles: [],
+            assignmentIds: [],
+          };
+          const requiredQuantity = Math.max(1, Math.ceil(link.requiredQuantity ?? scheduleAssignmentMaterialDemand(task, assignment, link)));
+          row.requiredQuantity = material?.reusable === false
+            ? row.requiredQuantity + requiredQuantity
+            : Math.max(row.requiredQuantity, requiredQuantity);
+          if (!row.taskTitles.includes(task.title)) row.taskTitles.push(task.title);
+          if (!row.assignmentIds.includes(assignment.id)) row.assignmentIds.push(assignment.id);
+          rows.set(materialId, row);
+        });
+    });
+  return [...rows.values()]
+    .map((row) => ({
+      ...row,
+      shortageQuantity: Math.max(row.requiredQuantity - row.availableQuantity, 0),
+      statusLabel: !row.material
+        ? "物料未就绪"
+        : row.requiredQuantity > row.availableQuantity || materialRisk(row.material) === "blocked"
+          ? "需补充"
+          : "可用",
+    }))
+    .sort((a, b) => b.shortageQuantity - a.shortageQuantity || a.name.localeCompare(b.name, "zh-Hans-CN"));
+}
+
+function renderMaterialStationInventoryCell(ctx, assignments, station, date, shift) {
+  const rows = materialStationInventoryRows(ctx, assignments, station, date, shift);
+  return `
+    <div class="schedule-calendar-cell compact material-station-cell">
+      ${rows.map((row) => `
+        <button class="material-station-item" data-action="select-material-row" data-id="${escapeAttr(row.materialId)}" ${row.material ? "" : "disabled"}>
+          ${row.material ? renderMaterialImageThumb(row.material) : `<figure class="material-image-thumb missing"><span>缺</span><figcaption>未建档</figcaption></figure>`}
+          <span class="${badgeClass(row.statusLabel)}">${escapeHtml(row.statusLabel)}</span>
+          <strong>${escapeHtml(row.name)}</strong>
+          <small>准备 ${row.requiredQuantity}${escapeHtml(row.unit)} / 可用 ${row.availableQuantity}${escapeHtml(row.unit)}</small>
+          <small>${escapeHtml(row.taskTitles.slice(0, 3).join("、"))}${row.taskTitles.length > 3 ? ` 等 ${row.taskTitles.length} 个任务` : ""}</small>
+        </button>
+      `).join("") || empty(`${shift} 暂无物料准备项`)}
+    </div>
+  `;
+}
+
+function renderMaterialStationFilters(ctx, model, selectedDate) {
+  const allStations = scheduleCalendarAllStations(model);
+  const activeStations = activeScheduleCalendarStations(model);
+  const activeShifts = activeScheduleCalendarShifts();
+  const dates = materialStationDateOptions(ctx);
+  return `
+    <div class="schedule-calendar-filters material-station-filters" aria-label="工位物料盘点筛选">
+      <div class="schedule-filter-head">
+        <div>
+          <strong>盘点筛选</strong>
+          <small>当前显示 ${activeStations.length} 个工位 / ${activeShifts.length} 个班次，只看选中日期的早晚班物料。</small>
+        </div>
+        <label>日期
+          <select data-action="material-station-date">
+            ${selectOptions(dates.map((date) => ({ value: date, label: date })), selectedDate)}
+          </select>
+        </label>
+        <div class="action-row">
+          <button class="secondary" data-action="schedule-calendar-preset" data-kind="station" data-preset="all">全部工位</button>
+          <button class="secondary" data-action="schedule-calendar-preset" data-kind="shift" data-preset="all">全部班次</button>
+          <button class="secondary" data-action="schedule-calendar-preset" data-kind="shift" data-preset="day">只看白班</button>
+          <button class="secondary" data-action="schedule-calendar-preset" data-kind="shift" data-preset="night">只看夜班</button>
+        </div>
+      </div>
+      <div class="schedule-filter-grid">
+        <fieldset class="schedule-filter-group">
+          <legend>工位</legend>
+          <div class="schedule-filter-chips station-filter-chips">
+            ${allStations.map((station) => `
+              <label class="${activeStations.includes(station) ? "checked" : ""}">
+                <input type="checkbox" data-action="schedule-calendar-filter" data-kind="station" value="${escapeAttr(station)}" ${activeStations.includes(station) ? "checked" : ""} />
+                <i aria-hidden="true"></i>
+                <span>${escapeHtml(station)}</span>
+              </label>
+            `).join("")}
+          </div>
+        </fieldset>
+        <fieldset class="schedule-filter-group">
+          <legend>班次</legend>
+          <div class="schedule-filter-chips shift-filter-chips">
+            ${scheduleShifts.map((shift) => `
+              <label class="${activeShifts.includes(shift) ? "checked" : ""}">
+                <input type="checkbox" data-action="schedule-calendar-filter" data-kind="shift" value="${escapeAttr(shift)}" ${activeShifts.includes(shift) ? "checked" : ""} />
+                <i aria-hidden="true"></i>
+                <span>${escapeHtml(shift)}</span>
+              </label>
+            `).join("")}
+          </div>
+        </fieldset>
+      </div>
+    </div>
+  `;
+}
+
+function renderMaterialStationCalendar(ctx, model, selectedDate) {
+  const assignments = (model?.scheduleAssignments ?? []).map(normalizeScheduleAssignment);
+  const stations = activeScheduleCalendarStations(model);
+  const shifts = activeScheduleCalendarShifts();
+  return `
+    <div class="station-schedule-stack material-station-stack" aria-label="按工位盘点物料">
+      ${stations.map((station) => {
+        const materialCount = new Set(shifts.flatMap((shift) => materialStationInventoryRows(ctx, assignments, station, selectedDate, shift).map((row) => row.materialId))).size;
+        return `
+          <section class="station-schedule-card material-station-card">
+            <div class="station-schedule-head">
+              <div>
+                <strong>${escapeHtml(station)}</strong>
+                <small>${escapeHtml(selectedDate)} · ${shifts.length} 个班次 · ${materialCount} 种物料</small>
+              </div>
+              <span>${materialCount} 种</span>
+            </div>
+            <div class="station-schedule-board" aria-label="${escapeAttr(`${station} 工位物料盘点`)}">
+              <div class="station-shift-calendar-grid compact material-station-grid" style="--shift-count: ${shifts.length}">
+                <div class="station-shift-corner">日期 / 班次</div>
+                ${shifts.map((shift) => `<div class="station-shift-head">${escapeHtml(shift)}</div>`).join("")}
+                <div class="station-date-head">${escapeHtml(selectedDate.slice(5))}</div>
+                ${shifts.map((shift) => renderMaterialStationInventoryCell(ctx, assignments, station, selectedDate, shift)).join("")}
+              </div>
+            </div>
+          </section>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
+function renderMaterialStationCheckPage(ctx) {
+  const plan = primarySchedulePlan(ctx);
+  if (!plan) return empty("还没有排期计划，暂时无法按工位盘点物料");
+  const assignments = scheduleAssignmentsForPlan(plan);
+  const model = { ...plan, scheduleAssignments: assignments };
+  const selectedDate = activeMaterialStationDate(ctx);
+  return `
+    <div class="material-page material-station-page">
+      <section class="schedule-calendar-panel material-station-panel">
+        <div class="schedule-section-head">
+          <strong>工位物料盘点</strong>
+          <small>按发布排期拆到单日、工位和班次；每张物料卡显示准备数量、可用数量和涉及任务。</small>
+        </div>
+        ${renderMaterialStationFilters(ctx, model, selectedDate)}
+        ${renderMaterialStationCalendar(ctx, model, selectedDate)}
+      </section>
+      ${renderMaterialConflictPanel(ctx)}
+    </div>
+  `;
+}
+
+function renderMaterialPurchasePage(ctx) {
+  return `
+    <div class="material-page material-purchase-page">
+      ${renderMaterialPurchaseRequests(ctx)}
+    </div>
+  `;
+}
+
 function renderMaterials(ctx) {
   return `
     <div class="material-page material-ledger-page">
       <div class="material-ledger-drawer-layout">
         <div class="material-ledger-main-column">
-          ${renderMaterialPurchaseRequests(ctx)}
           ${renderMaterialLedger(ctx)}
-          ${renderMaterialConflictPanel(ctx)}
         </div>
         <aside class="material-detail-drawer" aria-label="选中物料详情">
           ${renderSelectedMaterialCard(ctx)}
@@ -9469,6 +9684,11 @@ app.addEventListener("change", (event) => {
     renderPreservingMainScroll();
     return;
   }
+  if (target?.dataset?.action === "material-station-date") {
+    state.materialStationDate = target.value;
+    renderPreservingMainScroll();
+    return;
+  }
   if (target?.dataset?.action === "ops-schedule-station") {
     updateOpsScheduleStation(target.value);
     renderPreservingMainScroll();
@@ -9542,6 +9762,8 @@ app.addEventListener("change", (event) => {
   }
   if (target?.dataset?.action === "material-ledger-filter") {
     state[target.dataset.field] = target.value;
+    renderPreservingMainScroll();
+    return;
   }
   if (target?.dataset?.action === "material-inbound-input") {
     updateMaterialInboundDraft(target.dataset.field, target.value);
@@ -9622,8 +9844,7 @@ app.addEventListener("input", (event) => {
   } else if (target?.dataset?.action === "material-ledger-query") {
     state.materialLedgerQuery = target.value;
     if (composing) return;
-    render();
-    restoreRenderedInput('[data-action="material-ledger-query"]', target.value);
+    renderPreservingMainScroll(() => restoreRenderedInput('[data-action="material-ledger-query"]', target.value));
     return;
   } else if (target?.dataset?.action === "material-inbound-input") {
     updateMaterialInboundDraft(target.dataset.field, target.value);
@@ -9808,6 +10029,12 @@ app.addEventListener("click", (event) => {
     renderPreservingMainScroll(focusBatchPreviewPanel);
     return;
   }
+  const materialRowTarget = event.target.closest("[data-material-row-id]");
+  if (materialRowTarget && !event.target.closest("button, input, select, textarea, a")) {
+    state.selectedMaterialId = materialRowTarget.dataset.materialRowId;
+    renderPreservingMainScroll();
+    return;
+  }
   const batchPreviewPanel = event.target.closest("[data-batch-preview-panel]");
   if (batchPreviewPanel && !event.target.closest("input, select, textarea, a, [contenteditable='true']")) {
     try {
@@ -9820,9 +10047,10 @@ app.addEventListener("click", (event) => {
   if (!target || target.disabled) return;
   const preserveSystemScroll = Boolean(target.closest(".system-page"));
   const preserveScheduleScroll = Boolean(target.closest(".ops-schedule-page"));
+  const preserveMaterialScroll = Boolean(target.closest(".material-page"));
   if (target.dataset.permission && !canUseAction(target.dataset.permission)) {
     log(permissionDeniedMessage(target.dataset.permission));
-    if (preserveSystemScroll || preserveScheduleScroll) renderPreservingMainScroll();
+    if (preserveSystemScroll || preserveScheduleScroll || preserveMaterialScroll) renderPreservingMainScroll();
     else render();
     return;
   }
@@ -10019,7 +10247,7 @@ app.addEventListener("click", (event) => {
     if (material) {
       state.selectedMaterialId = material.id;
       state.materialInboundDraft.materialName = material.name;
-      if (state.moduleId === "materials") state.moduleId = "material-inbound";
+      if (state.moduleId !== "material-inbound") state.moduleId = "material-inbound";
     }
   }
   if (action === "use-purchase-request-for-inbound") {
@@ -10159,7 +10387,7 @@ app.addEventListener("click", (event) => {
   if (action === "create-issue") createIssue(target.dataset.type || "运营登记");
   if (action === "mock-log") log(target.dataset.message || "已执行演示操作。");
 
-  if (preserveBatchImportScroll || preserveSystemScroll || preserveScheduleScroll) {
+  if (preserveBatchImportScroll || preserveSystemScroll || preserveScheduleScroll || preserveMaterialScroll) {
     renderPreservingMainScroll();
   } else {
     render();

@@ -313,7 +313,7 @@ test("frontend uses module navigation with role journey jumps", () => {
   assert.match(source, /const leadRoleIds = \["ops-lead"\]/);
   assert.match(source, /const leadModuleAccess = \["schedule-dispatch", "execution", "issues"\]/);
   assert.match(source, /const roleModuleAccess/);
-  assert.match(source, /management: \["dashboard", "task-intake", "schedule-dispatch", "execution", "materials", "issues", "system"\]/);
+  assert.match(source, /management: \["dashboard", "task-intake", "schedule-dispatch", "execution", "materials", "material-station-check", "material-purchase", "issues", "system"\]/);
   assert.doesNotMatch(source, /management: \[[^\]]*"material-inbound"/);
   assert.doesNotMatch(source, /\bcollector: \[/);
   assert.doesNotMatch(source, /\bannotator: \[/);
@@ -494,9 +494,17 @@ test("material center uses ledger, purchase requests, inbound photos, and confli
 
   assert.match(source, /function renderMaterials/);
   assert.match(source, /\{ id: "materials", name: "物料台账" \}/);
+  assert.match(source, /\{ id: "material-station-check", name: "工位物料盘点" \}/);
+  assert.match(source, /\{ id: "material-purchase", name: "待采购需求" \}/);
   assert.match(source, /\{ id: "material-inbound", name: "拍照入库" \}/);
   assert.match(source, /单品物料台账/);
   assert.match(source, /待采购需求/);
+  assert.match(source, /function renderMaterialStationCheckPage/);
+  assert.match(source, /function renderMaterialPurchasePage/);
+  assert.match(source, /function materialStationInventoryRows/);
+  assert.match(source, /data-action="material-station-date"/);
+  assert.match(source, /material-ledger-scroll/);
+  assert.match(source, /material-image-thumb/);
   assert.match(source, /materialPurchaseRequests/);
   assert.match(source, /createMaterialPurchaseRequest/);
   assert.match(source, /use-purchase-request-for-inbound/);
@@ -563,7 +571,10 @@ test("material center uses ledger, purchase requests, inbound photos, and confli
   assert.match(styles, /material-photo-button/);
   assert.match(styles, /material-ledger-drawer-layout/);
   assert.match(styles, /material-detail-drawer/);
-  assert.match(styles, /\.material-ledger-drawer-layout \.material-ledger-row/);
+  assert.match(styles, /material-ledger-scroll/);
+  assert.match(styles, /material-image-thumb/);
+  assert.match(styles, /material-station-grid/);
+  assert.match(styles, /material-station-item/);
   assert.match(styles, /position: sticky/);
   assert.match(styles, /material-status-strip/);
   assert.match(styles, /material-filter-grid/);
@@ -746,10 +757,10 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(styles, /-webkit-line-clamp: 2/);
   assert.match(styles, /schedule-conflict-panel/);
   assert.match(styles, /schedule-detail-panel/);
-  assert.deepEqual(materialRole.can, ["拍照入库", "维护物料台账", "处理待采购需求", "查看物料问题", "补充缺口处理结论"]);
+  assert.deepEqual(materialRole.can, ["拍照入库", "维护物料台账", "工位物料盘点", "处理待采购需求", "查看物料问题", "补充缺口处理结论"]);
   assert.ok(!materialRole.scope.includes("发布暂停解除"));
   assert.match(source, /"schedule-dispatch": \["management", "task-admin", \.\.\.leadRoleIds\]/);
-  assert.match(source, /material: \["materials", "material-inbound", "issues"\]/);
+  assert.match(source, /material: \["materials", "material-station-check", "material-purchase", "material-inbound", "issues"\]/);
   assert.match(source, /function renderScheduleDispatch/);
   assert.match(source, /function renderScheduleEditor/);
   assert.match(source, /function renderSchedulePlanTaskTable/);
@@ -1037,7 +1048,7 @@ test("task admin stays scoped to task-management responsibilities", () => {
     assert.ok(taskAdmin.cannot.includes(forbidden));
   });
   assert.match(source, /"task-admin": \["task-intake", "schedule-dispatch", "issues"\]/);
-  assert.match(source, /material: \["materials", "material-inbound", "issues"\]/);
+  assert.match(source, /material: \["materials", "material-station-check", "material-purchase", "material-inbound", "issues"\]/);
   assert.match(source, /dashboard: \["management"\]/);
   assert.match(source, /execution: leadActionRoleIds/);
   assert.match(source, /materials: materialLedgerRoleIds/);
