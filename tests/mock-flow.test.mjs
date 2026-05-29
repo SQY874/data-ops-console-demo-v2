@@ -561,6 +561,9 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(source, /选择任务后会自动生成排入预览/);
   assert.match(source, /data-action="schedule-bulk-input"/);
   assert.match(source, /data-action="schedule-bulk-task-toggle"/);
+  assert.match(source, /<small>\$\{escapeHtml\(task\.externalTaskId \|\| task\.id\)\}<\/small>/);
+  assert.doesNotMatch(source, /物料：\$\{escapeHtml\(materialText\)\}/);
+  assert.doesNotMatch(source, /已排 \$\{formatHours\(plannedHours\)\}h/);
   assert.match(source, /data-field="station"/);
   assert.match(source, /action: "apply-bulk-schedule"/);
   assert.doesNotMatch(source, /preview-bulk-schedule/);

@@ -841,7 +841,7 @@ main {
 
 .schedule-bulk-grid {
   display: grid;
-  grid-template-columns: minmax(420px, 0.48fr) minmax(0, 1fr);
+  grid-template-columns: minmax(340px, 0.46fr) minmax(0, 0.54fr);
   gap: 12px;
   min-width: 0;
 }
@@ -862,7 +862,7 @@ main {
 }
 
 .schedule-bulk-setting-grid {
-  grid-template-columns: repeat(4, minmax(128px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .schedule-bulk-filters label,
@@ -876,7 +876,7 @@ main {
 
 .schedule-bulk-list {
   display: grid;
-  gap: 6px;
+  gap: 5px;
   max-height: 300px;
   overflow: auto;
   padding-right: 3px;
@@ -885,10 +885,10 @@ main {
 .schedule-bulk-task-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 8px;
+  gap: 6px 8px;
   align-items: start;
   min-width: 0;
-  padding: 8px;
+  padding: 7px 8px;
   border: 1px solid var(--line);
   border-radius: 7px;
   background: var(--panel-soft);
@@ -901,11 +901,32 @@ main {
 }
 
 .schedule-bulk-task-row input {
+  width: 18px;
+  min-height: 18px;
+  height: 18px;
   margin-top: 3px;
+  padding: 0;
 }
 
 .schedule-bulk-task-row .effective-progress {
   grid-column: 2 / -1;
+}
+
+.schedule-bulk-task-row .task-row-main {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.schedule-bulk-task-row .task-row-main strong {
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+.schedule-bulk-task-row .task-row-main small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
 }
 
 .schedule-bulk-task-row .task-row-main strong,
@@ -1077,6 +1098,11 @@ main {
 
 .schedule-filter-chips input {
   position: absolute;
+  width: 1px;
+  min-height: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
   opacity: 0;
   pointer-events: none;
 }

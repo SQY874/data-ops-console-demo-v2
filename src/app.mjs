@@ -4265,23 +4265,20 @@ function renderVnScheduleTaskRow(task, draft) {
 }
 
 function renderVnBulkTaskRow(task, bulkDraft, draft, ctx) {
-  const assignments = (draft.scheduleAssignments ?? []).filter((assignment) => assignment.taskId === task.id);
-  const plannedHours = assignments.reduce((sum, assignment) => sum + scheduleAssignmentPlannedHours(assignment), 0);
   const selected = (bulkDraft.selectedTaskIds ?? []).includes(task.id);
   const status = bulkTaskStatus(task);
-  const materialText = bulkTaskMaterialText(task, ctx);
   return `
     <label class="schedule-bulk-task-row ${selected ? "selected" : ""}">
       <input type="checkbox" data-action="schedule-bulk-task-toggle" data-task-id="${escapeAttr(task.id)}" ${selected ? "checked" : ""} />
       <div class="task-row-main">
+        <small>${escapeHtml(task.externalTaskId || task.id)}</small>
         <strong>${escapeHtml(task.title)}</strong>
-        <small>${escapeHtml(task.sceneL1)} · ${escapeHtml(task.sceneL2)} · ${escapeHtml(task.action)} · 物料：${escapeHtml(materialText)}</small>
       </div>
       <span class="${badgeClass(status)}">${escapeHtml(status)}</span>
       <div class="effective-progress">
         <div class="effective-progress-label">
           <span>已有 / 目标</span>
-          <b>${formatHours(taskCurrentEffectiveHours(task))}h / ${formatHours(taskTargetEffectiveHours(task))}h · 已排 ${formatHours(plannedHours)}h</b>
+          <b>${formatHours(taskCurrentEffectiveHours(task))}h / ${formatHours(taskTargetEffectiveHours(task))}h</b>
         </div>
         <div class="progress-line"><span style="width: ${taskEffectiveProgress(task)}%"></span></div>
       </div>
