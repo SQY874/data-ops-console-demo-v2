@@ -81,7 +81,15 @@ test("management owns project settings but not photo inbound", () => {
   assert.match(source, /function renderTaskStandardPanel/);
   assert.match(source, /function renderReleaseGovernancePanel/);
   assert.match(source, /function updateProjectSetting/);
+  assert.match(source, /function updateTaskStandard/);
+  assert.match(source, /function updateReleaseGate/);
+  assert.match(source, /function updateApprovalRule/);
   assert.match(source, /data-action="project-setting-input"/);
+  assert.match(source, /data-action="task-standard-input"/);
+  assert.match(source, /data-action="release-gate-input"/);
+  assert.match(source, /data-action="approval-rule-input"/);
+  assert.match(source, /action === "add-approval-rule"/);
+  assert.match(source, /action === "remove-approval-rule"/);
   assert.match(source, /singleCollectionDurationMinutes/);
   assert.match(source, /单次采集时长（分钟）/);
   assert.match(source, /action === "save-project-settings"/);
@@ -93,7 +101,7 @@ test("management owns project settings but not photo inbound", () => {
   assert.doesNotMatch(systemBlock, /项目阈值/);
   assert.doesNotMatch(systemBlock, /审批与权限边界/);
   assert.match(styles, /project-config-hero/);
-  assert.match(styles, /task-standard-table/);
+  assert.match(styles, /task-standard-edit-list/);
   assert.match(styles, /release-governance-layout/);
 });
 

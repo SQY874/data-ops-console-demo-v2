@@ -6882,16 +6882,6 @@ function renderIssues(ctx) {
   `;
 }
 
-function releaseGateLabels(gate) {
-  return [
-    ["任务已审核通过", gate.requireApprovedTask],
-    ["物料齐套", gate.requireMaterialReady],
-    ["已维护目标有效时长", gate.requireTaskTargetHours],
-    ["阻塞高优问题", gate.blockHighSeverityIssue ? "禁止发布" : "仅提醒"],
-    ["部分发布", gate.allowPartialRelease ? "允许齐套任务先发" : "必须整包发布"],
-  ];
-}
-
 function settingNumber(value) {
   return Number.isFinite(Number(value)) ? Number(value) : 0;
 }
@@ -6919,6 +6909,55 @@ function updateProjectSetting(field, value) {
   const lastKey = path.pop();
   const target = path.reduce((object, key) => object?.[key], settings);
   if (target && lastKey) target[lastKey] = normalizedValue;
+}
+
+function updateTaskStandard(index, field, value, checked = false) {
+  const standard = currentProjectSettings()?.taskTypeStandards?.[Number.parseInt(index, 10)];
+  if (!standard) return;
+  if (field === "enabled") {
+    standard.enabled = checked;
+    return;
+  }
+  if (field === "defaultTaskEffectiveHours") {
+    standard.defaultTaskEffectiveHours = Math.max(0.5, Number.parseFloat(value) || 0.5);
+    return;
+  }
+  if (field === "constraints") {
+    standard.constraints = value
+      .split("\n")
+      .map((rule) => rule.trim())
+      .filter(Boolean);
+    return;
+  }
+  if (["type", "requiredSetup", "qualityGate"].includes(field)) standard[field] = value;
+}
+
+function updateReleaseGate(field, value, checked = false) {
+  const gate = currentProjectSettings()?.releaseGate;
+  if (!gate) return;
+  if (field === "materialReadyDaysBeforeStart") {
+    gate.materialReadyDaysBeforeStart = Math.max(0, Number.parseInt(value, 10) || 0);
+    return;
+  }
+  if (field in gate) gate[field] = checked;
+}
+
+function updateApprovalRule(index, value) {
+  const settings = currentProjectSettings();
+  const ruleIndex = Number.parseInt(index, 10);
+  if (!settings?.approvalRules?.[ruleIndex]) return;
+  settings.approvalRules[ruleIndex] = value;
+}
+
+function addApprovalRule() {
+  currentProjectSettings()?.approvalRules?.push("新增审批规则待填写");
+}
+
+function removeApprovalRule(index) {
+  const settings = currentProjectSettings();
+  const ruleIndex = Number.parseInt(index, 10);
+  if (!settings?.approvalRules || settings.approvalRules.length <= 1) return;
+  settings.approvalRules.splice(ruleIndex, 1);
 }
 
 function renderProjectSettingInput(label, field, value, options = {}) {
@@ -6997,25 +7036,42 @@ function renderTaskStandardPanel(ctx) {
         </div>
         <span class="${badgeClass(settings.overCollectionPolicy)}">${escapeHtml(settings.overCollectionPolicy)}</span>
       </div>
-      <div class="task-standard-table">
-        <div class="task-standard-head">
-          <span>任务类型</span>
-          <span>默认小时</span>
-          <span>准入要求</span>
-          <span>限制标准</span>
-          <span>质量门槛</span>
-        </div>
-        ${settings.taskTypeStandards.map((standard) => `
-          <div class="task-standard-row ${standard.enabled ? "" : "disabled"}">
-            <strong>${escapeHtml(standard.type)}</strong>
-            <span>${formatHours(standard.defaultTaskEffectiveHours)}h</span>
-            <small>${escapeHtml(standard.requiredSetup)}</small>
-            <div class="rule-chip-list">
-              ${standard.constraints.map((rule) => `<span>${escapeHtml(rule)}</span>`).join("")}
+      <div class="task-standard-edit-list">
+        ${settings.taskTypeStandards.map((standard, index) => `
+          <div class="task-standard-edit-card ${standard.enabled ? "" : "disabled"}">
+            <div class="task-standard-edit-head">
+              <label class="switch-field">
+                <input type="checkbox" data-action="task-standard-input" data-index="${index}" data-field="enabled" ${standard.enabled ? "checked" : ""} />
+                <span>${standard.enabled ? "启用" : "停用"}</span>
+              </label>
+              <label class="editable-card-field compact">
+                <span>任务类型</span>
+                <input data-action="task-standard-input" data-index="${index}" data-field="type" value="${escapeAttr(standard.type)}" />
+              </label>
+              <label class="editable-card-field compact">
+                <span>默认小时</span>
+                <input type="number" min="0.5" step="0.5" data-action="task-standard-input" data-index="${index}" data-field="defaultTaskEffectiveHours" value="${escapeAttr(standard.defaultTaskEffectiveHours)}" />
+              </label>
             </div>
-            <small>${escapeHtml(standard.qualityGate)}</small>
+            <div class="task-standard-edit-grid">
+              <label class="editable-card-field">
+                <span>准入要求</span>
+                <textarea rows="2" data-action="task-standard-input" data-index="${index}" data-field="requiredSetup">${escapeHtml(standard.requiredSetup)}</textarea>
+              </label>
+              <label class="editable-card-field">
+                <span>限制标准（每行一条）</span>
+                <textarea rows="4" data-action="task-standard-input" data-index="${index}" data-field="constraints">${escapeHtml(standard.constraints.join("\n"))}</textarea>
+              </label>
+              <label class="editable-card-field">
+                <span>质量门槛</span>
+                <textarea rows="2" data-action="task-standard-input" data-index="${index}" data-field="qualityGate">${escapeHtml(standard.qualityGate)}</textarea>
+              </label>
+            </div>
           </div>
         `).join("")}
+      </div>
+      <div class="action-row">
+        ${actionButton({ label: "保存任务标准", action: "save-project-settings", permission: "manageProjectSettings" })}
       </div>
     </article>
   `;
@@ -7028,31 +7084,55 @@ function renderReleaseGovernancePanel(ctx) {
       <div class="project-config-title">
         <div>
           <h3>发布与审批规则</h3>
-          <small>发布前检查、风险放行和管理层变更留痕放在同一处看。</small>
+          <small>发布前检查、风险放行和管理层变更留痕放在同一处看；拍照入库仍只属于物料采购员。</small>
         </div>
         <span class="${badgeClass(settings.releaseGate.allowPartialRelease ? "部分可发布" : "待处理")}">${settings.releaseGate.allowPartialRelease ? "支持部分发布" : "整包发布"}</span>
       </div>
       <div class="release-governance-layout">
         <section class="release-rule-list">
           <h4>发布门禁</h4>
-          ${releaseGateLabels(settings.releaseGate).map(([label, value]) => `
-            <div class="release-rule-row">
-              <div>
-                <strong>${escapeHtml(label)}</strong>
-                <small>${typeof value === "boolean" ? (value ? "必须满足" : "不强制") : escapeHtml(value)}</small>
-              </div>
-              <span class="${badgeClass(value === false ? "待处理" : "通过")}">${value === false ? "提醒" : "启用"}</span>
-            </div>
+          <label class="editable-card-field">
+            <span>物料提前准备天数</span>
+            <input type="number" min="0" step="1" data-action="release-gate-input" data-field="materialReadyDaysBeforeStart" value="${escapeAttr(settings.releaseGate.materialReadyDaysBeforeStart)}" />
+          </label>
+          ${[
+            ["requireApprovedTask", "任务已审核通过", "未通过审核的任务不能进入发布。"],
+            ["requireMaterialReady", "物料齐套", "缺物料时阻止发布或进入部分发布。"],
+            ["requireTaskTargetHours", "已维护目标有效时长", "任务必须有目标有效时长。"],
+            ["blockHighSeverityIssue", "阻塞高优问题", "存在高优问题时禁止发布。"],
+            ["allowPartialRelease", "部分发布", "齐套任务可先发布，缺口任务留在计划中。"],
+          ].map(([field, label, hint]) => `
+            <label class="release-rule-toggle">
+              <input type="checkbox" data-action="release-gate-input" data-field="${field}" ${settings.releaseGate[field] ? "checked" : ""} />
+              <span>
+                <strong>${label}</strong>
+                <small>${hint}</small>
+              </span>
+            </label>
           `).join("")}
         </section>
         <section class="approval-rule-list">
           <h4>变更审批</h4>
-          ${settings.approvalRules.map((rule) => `
+          ${settings.approvalRules.map((rule, index) => `
             <div class="approval-rule-row">
-              <strong>${escapeHtml(rule)}</strong>
-              <small>管理层操作会进入变更留痕；拍照入库仍只属于物料采购员。</small>
+              <label class="editable-card-field">
+                <span>审批规则 ${index + 1}</span>
+                <textarea rows="2" data-action="approval-rule-input" data-index="${index}">${escapeHtml(rule)}</textarea>
+              </label>
+              ${actionButton({
+                label: "删除",
+                action: "remove-approval-rule",
+                permission: "manageProjectSettings",
+                className: "secondary",
+                attrs: { index },
+                disabledReason: settings.approvalRules.length <= 1 ? "至少保留一条审批规则。" : "",
+              })}
             </div>
           `).join("")}
+          <div class="action-row">
+            ${actionButton({ label: "新增审批规则", action: "add-approval-rule", permission: "manageProjectSettings", className: "secondary" })}
+            ${actionButton({ label: "保存发布与审批规则", action: "save-project-settings", permission: "manageProjectSettings" })}
+          </div>
         </section>
       </div>
     </article>
@@ -8610,6 +8690,20 @@ app.addEventListener("change", (event) => {
     render();
     return;
   }
+  if (target?.dataset?.action === "task-standard-input") {
+    updateTaskStandard(target.dataset.index, target.dataset.field, target.value, target.checked);
+    if (target.type === "checkbox") render();
+    return;
+  }
+  if (target?.dataset?.action === "release-gate-input") {
+    updateReleaseGate(target.dataset.field, target.value, target.checked);
+    if (target.type === "checkbox") render();
+    return;
+  }
+  if (target?.dataset?.action === "approval-rule-input") {
+    updateApprovalRule(target.dataset.index, target.value);
+    return;
+  }
   if (target?.dataset?.action === "select-project") {
     state.projectId = target.value;
     state.taskManagementPage = "home";
@@ -8761,6 +8855,15 @@ app.addEventListener("input", (event) => {
     render();
     restoreRenderedInput(`[data-action="project-setting-input"][data-field="${target.dataset.field}"]`, target.value);
     return;
+  } else if (target?.dataset?.action === "task-standard-input") {
+    updateTaskStandard(target.dataset.index, target.dataset.field, target.value, target.checked);
+    return;
+  } else if (target?.dataset?.action === "release-gate-input") {
+    updateReleaseGate(target.dataset.field, target.value, target.checked);
+    return;
+  } else if (target?.dataset?.action === "approval-rule-input") {
+    updateApprovalRule(target.dataset.index, target.value);
+    return;
   } else {
     return;
   }
@@ -8901,6 +9004,14 @@ app.addEventListener("click", (event) => {
   if (action === "save-project-settings") {
     const settings = currentProjectSettings();
     log(`${currentProject().name} 项目配置已保存：目标 ${formatHours(settings.targetEffectiveHours)}h，单次采集 ${formatHours(settings.singleCollectionDurationMinutes)}min。`);
+  }
+  if (action === "add-approval-rule") {
+    addApprovalRule();
+    log("已新增一条审批规则。");
+  }
+  if (action === "remove-approval-rule") {
+    removeApprovalRule(target.dataset.index);
+    log("已删除一条审批规则。");
   }
   if (action === "select-board-issue") {
     state.selectedBoardIssueId = id;

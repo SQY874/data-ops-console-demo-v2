@@ -628,56 +628,87 @@ main {
   font: inherit;
 }
 
-.task-standard-table {
+.task-standard-edit-list {
   display: grid;
-  gap: 8px;
+  gap: 12px;
 }
 
-.task-standard-head,
-.task-standard-row {
+.task-standard-edit-card {
   display: grid;
-  grid-template-columns: minmax(92px, 0.7fr) minmax(76px, 0.45fr) minmax(190px, 1fr) minmax(260px, 1.35fr) minmax(180px, 1fr);
   gap: 12px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.task-standard-edit-card.disabled {
+  opacity: 0.72;
+}
+
+.task-standard-edit-head {
+  display: grid;
+  grid-template-columns: 92px minmax(160px, 1fr) minmax(120px, 0.42fr);
+  gap: 10px;
+  align-items: end;
+}
+
+.task-standard-edit-grid {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.85fr) minmax(240px, 1.2fr) minmax(180px, 0.95fr);
+  gap: 10px;
   align-items: start;
 }
 
-.task-standard-head {
+.editable-card-field,
+.switch-field,
+.release-rule-toggle {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
   color: var(--muted);
   font-size: 12px;
   font-weight: 850;
 }
 
-.task-standard-row {
-  padding: 12px;
+.editable-card-field.compact {
+  align-self: end;
+}
+
+.editable-card-field input,
+.editable-card-field textarea {
+  min-width: 0;
+  width: 100%;
+  padding: 9px 10px;
   border: 1px solid var(--line);
   border-radius: 7px;
   background: #fff;
-}
-
-.task-standard-row.disabled {
-  opacity: 0.68;
-}
-
-.task-standard-row small,
-.task-standard-row span {
-  color: var(--muted);
-  line-height: 1.45;
-}
-
-.rule-chip-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.rule-chip-list span {
-  padding: 5px 8px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--panel-soft);
   color: var(--ink);
-  font-size: 12px;
-  font-weight: 800;
+  font: inherit;
+  line-height: 1.35;
+  box-sizing: border-box;
+}
+
+.editable-card-field textarea {
+  resize: vertical;
+}
+
+.switch-field,
+.release-rule-toggle {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel-soft);
+}
+
+.switch-field input,
+.release-rule-toggle input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
 }
 
 .release-governance-panel {
@@ -704,7 +735,6 @@ main {
   font-size: 14px;
 }
 
-.release-rule-row,
 .approval-rule-row {
   display: grid;
   gap: 7px;
@@ -715,17 +745,12 @@ main {
   background: #fff;
 }
 
-.release-rule-row {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-}
-
-.release-rule-row strong,
+.release-rule-toggle strong,
 .approval-rule-row strong {
   overflow-wrap: anywhere;
 }
 
-.release-rule-row small,
+.release-rule-toggle small,
 .approval-rule-row small {
   display: block;
   margin-top: 3px;
@@ -5863,8 +5888,8 @@ th {
   .project-config-metrics,
   .setting-form-grid,
   .release-governance-layout,
-  .task-standard-head,
-  .task-standard-row,
+  .task-standard-edit-head,
+  .task-standard-edit-grid,
   .task-section-head,
   .import-layout {
     grid-template-columns: 1fr;
@@ -5872,10 +5897,6 @@ th {
 
   .project-config-title {
     display: grid;
-  }
-
-  .task-standard-head {
-    display: none;
   }
 
   .issue-overview-list {
