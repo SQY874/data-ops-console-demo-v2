@@ -576,6 +576,11 @@ const vnExecutionMockCurrentDate = "2026-05-22";
 const vnExecutionMockCurrentShift = "白班";
 const vnExecutionMockIdleStations = new Set(["工位 19"]);
 const vnExecutionMockDisabledStations = new Set(["工位 20"]);
+const vnExecutionMockAddMaterialStations = new Set(["工位 02"]);
+const executionShiftEndHours = {
+  白班: 18,
+  夜班: 6,
+};
 const excelScheduleDemoTaskOverrides = {
   "30001": {
     materialMatchStatus: "未匹配",
@@ -5395,6 +5400,49 @@ function executionStationParts(key = "") {
   return { date, shift, station };
 }
 
+function localIsoDate(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function localDateTime(date, hour, minute = 0) {
+  return new Date(`${date}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00`);
+}
+
+function addDays(date, days) {
+  const next = new Date(date);
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
+function executionShiftEndAt(date, shift) {
+  if (shift === "夜班") return addDays(localDateTime(date, executionShiftEndHours.夜班), 1);
+  return localDateTime(date, executionShiftEndHours.白班);
+}
+
+function executionShiftNow(date, shift) {
+  const now = new Date();
+  if (date === localIsoDate(now)) return now;
+  return shift === "夜班" ? addDays(localDateTime(date, 3, 30), 1) : localDateTime(date, 15, 30);
+}
+
+function executionShiftTiming(date, shift) {
+  const now = executionShiftNow(date, shift);
+  const endAt = executionShiftEndAt(date, shift);
+  return {
+    now,
+    endAt,
+    remainingHours: Math.max(0, (endAt.getTime() - now.getTime()) / 3600000),
+  };
+}
+
+function formatExecutionRemainingHours(hours) {
+  const value = Math.max(0, Number(hours) || 0);
+  return (Math.round(value * 10) / 10).toFixed(1).replace(/\.0$/, "");
+}
+
 function ensureExecutionFilters(ctx) {
   const plan = primarySchedulePlan(ctx);
   const dates = plan ? scheduleDatesForPlan(plan) : [];
@@ -5429,6 +5477,19 @@ function executionAssignmentDone(assignment) {
     || ["已采集", "已提交", "结果已回流"].includes(task?.status);
 }
 
+function executionAssignmentDoneForStation(assignment, key, index, total) {
+  const { date, shift, station } = executionStationParts(key);
+  if (
+    date === vnExecutionMockCurrentDate
+    && shift === vnExecutionMockCurrentShift
+    && vnExecutionMockAddMaterialStations.has(station)
+    && total > 1
+  ) {
+    return index < total - 1;
+  }
+  return executionAssignmentDone(assignment);
+}
+
 function executionAssignmentHasException(assignment) {
   return assignmentDispatch(assignment)?.status === "异常";
 }
@@ -5461,7 +5522,7 @@ function executionStationMaterials(ctx, assignments) {
 
 function executionStationStatus(summary) {
   if (summary.hasException) return "异常";
-  if (summary.needsReplenishment) return "需补物料";
+  if (summary.needsAdditionalMaterial) return "需添加物料";
   if (!summary.totalCount) return summary.enabled ? "空闲" : "未启用";
   return "采集中";
 }
@@ -5472,13 +5533,14 @@ function executionStationStatusClass(status) {
     空闲: "status-idle",
     异常: "status-exception",
     未启用: "status-disabled",
-    需补物料: "status-replenishment",
+    需添加物料: "status-replenishment",
   }[status] ?? "status-disabled";
 }
 
 function executionStationSummaries(ctx) {
   const model = ensureExecutionFilters(ctx);
   const enabledStations = new Set(model.assignments.map((assignment) => assignment.station));
+  const shiftTiming = executionShiftTiming(model.date, model.shift);
   return model.stations.map((station) => {
     const stationAssignments = model.assignments
       .filter((assignment) => assignment.station === station)
@@ -5486,25 +5548,41 @@ function executionStationSummaries(ctx) {
     const currentAssignments = stationAssignments
       .filter((assignment) => assignment.date === model.date && assignment.shift === model.shift)
       .sort((a, b) => a.order - b.order);
-    const completedCount = currentAssignments.filter(executionAssignmentDone).length;
-    const nextAssignment = currentAssignments.find((assignment) => !executionAssignmentDone(assignment)) ?? currentAssignments[0] ?? null;
     const key = executionStationKey(model.date, model.shift, station);
+    const completionRows = currentAssignments.map((assignment, index) => ({
+      assignment,
+      done: executionAssignmentDoneForStation(assignment, key, index, currentAssignments.length),
+    }));
+    const completedAssignmentIds = new Set(completionRows
+      .filter((row) => row.done)
+      .map((row) => row.assignment.id));
+    const completedCount = completionRows.filter((row) => row.done).length;
+    const remainingTaskCount = Math.max(0, currentAssignments.length - completedCount);
+    const nextAssignment = completionRows.find((row) => !row.done)?.assignment ?? currentAssignments[0] ?? null;
     const materials = executionStationMaterials(ctx, currentAssignments);
+    const needsAdditionalTaskMaterial = shiftTiming.remainingHours > 2 && remainingTaskCount === 1;
+    const needsAdditionalMaterial = Boolean(state.stationReplenishmentRecords[key])
+      || materials.some((material) => !material.ready)
+      || needsAdditionalTaskMaterial;
     const summary = {
       key,
       station,
       date: model.date,
       shift: model.shift,
+      remainingHours: shiftTiming.remainingHours,
       plan: model.plan,
       assignments: currentAssignments,
       allAssignments: stationAssignments,
       materials,
       completedCount,
+      completedAssignmentIds,
+      remainingTaskCount,
       totalCount: currentAssignments.length,
       nextAssignment,
       enabled: enabledStations.has(station),
       hasException: Boolean(state.stationExceptionRecords[key]) || currentAssignments.some(executionAssignmentHasException),
-      needsReplenishment: Boolean(state.stationReplenishmentRecords[key]) || materials.some((material) => !material.ready),
+      needsAdditionalTaskMaterial,
+      needsAdditionalMaterial,
     };
     summary.status = executionStationStatus(summary);
     return summary;
@@ -5535,7 +5613,7 @@ function selectedExecutionStationSummary(ctx, summaries = executionStationSummar
 }
 
 function executionStatusCounts(summaries) {
-  return ["采集中", "需补物料", "异常", "空闲", "未启用"].map((status) => ({
+  return ["采集中", "需添加物料", "异常", "空闲", "未启用"].map((status) => ({
     status,
     count: summaries.filter((summary) => summary.status === status).length,
   }));
@@ -5625,12 +5703,14 @@ function renderOpsLeadExecutionWorkbench(ctx) {
 
 function renderOpsLeadStationBoard(ctx, summaries) {
   const model = ensureExecutionFilters(ctx);
+  const timing = executionShiftTiming(model.date, model.shift);
   return `
     <article class="panel-card ops-station-panel">
       <div class="ops-station-board-head">
         <div>
           <h3>工位实时状态</h3>
           <small>${escapeHtml(model.plan?.title ?? "暂无已发布排期")}</small>
+          <span class="ops-shift-countdown">距离当前班次结束还有 <b>${formatExecutionRemainingHours(timing.remainingHours)}</b> 小时</span>
         </div>
         <div class="ops-execution-filters">
           <label>日期
@@ -5688,6 +5768,14 @@ function renderOpsLeadStationDetail(ctx, summary) {
   const nextTask = summary.nextAssignment ? taskById(summary.nextAssignment.taskId) : null;
   const note = state.stationExecutionNotes[summary.key] ?? "";
   const replenishmentOpen = state.stationReplenishmentDraft.key === summary.key;
+  const editScheduleButton = actionButton({
+    label: "编辑任务/排期",
+    action: "edit-station-schedule",
+    permission: "requestScheduleAdjustment",
+    className: summary.needsAdditionalTaskMaterial ? "ops-highlight-action" : "secondary",
+    attrs: { key: summary.key },
+    disabledReason: summary.assignments.length ? "" : "当前班次没有可编辑任务。",
+  });
   return `
     <aside class="panel-card ops-station-detail">
       <div class="material-panel-head">
@@ -5697,11 +5785,20 @@ function renderOpsLeadStationDetail(ctx, summary) {
         </div>
         <span class="${badgeClass(summary.status)}">${escapeHtml(summary.status)}</span>
       </div>
+      ${summary.needsAdditionalTaskMaterial ? `
+        <section class="ops-add-material-callout">
+          <strong>需添加物料</strong>
+          <p>该工位在此班次需要增加任务，请点击下方按钮编辑任务排期，并立即通知物料管理员准备好新添加的物料</p>
+          ${editScheduleButton}
+        </section>
+      ` : ""}
       <dl class="compact-dl">
         <div><dt>采集进度</dt><dd>${summary.completedCount}/${summary.totalCount}</dd></div>
         <div><dt>下一个任务</dt><dd>${escapeHtml(nextTask?.title ?? "暂无下一任务")}</dd></div>
         <div><dt>当前班次任务</dt><dd>${summary.totalCount}</dd></div>
+        <div><dt>剩余时间</dt><dd>${formatExecutionRemainingHours(summary.remainingHours)}小时</dd></div>
         <div><dt>需用物料</dt><dd>${summary.materials.length}</dd></div>
+        <div><dt>未采任务</dt><dd>${summary.remainingTaskCount}</dd></div>
       </dl>
       <section class="ops-station-detail-section">
         <h4>当前班次任务</h4>
@@ -5731,14 +5828,7 @@ function renderOpsLeadStationDetail(ctx, summary) {
           className: "secondary",
           attrs: { key: summary.key },
         })}
-        ${actionButton({
-          label: "编辑任务/排期",
-          action: "edit-station-schedule",
-          permission: "requestScheduleAdjustment",
-          className: "secondary",
-          attrs: { key: summary.key },
-          disabledReason: summary.assignments.length ? "" : "当前班次没有可编辑任务。",
-        })}
+        ${summary.needsAdditionalTaskMaterial ? "" : editScheduleButton}
       </div>
       ${replenishmentOpen ? renderStationReplenishmentForm(ctx, summary) : ""}
     </aside>
@@ -5750,7 +5840,7 @@ function renderExecutionStationTaskList(summary) {
     <div class="ops-station-task-list">
       ${summary.assignments.map((assignment) => {
         const task = taskById(assignment.taskId);
-        const done = executionAssignmentDone(assignment);
+        const done = summary.completedAssignmentIds?.has(assignment.id) ?? executionAssignmentDone(assignment);
         return `
           <div>
             <span class="${badgeClass(done ? "已采集" : "未采集")}">${done ? "已采集" : "未采集"}</span>

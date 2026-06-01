@@ -5449,8 +5449,27 @@ main {
 }
 
 .ops-station-board-head small {
+  display: block;
   color: var(--muted);
   font-weight: 750;
+}
+
+.ops-shift-countdown {
+  display: inline-flex;
+  gap: 4px;
+  align-items: baseline;
+  max-width: 100%;
+  margin-top: 4px;
+  color: #4d5a6d;
+  font-size: 12px;
+  font-weight: 850;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.ops-shift-countdown b {
+  color: #1f6c4f;
+  font-size: 14px;
 }
 
 .ops-execution-filters {
@@ -5486,18 +5505,19 @@ main {
 
 .ops-station-status-strip span {
   display: flex;
-  gap: 6px;
+  gap: 5px;
   align-items: center;
   justify-content: center;
   min-width: 0;
   min-height: 30px;
-  padding: 5px 7px;
+  padding: 5px 6px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: #fff;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 850;
+  white-space: nowrap;
 }
 
 .ops-station-status-strip b {
@@ -5600,7 +5620,7 @@ main {
   flex: 0 0 auto;
   justify-self: end;
   min-width: 0;
-  max-width: 46px;
+  max-width: 58px;
   padding: 3px 4px;
   justify-content: center;
   font-size: 9px;
@@ -5627,7 +5647,7 @@ main {
 }
 
 .ops-station-detail .compact-dl {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .ops-station-detail .compact-dl dt {
@@ -5648,6 +5668,45 @@ main {
 .ops-station-detail-section h4 {
   margin: 0;
   font-size: 13px;
+}
+
+.ops-add-material-callout {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #f1be73;
+  border-radius: 8px;
+  background: #fff8ea;
+}
+
+.ops-add-material-callout strong {
+  color: #9a4b0d;
+  font-size: 13px;
+}
+
+.ops-add-material-callout p {
+  margin: 0;
+  color: #7a4a10;
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.ops-add-material-callout .ops-highlight-action {
+  justify-self: start;
+}
+
+button.ops-highlight-action {
+  border-color: #dd7a17;
+  background: #dd7a17;
+  color: #fff;
+  box-shadow: 0 8px 18px rgba(221, 122, 23, 0.22);
+}
+
+button.ops-highlight-action:hover {
+  border-color: #bc6210;
+  background: #bc6210;
 }
 
 .ops-station-task-list,
@@ -6868,7 +6927,7 @@ th {
 
   .ops-station-grid {
     grid-template-columns: repeat(5, minmax(104px, 1fr));
-    gap: 7px;
+    gap: 5px;
   }
 
   .ops-execution-filters {
@@ -6880,27 +6939,36 @@ th {
   }
 
   .ops-station-status-strip {
-    margin-bottom: 8px;
+    margin-bottom: 6px;
   }
 
   .ops-station-status-strip span {
-    min-height: 28px;
-    padding: 4px 6px;
-    font-size: 11px;
+    min-height: 24px;
+    padding: 3px 5px;
+    font-size: 10px;
   }
 
-  .ops-station-card {
-    gap: 4px;
-    height: 98px;
-    padding: 6px;
-  }
-
-  .ops-station-card strong {
+  .ops-station-status-strip b {
     font-size: 13px;
   }
 
+  .ops-station-card {
+    gap: 3px;
+    height: 78px;
+    padding: 5px;
+  }
+
+  .ops-station-card strong {
+    font-size: 12px;
+  }
+
+  .ops-station-card small {
+    font-size: 10px;
+  }
+
   .ops-station-card b {
-    font-size: 11px;
+    font-size: 10px;
+    line-height: 1.25;
   }
 
   .batch-side-panel {
@@ -7081,7 +7149,7 @@ th {
 
   .ops-station-grid {
     grid-template-columns: repeat(5, minmax(104px, 1fr));
-    gap: 7px;
+    gap: 5px;
   }
 
   .ops-station-board-head {
@@ -7097,27 +7165,36 @@ th {
   }
 
   .ops-station-status-strip {
-    margin-bottom: 8px;
+    margin-bottom: 6px;
   }
 
   .ops-station-status-strip span {
-    min-height: 28px;
-    padding: 4px 6px;
-    font-size: 11px;
+    min-height: 24px;
+    padding: 3px 5px;
+    font-size: 10px;
   }
 
-  .ops-station-card {
-    gap: 4px;
-    height: 98px;
-    padding: 6px;
-  }
-
-  .ops-station-card strong {
+  .ops-station-status-strip b {
     font-size: 13px;
   }
 
+  .ops-station-card {
+    gap: 3px;
+    height: 78px;
+    padding: 5px;
+  }
+
+  .ops-station-card strong {
+    font-size: 12px;
+  }
+
+  .ops-station-card small {
+    font-size: 10px;
+  }
+
   .ops-station-card b {
-    font-size: 11px;
+    font-size: 10px;
+    line-height: 1.25;
   }
 
   .material-counts {
