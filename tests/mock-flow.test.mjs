@@ -492,6 +492,8 @@ test("material center uses ledger, purchase requests, inbound photos, and confli
   const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
   const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
   const stationCellBlock = source.slice(source.indexOf("function renderMaterialStationInventoryCell"), source.indexOf("function renderMaterialStationFilters"));
+  const stationFiltersBlock = source.slice(source.indexOf("function renderMaterialStationFilters"), source.indexOf("function renderMaterialStationCalendar"));
+  const stationListRowBlock = source.slice(source.indexOf("function renderMaterialStationListRow"), source.indexOf("function renderMaterialStationList("));
 
   assert.match(source, /function renderMaterials/);
   assert.match(source, /\{ id: "materials", name: "物料台账" \}/);
@@ -510,20 +512,18 @@ test("material center uses ledger, purchase requests, inbound photos, and confli
   assert.match(source, /function materialStationParsedMaterialItems/);
   assert.match(source, /function materialStationVirtualMaterial/);
   assert.match(source, /materialStationView: "station"/);
-  assert.match(source, /materialStationStatusFilter: "all"/);
-  assert.match(source, /materialStationSort: "status"/);
   assert.match(source, /data-action="material-station-date"/);
   assert.match(source, /data-action="material-station-view"/);
-  assert.match(source, /data-action="material-station-filter"/);
   assert.match(source, /工位视图/);
   assert.match(source, /列表视图/);
-  assert.match(source, /状态优先/);
-  assert.match(source, /缺口优先/);
   assert.match(source, /对应工位/);
   assert.match(source, /物料未建档/);
   assert.match(source, /materialStationParsedMaterialItems\(excelRow\.materialList\)/);
   assert.match(source, /来自 final_2000_tasks_v2/);
   assert.doesNotMatch(stationCellBlock, /taskTitles/);
+  assert.doesNotMatch(stationFiltersBlock, /状态 \/ 排序/);
+  assert.doesNotMatch(stationFiltersBlock, /data-action="material-station-filter"/);
+  assert.doesNotMatch(stationListRowBlock, /row\.specification/);
   assert.match(source, /material-ledger-scroll/);
   assert.match(source, /material-image-thumb/);
   assert.match(source, /materialPurchaseRequests/);

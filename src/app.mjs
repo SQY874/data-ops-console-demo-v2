@@ -491,8 +491,6 @@ const state = {
   materialLedgerBindingFilter: "all",
   materialStationDate: "",
   materialStationView: "station",
-  materialStationStatusFilter: "all",
-  materialStationSort: "status",
   materialPurchaseRequests: structuredClone(materialPurchaseRequestSeeds),
   materialInboundDraft: {
     materialName: "",
@@ -6814,20 +6812,6 @@ const materialStationViewOptions = [
   { value: "list", label: "列表视图" },
 ];
 
-const materialStationStatusOptions = [
-  { value: "all", label: "全部状态" },
-  { value: "需补充", label: "需补充" },
-  { value: "可用", label: "可用" },
-  { value: "物料未建档", label: "物料未建档" },
-];
-
-const materialStationSortOptions = [
-  { value: "status", label: "状态优先" },
-  { value: "station", label: "工位优先" },
-  { value: "shortage", label: "缺口优先" },
-  { value: "name", label: "物料名" },
-];
-
 function activeMaterialStationDate(ctx) {
   const dates = materialStationDateOptions(ctx);
   if (dates.includes(state.materialStationDate)) return state.materialStationDate;
@@ -6952,7 +6936,7 @@ function materialStationStatusScore(row) {
   }[row.statusLabel] ?? 0;
 }
 
-function materialStationRowCompare(a, b, sort = state.materialStationSort) {
+function materialStationRowCompare(a, b, sort = "status") {
   const stationCompare = a.station.localeCompare(b.station, "zh-Hans-CN")
     || scheduleShifts.indexOf(a.shift) - scheduleShifts.indexOf(b.shift);
   const statusCompare = materialStationStatusScore(b) - materialStationStatusScore(a)
@@ -7017,14 +7001,13 @@ function materialStationDailyRows(ctx, assignments) {
     .sort((a, b) => materialStationRowCompare(a, b));
 }
 
-function materialStationVisibleRows(rows, model, selectedDate, { applyStatus = true } = {}) {
+function materialStationVisibleRows(rows, model, selectedDate) {
   const activeStations = new Set(activeScheduleCalendarStations(model));
   const activeShifts = new Set(activeScheduleCalendarShifts());
   return rows
     .filter((row) => row.date === selectedDate)
     .filter((row) => activeStations.has(row.station))
     .filter((row) => activeShifts.has(row.shift))
-    .filter((row) => !applyStatus || state.materialStationStatusFilter === "all" || row.statusLabel === state.materialStationStatusFilter)
     .sort((a, b) => materialStationRowCompare(a, b));
 }
 
@@ -7115,21 +7098,6 @@ function renderMaterialStationFilters(ctx, model, selectedDate) {
               `).join("")}
             </div>
           </fieldset>
-          <fieldset class="schedule-filter-group material-station-control-group">
-            <legend>状态 / 排序</legend>
-            <div class="material-station-select-controls">
-              <label>状态
-                <select data-action="material-station-filter" data-field="materialStationStatusFilter">
-                  ${selectOptions(materialStationStatusOptions, state.materialStationStatusFilter)}
-                </select>
-              </label>
-              <label>排序
-                <select data-action="material-station-filter" data-field="materialStationSort">
-                  ${selectOptions(materialStationSortOptions, state.materialStationSort)}
-                </select>
-              </label>
-            </div>
-          </fieldset>
         </div>
       </div>
     </div>
@@ -7176,7 +7144,6 @@ function renderMaterialStationListRow(row) {
       <td>
         <div class="material-ledger-main">
           <strong>${escapeHtml(row.name)}</strong>
-          <small>${escapeHtml(row.materialId)} · ${escapeHtml(row.specification || "来自每日盘点")}</small>
         </div>
       </td>
       <td><span class="${badgeClass(row.statusLabel)}">${escapeHtml(row.statusLabel)}</span></td>
@@ -10608,11 +10575,6 @@ app.addEventListener("change", (event) => {
   }
   if (target?.dataset?.action === "material-station-view") {
     state.materialStationView = target.value;
-    renderPreservingMainScroll();
-    return;
-  }
-  if (target?.dataset?.action === "material-station-filter") {
-    state[target.dataset.field] = target.value;
     renderPreservingMainScroll();
     return;
   }
