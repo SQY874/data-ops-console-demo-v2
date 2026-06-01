@@ -827,7 +827,10 @@ function actionButton({ label, action, permission, className = "", attrs = {}, d
   const disabledAttrs = disabled ? ` disabled aria-disabled="true" title="${escapeAttr(disabledTitle)}"` : "";
   const permissionAttr = permission ? ` data-permission="${escapeAttr(permission)}"` : "";
   const extraAttrs = dataAttrs(attrs);
-  return `<button class="${classes}" data-action="${escapeAttr(action)}"${permissionAttr}${extraAttrs ? ` ${extraAttrs}` : ""}${disabledAttrs}>${label}</button>${disabled && disabledTitle ? `<small class="action-reason">${escapeHtml(disabledTitle)}</small>` : ""}`;
+  const actionReason = disabled && disabledTitle && currentProject().id !== "vn-tabletop"
+    ? `<small class="action-reason">${escapeHtml(disabledTitle)}</small>`
+    : "";
+  return `<button class="${classes}" data-action="${escapeAttr(action)}"${permissionAttr}${extraAttrs ? ` ${extraAttrs}` : ""}${disabledAttrs}>${label}</button>${actionReason}`;
 }
 
 function byProject(items) {
@@ -2132,11 +2135,9 @@ function renderTaskManagementHome(ctx) {
       <div class="task-entry-grid">
         <button class="task-entry-button" data-action="set-task-management-page" data-page="single">
           <span>单个任务录入</span>
-          <small>填写任务 ID、名称、描述、物料和可选 SOP。</small>
         </button>
         <button class="task-entry-button" data-action="set-task-management-page" data-page="batch">
           <span>批量任务导入</span>
-          <small>上传任务表后预览抽取结果、物料匹配和异常行，确认后批量创建任务。</small>
         </button>
       </div>
       ${renderTaskPoolLedger()}
@@ -2197,7 +2198,6 @@ function renderBatchTaskImportPage(ctx) {
       <label class="upload-dropzone batch-import-dropzone" data-dropzone="batch-task-import">
         <input type="file" accept=".xlsx,.xls,.csv" data-action="task-import-input" />
         <span>拖拽 Excel 文件到这里，或点击选择文件</span>
-        <small>${state.taskImportFileName ? `当前文件：${escapeHtml(state.taskImportFileName)}` : "支持 .xlsx / .xls / .csv；批量导入必填：任务 ID、任务名称、任务描述、物料；目标有效时长默认 0.5h。"}</small>
       </label>
       <div class="batch-import-layout">
         <article class="batch-preview-panel" data-batch-preview-panel tabindex="0">
@@ -2207,7 +2207,7 @@ function renderBatchTaskImportPage(ctx) {
               <h4>任务明细</h4>
             </div>
             <div class="batch-import-context" aria-label="导入概览">
-              <div><span>导入文件</span><strong>${escapeHtml(state.taskImportFileName || "mock/任务.xlsx")}</strong></div>
+              <div><span>导入文件</span><strong>${escapeHtml(state.taskImportFileName || "未选择文件")}</strong></div>
               <div><span>任务明细</span><strong>${totalTaskRows}</strong></div>
               <div><span>当前 Sheet</span><strong>${escapeHtml(selectedSheet?.name ?? "未选择")} · ${selectedSheet?.rows ?? 0} 行</strong></div>
               <div><span>当前筛选</span><strong>${rows.length} / ${sheetRows.length} 行</strong></div>
@@ -2238,7 +2238,6 @@ function renderBatchTaskImportPage(ctx) {
           <article class="batch-sheet-panel">
             <div class="task-subhead">
               <strong>Sheet 识别</strong>
-              <small>任务总表只做统计核对</small>
             </div>
             <div class="batch-sheet-list">
               ${taskWorkbookImportSheets.map((sheet) => renderBatchSheetCard(sheet)).join("")}
@@ -4958,7 +4957,6 @@ function renderVnScheduleDispatch(ctx) {
         </div>
         <div class="schedule-publish-state">
           <span class="${badgeClass(publishStatus)}">${escapeHtml(publishStatus)}</span>
-          <small>保存 revision ${plan.savedRevision ?? 0} / 已发布 revision ${plan.publishedRevision ?? 0}</small>
         </div>
         <div class="action-row">
           ${actionButton({ label: "编辑计划", action: "edit-schedule-plan", permission: "editSchedule", className: "secondary", attrs: { id: plan.id } })}
@@ -4980,7 +4978,6 @@ function renderVnScheduleDispatch(ctx) {
       <section class="schedule-calendar-panel">
         <div class="schedule-section-head">
           <strong>保存后的日历视图</strong>
-          <small>先筛选工位和班次，再按工位横向展开，降低单屏信息密度。</small>
         </div>
         ${renderScheduleCalendarFilters(savedModel)}
         ${renderVnScheduleCalendar(savedModel, ctx, { compact: true })}
@@ -5269,7 +5266,6 @@ function renderOpsLeadScheduleDispatch(ctx, plan) {
       <section class="schedule-calendar-panel">
         <div class="schedule-section-head">
           <strong>已发布日历视图</strong>
-          <small>先筛选工位和班次，再按工位横向展开；点击任务卡后在下方查看单任务调整影响。</small>
         </div>
         ${renderScheduleCalendarFilters(savedModel)}
         ${renderVnScheduleCalendar(savedModel, ctx, { compact: true, selectable: true })}
@@ -5286,7 +5282,6 @@ function renderOpsLeadScheduleDispatch(ctx, plan) {
             <div><dt>目标小时</dt><dd>${formatHours(selected.plannedEffectiveHours)}h</dd></div>
             <div><dt>涉及物料</dt><dd>${escapeHtml(impactedMaterials)}</dd></div>
           </dl>
-          <p class="gate-note">运营组长只能提交单个任务的拖拽、添加或删除调整；系统需要检查物料补发、退回、换料或缺料影响，并保留调整原因。</p>
           <div class="action-row">
             ${actionButton({ label: "进入编辑排期处理", action: "edit-ops-schedule", permission: "requestScheduleAdjustment", className: "secondary", attrs: { id: plan.id } })}
           </div>
@@ -6490,6 +6485,7 @@ function renderMaterialInboundPanel(ctx) {
   const draft = state.materialInboundDraft;
   const matches = materialInboundMatches(ctx);
   const selectedRequest = state.materialPurchaseRequests.find((request) => request.id === draft.purchaseRequestId);
+  const showInboundHelp = !isVnTabletopProject(ctx);
   return `
     <article class="panel-card material-inbound-panel">
       <div class="material-panel-head">
@@ -6534,7 +6530,7 @@ function renderMaterialInboundPanel(ctx) {
         <div class="material-photo-uploader" data-dropzone="material-inbound-photo">
           <div>
             <strong>入库照片</strong>
-            <small>手机端可直接调用相机，也可上传电脑本地文件或手机相册照片。</small>
+            ${showInboundHelp ? "<small>手机端可直接调用相机，也可上传电脑本地文件或手机相册照片。</small>" : ""}
           </div>
           <div class="material-photo-actions">
             <label class="material-photo-button">
@@ -6546,7 +6542,7 @@ function renderMaterialInboundPanel(ctx) {
               <span>上传照片或文件</span>
             </label>
           </div>
-          <small>${state.materialInboundPhotos.length ? `已选择 ${state.materialInboundPhotos.length} 张，可继续补充。` : "可拖拽图片到这里，或使用上方按钮选择照片。"}</small>
+          ${showInboundHelp ? `<small>${state.materialInboundPhotos.length ? `已选择 ${state.materialInboundPhotos.length} 张，可继续补充。` : "可拖拽图片到这里，或使用上方按钮选择照片。"}</small>` : ""}
         </div>
         ${state.materialInboundPhotos.length ? `
           <div class="uploaded-files">
@@ -6566,12 +6562,13 @@ function renderMaterialInboundHistory(ctx) {
   const records = state.materialInboundRecords
     .filter((record) => record.projectId === ctx.project.id)
     .slice(0, 8);
+  const showInboundHelp = !isVnTabletopProject(ctx);
   return `
     <article class="panel-card material-history-panel">
       <div class="material-panel-head">
         <div>
           <h3>入库记录</h3>
-          <small>入库是事件留痕，不作为物料主状态。</small>
+          ${showInboundHelp ? "<small>入库是事件留痕，不作为物料主状态。</small>" : ""}
         </div>
         <span class="${badgeClass("已通过")}">${records.length} 条</span>
       </div>
@@ -7695,9 +7692,7 @@ function renderLightweightIssueIntake(ctx) {
       <div class="issue-panel-head">
         <div>
           <h3>VN 轻量问题登记</h3>
-          <small>系统自动带出上下文；登记人只补分类、说明、图片/证据和处理人。</small>
         </div>
-        <span class="badge warning">P2 轻量能力</span>
       </div>
       <div class="issue-auto-context">
         ${lightweightContextRows(ctx).map(([label, value]) => `
@@ -7723,7 +7718,6 @@ function renderLightweightIssueIntake(ctx) {
       </div>
       <div class="issue-light-note">
         <strong>飞书通知只提醒责任人</strong>
-        <small>不阻塞 VN 主链路，也不在当前版本重建复杂问题流转。</small>
       </div>
       <div class="action-row">
         ${actionButton({
@@ -7742,7 +7736,6 @@ function renderLightweightRoutingPanel() {
   return `
     <article class="panel-card issue-route-panel">
       <h3>粗路由</h3>
-      <small>只做责任方向提示，复杂流转后置。</small>
       <div class="issue-route-grid">
         ${lightweightIssueCategories.map((type) => {
           const route = lightweightIssueRoutes[type];
@@ -8130,12 +8123,15 @@ function renderSubmittedIssuePanel(ctx) {
     ?? submittedIssues.find((issue) => issue.id === state.selectedBoardIssueId)
     ?? submittedIssues[0];
   const selectedId = selected?.id ?? "";
+  const submittedHint = isVnTabletopProject(ctx)
+    ? ""
+    : `<small>${escapeHtml(copy.submittedHint)} 概览卡只保留名称、状态、提交人和提交时间；右侧复用问题详情卡片。</small>`;
   return `
     <section class="panel-card issue-submitted-panel">
       <div class="issue-panel-head">
         <div>
           <h3>已提交问题</h3>
-          <small>${escapeHtml(copy.submittedHint)} 概览卡只保留名称、状态、提交人和提交时间；右侧复用问题详情卡片。</small>
+          ${submittedHint}
         </div>
         <span class="badge">${submittedIssues.length} 个问题</span>
       </div>
@@ -8219,9 +8215,7 @@ function renderLightweightIssues(ctx) {
       <article class="panel-card issue-brief-panel">
         <div>
           <h3>VN/Tabletop 问题处理</h3>
-          <small>当前版本按文档收口为轻量登记和粗路由：先暴露风险、提醒责任人，不把复杂流转做进 P0 主线。</small>
         </div>
-        <span class="badge">飞书通知后置集成</span>
       </article>
       <div class="issue-kpis light">
         ${[
@@ -8242,7 +8236,6 @@ function renderLightweightIssues(ctx) {
         <div class="issue-panel-head">
           <div>
             <h3>VN 开放问题</h3>
-            <small>只保留自动上下文、证据、处理人和提醒记录。</small>
           </div>
           <span class="${badgeClass(openIssues.length ? "待分派" : "已关闭")}">${openIssues.length} 个开放</span>
         </div>
