@@ -451,6 +451,37 @@ const state = {
   selectedBoardIssueId: "",
   selectedSubmittedIssueId: "",
   selectedExecutionDispatchId: "",
+  executionDate: "",
+  executionShift: "白班",
+  selectedExecutionStation: "",
+  stationExceptionConfirm: null,
+  stationExceptionRecords: {
+    "2026-05-22__白班__工位 03": {
+      station: "工位 03",
+      date: "2026-05-22",
+      shift: "白班",
+      at: "演示数据",
+    },
+  },
+  stationReplenishmentDraft: {
+    key: "",
+    station: "",
+    date: "",
+    shift: "",
+    query: "",
+    note: "",
+    materialSelections: [],
+    submitted: false,
+  },
+  stationReplenishmentRecords: {
+    "2026-05-22__白班__工位 05": {
+      station: "工位 05",
+      date: "2026-05-22",
+      shift: "白班",
+      materialNames: ["蓝色按压瓶", "浅色小方巾"],
+      at: "演示数据",
+    },
+  },
   materialReceiptStatus: {},
   stationExecutionNotes: {},
   selectedMaterialId: "mat-vn-001",
@@ -541,6 +572,10 @@ const excelScheduleTaskPrefix = "excel-task-";
 const vnScheduleStationCount = 20;
 const vnScheduleMinTasksPerCell = 4;
 const vnScheduleMaxTasksPerCell = 8;
+const vnExecutionMockCurrentDate = "2026-05-22";
+const vnExecutionMockCurrentShift = "白班";
+const vnExecutionMockIdleStations = new Set(["工位 19"]);
+const vnExecutionMockDisabledStations = new Set(["工位 20"]);
 const excelScheduleDemoTaskOverrides = {
   "30001": {
     materialMatchStatus: "未匹配",
@@ -613,12 +648,34 @@ function taskTitle(taskId) {
   return taskById(taskId)?.title ?? taskId;
 }
 
+function excelMockMaterialLinksForTask(row, taskId) {
+  const index = excelTaskRowIndex(row.id);
+  const readyMaterialPairs = [
+    ["mat-vn-002", "mat-vn-003"],
+    ["mat-vn-003", "mat-vn-005"],
+    ["mat-vn-005", "mat-vn-002"],
+    ["mat-vn-002", "mat-vn-005"],
+  ];
+  const materialIds = readyMaterialPairs[index % readyMaterialPairs.length];
+  return materialIds.map((materialId, materialIndex) => ({
+    materialId,
+    requiredQuantity: materialIndex + 1,
+    quantityPer100: 18 + ((index + materialIndex) % 4) * 6,
+    lossFactor: materialIndex ? 1.15 : 1.05,
+  })).concat(index % 9 === 0 ? [{
+    materialId: "mat-vn-003",
+    requiredQuantity: 2,
+    quantityPer100: 30,
+    lossFactor: 1.2,
+  }] : []);
+}
+
 function taskMaterialLinksForTask(taskId) {
   const links = taskMaterialLinks.filter((link) => link.taskId === taskId);
   if (links.length) return links;
   const row = excelTaskRowByTaskId(taskId);
   if (!row) return [];
-  return (excelScheduleDemoMaterialLinks[row.id] ?? [{ materialId: "mat-vn-002", quantityPer100: 24, lossFactor: 1.05 }])
+  return (excelScheduleDemoMaterialLinks[row.id] ?? excelMockMaterialLinksForTask(row, taskId))
     .map((link, index) => ({
       id: `bind-${taskId}-${index + 1}`,
       taskId,
@@ -992,9 +1049,16 @@ function vnScheduleMockAssignments(plan, baseCount = 0, existingAssignments = []
     scheduleShifts.forEach((shift) => {
       stations.forEach((station) => {
         const cellKey = `${date}__${shift}__${station}`;
+        if (vnExecutionMockDisabledStations.has(station)) {
+          cellIndex += 1;
+          return;
+        }
         const targetCount = vnScheduleMockTaskCountForCell(cellIndex);
+        const currentShiftIdle = date === vnExecutionMockCurrentDate
+          && shift === vnExecutionMockCurrentShift
+          && vnExecutionMockIdleStations.has(station);
         const addCount = Math.max(0, targetCount - (existingCountByCell.get(cellKey) ?? 0));
-        Array.from({ length: addCount }).forEach((_, slotIndex) => {
+        Array.from({ length: currentShiftIdle ? 0 : addCount }).forEach((_, slotIndex) => {
           const row = rows[rowIndex % rows.length];
           const task = excelTaskToScheduleTask(row);
           const index = baseCount + assignments.length;
@@ -5327,116 +5391,298 @@ function stationExecutionStatus(dispatch) {
   return "待开始";
 }
 
-function selectedExecutionDispatch(ctx, activeDispatches = activeExecutionDispatches(ctx)) {
-  const selected = activeDispatches.find((dispatch) => dispatch.id === state.selectedExecutionDispatchId) ?? activeDispatches[0] ?? null;
-  if (selected && state.selectedExecutionDispatchId !== selected.id) state.selectedExecutionDispatchId = selected.id;
+function executionStationKey(date, shift, station) {
+  return [date, shift, station].join("__");
+}
+
+function executionStationParts(key = "") {
+  const [date = "", shift = "", station = ""] = String(key).split("__");
+  return { date, shift, station };
+}
+
+function ensureExecutionFilters(ctx) {
+  const plan = primarySchedulePlan(ctx);
+  const dates = plan ? scheduleDatesForPlan(plan) : [];
+  if (!dates.includes(state.executionDate)) state.executionDate = dates[0] ?? "";
+  if (!scheduleShifts.includes(state.executionShift)) state.executionShift = "白班";
+  const stations = vnScheduleStations();
+  if (!stations.includes(state.selectedExecutionStation)) state.selectedExecutionStation = stations[0] ?? "";
+  return {
+    plan,
+    dates,
+    stations,
+    date: state.executionDate,
+    shift: state.executionShift,
+    assignments: plan ? scheduleAssignmentsForPlan(plan) : [],
+  };
+}
+
+function assignmentDispatch(assignment) {
+  return state.taskDispatches.find((dispatch) => (
+    dispatch.projectId === state.projectId
+    && dispatch.taskId === assignment.taskId
+    && (!dispatch.assignee || dispatch.assignee === assignment.station)
+    && !["待生成", "已取消", "已过期"].includes(dispatch.status)
+  )) ?? null;
+}
+
+function executionAssignmentDone(assignment) {
+  const dispatch = assignmentDispatch(assignment);
+  if (dispatch?.status === "已提交") return true;
+  const task = taskById(assignment.taskId);
+  return ["已采集", "已提交", "结果已回流"].includes(task?.collectionStatus)
+    || ["已采集", "已提交", "结果已回流"].includes(task?.status);
+}
+
+function executionAssignmentHasException(assignment) {
+  return assignmentDispatch(assignment)?.status === "异常";
+}
+
+function executionStationMaterials(ctx, assignments) {
+  const rows = new Map();
+  assignments.forEach((assignment) => {
+    taskMaterialLinksForTask(assignment.taskId).forEach((link) => {
+      const material = ctx.projectMaterials.find((item) => item.id === link.materialId);
+      const key = material?.id ?? link.materialId;
+      const existing = rows.get(key) ?? {
+        id: key,
+        material,
+        name: material?.name ?? link.materialId,
+        unit: material?.unit ?? "件",
+        requiredQuantity: 0,
+        availableQuantity: materialAvailableQuantity(material),
+        ready: Boolean(material) && materialRisk(material) === "clear",
+        taskIds: [],
+      };
+      existing.requiredQuantity += Math.max(1, Number.parseInt(link.requiredQuantity ?? link.quantityPer100 ?? 1, 10) || 1);
+      existing.availableQuantity = materialAvailableQuantity(material);
+      existing.ready = existing.ready && Boolean(material) && materialRisk(material) === "clear";
+      if (!existing.taskIds.includes(assignment.taskId)) existing.taskIds.push(assignment.taskId);
+      rows.set(key, existing);
+    });
+  });
+  return [...rows.values()].sort((a, b) => Number(a.ready) - Number(b.ready) || a.name.localeCompare(b.name, "zh-Hans-CN"));
+}
+
+function executionStationStatus(summary) {
+  if (summary.hasException) return "异常";
+  if (summary.needsReplenishment) return "需补物料";
+  if (!summary.totalCount) return summary.enabled ? "空闲" : "未启用";
+  return "采集中";
+}
+
+function executionStationStatusClass(status) {
+  return {
+    采集中: "status-collecting",
+    空闲: "status-idle",
+    异常: "status-exception",
+    未启用: "status-disabled",
+    需补物料: "status-replenishment",
+  }[status] ?? "status-disabled";
+}
+
+function executionStationSummaries(ctx) {
+  const model = ensureExecutionFilters(ctx);
+  const enabledStations = new Set(model.assignments.map((assignment) => assignment.station));
+  return model.stations.map((station) => {
+    const stationAssignments = model.assignments
+      .filter((assignment) => assignment.station === station)
+      .sort((a, b) => a.date.localeCompare(b.date) || scheduleShifts.indexOf(a.shift) - scheduleShifts.indexOf(b.shift) || a.order - b.order);
+    const currentAssignments = stationAssignments
+      .filter((assignment) => assignment.date === model.date && assignment.shift === model.shift)
+      .sort((a, b) => a.order - b.order);
+    const completedCount = currentAssignments.filter(executionAssignmentDone).length;
+    const nextAssignment = currentAssignments.find((assignment) => !executionAssignmentDone(assignment)) ?? currentAssignments[0] ?? null;
+    const key = executionStationKey(model.date, model.shift, station);
+    const materials = executionStationMaterials(ctx, currentAssignments);
+    const summary = {
+      key,
+      station,
+      date: model.date,
+      shift: model.shift,
+      plan: model.plan,
+      assignments: currentAssignments,
+      allAssignments: stationAssignments,
+      materials,
+      completedCount,
+      totalCount: currentAssignments.length,
+      nextAssignment,
+      enabled: enabledStations.has(station),
+      hasException: Boolean(state.stationExceptionRecords[key]) || currentAssignments.some(executionAssignmentHasException),
+      needsReplenishment: Boolean(state.stationReplenishmentRecords[key]) || materials.some((material) => !material.ready),
+    };
+    summary.status = executionStationStatus(summary);
+    return summary;
+  });
+}
+
+function executionStationSummaryByKey(ctx, key) {
+  const parts = executionStationParts(key);
+  const previous = {
+    date: state.executionDate,
+    shift: state.executionShift,
+    station: state.selectedExecutionStation,
+  };
+  state.executionDate = parts.date || previous.date;
+  state.executionShift = parts.shift || previous.shift;
+  state.selectedExecutionStation = parts.station || previous.station;
+  const summary = executionStationSummaries(ctx).find((item) => item.key === key) ?? null;
+  state.executionDate = previous.date;
+  state.executionShift = previous.shift;
+  state.selectedExecutionStation = previous.station;
+  return summary;
+}
+
+function selectedExecutionStationSummary(ctx, summaries = executionStationSummaries(ctx)) {
+  const selected = summaries.find((summary) => summary.station === state.selectedExecutionStation) ?? summaries[0] ?? null;
+  if (selected && state.selectedExecutionStation !== selected.station) state.selectedExecutionStation = selected.station;
   return selected;
 }
 
+function executionStatusCounts(summaries) {
+  return ["采集中", "需补物料", "异常", "空闲", "未启用"].map((status) => ({
+    status,
+    count: summaries.filter((summary) => summary.status === status).length,
+  }));
+}
+
+function defaultStationReplenishmentDraft(summary = null) {
+  return {
+    key: summary?.key ?? "",
+    station: summary?.station ?? "",
+    date: summary?.date ?? "",
+    shift: summary?.shift ?? "",
+    query: "",
+    note: "",
+    materialSelections: [],
+    submitted: false,
+  };
+}
+
+function stationReplenishmentSelections(draft = state.stationReplenishmentDraft) {
+  if (!Array.isArray(draft.materialSelections)) draft.materialSelections = [];
+  return draft.materialSelections;
+}
+
+function stationReplenishmentErrors(draft = state.stationReplenishmentDraft) {
+  const selections = stationReplenishmentSelections(draft);
+  const invalidQuantity = selections.some((selection) => {
+    const value = Number.parseInt(selection.quantity, 10);
+    return !Number.isFinite(value) || value <= 0;
+  });
+  return {
+    materialId: selections.length ? "" : "请选择已有物料或创建新物料需求",
+    requestedMaterialName: selections.some((selection) => selection.type === "new" && !selection.name.trim()) ? "请填写需求物料名称" : "",
+    requestedMaterialQuantity: invalidQuantity ? "请填写大于 0 的补料数量" : "",
+    materialNeededBy: selections.some((selection) => selection.type === "new" && !selection.neededBy) ? "请填写需要入库时间" : "",
+  };
+}
+
+function stationReplenishmentFieldError(errors, field) {
+  return state.stationReplenishmentDraft.submitted && errors[field] ? `<small class="field-error">${escapeHtml(errors[field])}</small>` : "";
+}
+
+function updateStationReplenishmentSelection(key, field, value) {
+  const selection = stationReplenishmentSelections().find((item) => item.key === key);
+  if (selection) selection[field] = value;
+}
+
+function stationReplenishmentSearchResults(ctx) {
+  const query = state.stationReplenishmentDraft.query.trim().toLowerCase();
+  const selectedMaterialIds = new Set(stationReplenishmentSelections()
+    .filter((selection) => selection.type === "existing")
+    .map((selection) => selection.materialId));
+  return ctx.projectMaterials
+    .filter((material) => {
+      if (!query || selectedMaterialIds.has(material.id)) return false;
+      return [material.id, material.name, material.specification, material.reuseRule]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(query));
+    })
+    .sort((a, b) => {
+      const readyWeight = (material) => materialRisk(material) === "clear" ? 1 : 0;
+      return readyWeight(b) - readyWeight(a) || a.name.localeCompare(b.name, "zh-Hans-CN");
+    })
+    .slice(0, 8);
+}
+
+function stationReplenishmentHasExactMatch(ctx, query = state.stationReplenishmentDraft.query) {
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return true;
+  return ctx.projectMaterials.some((material) => [material.id, material.name]
+    .filter(Boolean)
+    .some((value) => String(value).trim().toLowerCase() === normalized));
+}
+
 function renderOpsLeadExecutionWorkbench(ctx) {
-  const activeDispatches = activeExecutionDispatches(ctx);
-  const selected = selectedExecutionDispatch(ctx, activeDispatches);
-  const activeOrders = ctx.projectOrders.filter((order) => ["已发布", "已下发", "采集中"].includes(order.status));
-  const issueCount = ctx.openIssues.filter((issue) => ["现场执行问题", "现场问题", "物料问题"].includes(issue.type) && issue.status !== "已关闭").length;
-  const receiptExceptions = activeDispatches.filter((dispatch) => ["缺料", "接收异常"].includes(materialReceiptStatus(dispatch))).length;
+  const summaries = executionStationSummaries(ctx);
+  const selected = selectedExecutionStationSummary(ctx, summaries);
   return `
     <div class="ops-execution-page">
-      <section class="ops-execution-hero panel-card">
-        <div>
-          <span class="section-kicker">运营组长工作台</span>
-          <h3>现场执行</h3>
-          <p>接收已发布工单，确认工位物料，跟踪每个工位当前任务、采集状态、报错和补料请求。</p>
-        </div>
-        <div class="action-row">
-          ${actionButton({ label: "上报现场问题", action: "create-issue", permission: "reportIssue", attrs: { type: "现场问题" } })}
-          <button class="secondary" data-action="jump" data-module="schedule-dispatch">查看已发布排期</button>
-        </div>
-      </section>
-      <section class="ops-execution-kpis">
-        ${metricCard("已发布工单", activeOrders.length, "可接收和组织执行")}
-        ${metricCard("工位任务", activeDispatches.length, "派工到具体工位")}
-        ${metricCard("物料异常", receiptExceptions, "缺料或接收异常", receiptExceptions ? "attention" : "")}
-        ${metricCard("现场问题", issueCount, "未关闭问题", issueCount ? "attention" : "")}
-      </section>
       <div class="ops-execution-layout">
-        ${renderOpsLeadWorkOrders(ctx, activeOrders)}
-        ${renderOpsLeadStationBoard(ctx, activeDispatches)}
+        ${renderOpsLeadStationBoard(ctx, summaries)}
         ${renderOpsLeadStationDetail(ctx, selected)}
       </div>
+      ${renderStationExceptionConfirm(ctx)}
     </div>
   `;
 }
 
-function renderOpsLeadWorkOrders(ctx, activeOrders) {
-  return `
-    <article class="panel-card ops-workorder-panel">
-      <div class="material-panel-head">
-        <div>
-          <h3>今日工单</h3>
-          <small>只接收和推进已发布工单，不发布工单。</small>
-        </div>
-        <span class="${badgeClass("已发布")}">${activeOrders.length} 单</span>
-      </div>
-      ${activeOrders.map((order) => {
-        const orderDispatches = dispatchesForOrder(order.id).filter((dispatch) => !["待生成", "已取消", "已过期"].includes(dispatch.status));
-        const done = orderDispatches.filter((dispatch) => dispatch.status === "已提交").length;
-        return `
-          <div class="work-card">
-            <span class="${badgeClass(order.status)}">${escapeHtml(order.status)}</span>
-            <strong>${escapeHtml(order.title)}</strong>
-            <small>${escapeHtml(order.target)} · ${orderDispatches.length} 个工位任务 · ${done} 个已回流</small>
-            ${progressBar(Math.round((done / Math.max(orderDispatches.length, 1)) * 100))}
-            <div class="action-row">
-              ${actionButton({ label: "确认接收工单", action: "confirm-work-order", permission: "confirmWorkOrder", attrs: { id: order.id } })}
-            </div>
-          </div>
-        `;
-      }).join("") || empty("当前项目没有已发布工单")}
-    </article>
-  `;
-}
-
-function renderOpsLeadStationBoard(ctx, activeDispatches) {
+function renderOpsLeadStationBoard(ctx, summaries) {
+  const model = ensureExecutionFilters(ctx);
   return `
     <article class="panel-card ops-station-panel">
-      <div class="material-panel-head">
+      <div class="ops-station-board-head">
         <div>
           <h3>工位实时状态</h3>
-          <small>按工位查看当前任务、采集状态、物料接收和报错。</small>
+          <small>${escapeHtml(model.plan?.title ?? "暂无已发布排期")}</small>
         </div>
-        <span class="${badgeClass(activeDispatches.length ? "采集中" : "待处理")}">${activeDispatches.length} 个工位任务</span>
+        <div class="ops-execution-filters">
+          <label>日期
+            <select data-action="execution-date">
+              ${selectOptions(model.dates.map((date) => ({ value: date, label: date })), model.date)}
+            </select>
+          </label>
+          <label>班次
+            <select data-action="execution-shift">
+              ${selectOptions(scheduleShifts.map((shift) => ({ value: shift, label: shift })), model.shift)}
+            </select>
+          </label>
+        </div>
+      </div>
+      <div class="ops-station-status-strip">
+        ${executionStatusCounts(summaries).map((item) => `
+          <span class="${executionStationStatusClass(item.status)}"><b>${item.count}</b>${escapeHtml(item.status)}</span>
+        `).join("")}
       </div>
       <div class="ops-station-grid">
-        ${activeDispatches.map((dispatch, index) => renderOpsLeadStationCard(ctx, dispatch, index)).join("") || empty("还没有派发到工位的任务")}
+        ${summaries.map((summary) => renderOpsLeadStationCard(summary)).join("") || empty("还没有已发布排期")}
       </div>
     </article>
   `;
 }
 
-function renderOpsLeadStationCard(ctx, dispatch, index) {
-  const task = taskById(dispatch.taskId);
-  const selected = state.selectedExecutionDispatchId === dispatch.id;
-  const receipt = materialReceiptStatus(dispatch);
-  const status = stationExecutionStatus(dispatch);
+function renderOpsLeadStationCard(summary) {
+  const selected = state.selectedExecutionStation === summary.station;
+  const nextTask = summary.nextAssignment ? taskById(summary.nextAssignment.taskId) : null;
+  const progress = Math.round((summary.completedCount / Math.max(summary.totalCount, 1)) * 100);
   return `
-    <button class="ops-station-card ${selected ? "selected" : ""}" data-action="select-execution-dispatch" data-id="${escapeAttr(dispatch.id)}">
-      <div>
-        <span class="${badgeClass(status === "报错" ? "有问题" : status)}">${escapeHtml(status)}</span>
-        <span class="${badgeClass(receipt === "工位已接收" ? "已确认" : receipt === "已下发" ? "待处理" : "物料未就绪")}">${escapeHtml(receipt)}</span>
+    <button class="ops-station-card ${executionStationStatusClass(summary.status)} ${selected ? "selected" : ""}" data-action="select-execution-station" data-station="${escapeAttr(summary.station)}">
+      <div class="ops-station-card-top">
+        <strong>${escapeHtml(summary.station)}</strong>
+        <span class="${badgeClass(summary.status)}">${escapeHtml(summary.status)}</span>
       </div>
-      <strong>${escapeHtml(dispatch.assignee || `工位 ${String(index + 1).padStart(2, "0")}`)}</strong>
-      <small>${escapeHtml(task?.title ?? dispatch.taskId)}</small>
-      <small>${escapeHtml(scheduleTaskMaterialNames(dispatch.taskId, ctx.projectMaterials))}</small>
       <div class="progress-cell">
-        ${progressBar(Math.round((dispatch.completedQuota / Math.max(dispatch.targetQuota, 1)) * 100))}
-        <span>${dispatch.completedQuota}/${dispatch.targetQuota}</span>
+        ${progressBar(progress)}
+        <span>${summary.completedCount}/${summary.totalCount}</span>
       </div>
+      <b>下个：${escapeHtml(nextTask?.title ?? "暂无下一任务")}</b>
     </button>
   `;
 }
 
-function renderOpsLeadStationDetail(ctx, dispatch) {
-  if (!dispatch) {
+function renderOpsLeadStationDetail(ctx, summary) {
+  if (!summary) {
     return `
       <aside class="panel-card ops-station-detail">
         <h3>工位详情</h3>
@@ -5444,38 +5690,234 @@ function renderOpsLeadStationDetail(ctx, dispatch) {
       </aside>
     `;
   }
-  const task = taskById(dispatch.taskId);
-  const receipt = materialReceiptStatus(dispatch);
-  const status = stationExecutionStatus(dispatch);
-  const note = state.stationExecutionNotes[dispatch.id] ?? "";
+  const nextTask = summary.nextAssignment ? taskById(summary.nextAssignment.taskId) : null;
+  const note = state.stationExecutionNotes[summary.key] ?? "";
+  const replenishmentOpen = state.stationReplenishmentDraft.key === summary.key;
   return `
     <aside class="panel-card ops-station-detail">
       <div class="material-panel-head">
         <div>
-          <h3>${escapeHtml(dispatch.assignee)}</h3>
-          <small>${escapeHtml(dispatch.team)} · ${escapeHtml(dispatch.device)}</small>
+          <h3>${escapeHtml(summary.station)}</h3>
+          <small>${escapeHtml(summary.date)} · ${escapeHtml(summary.shift)}</small>
         </div>
-        <span class="${badgeClass(status)}">${escapeHtml(status)}</span>
+        <span class="${badgeClass(summary.status)}">${escapeHtml(summary.status)}</span>
       </div>
-      <strong>${escapeHtml(task?.title ?? dispatch.taskId)}</strong>
       <dl class="compact-dl">
-        <div><dt>目标</dt><dd>${dispatch.completedQuota}/${dispatch.targetQuota}</dd></div>
-        <div><dt>任务状态</dt><dd>${escapeHtml(task?.status ?? dispatch.status)}</dd></div>
-        <div><dt>物料接收</dt><dd>${escapeHtml(receipt)}</dd></div>
-        <div><dt>涉及物料</dt><dd>${escapeHtml(scheduleTaskMaterialNames(dispatch.taskId, ctx.projectMaterials))}</dd></div>
+        <div><dt>采集进度</dt><dd>${summary.completedCount}/${summary.totalCount}</dd></div>
+        <div><dt>下一个任务</dt><dd>${escapeHtml(nextTask?.title ?? "暂无下一任务")}</dd></div>
+        <div><dt>当前班次任务</dt><dd>${summary.totalCount}</dd></div>
+        <div><dt>需用物料</dt><dd>${summary.materials.length}</dd></div>
       </dl>
-      <div class="gate-note">SOP：${escapeHtml(task?.sop || task?.standardDescription || "按任务说明执行，异常时登记现场问题。")}</div>
+      <section class="ops-station-detail-section">
+        <h4>当前班次任务</h4>
+        ${renderExecutionStationTaskList(summary)}
+      </section>
+      <section class="ops-station-detail-section" aria-label="确认物料已接收">
+        <h4>当前班次物料</h4>
+        ${renderExecutionStationMaterialList(summary)}
+      </section>
       <label class="ops-station-note">
         现场备注
-        <textarea data-action="station-execution-note" data-id="${escapeAttr(dispatch.id)}" placeholder="记录设备、场景、缺料、报错或补料说明">${escapeHtml(note)}</textarea>
+        <textarea data-action="station-execution-note" data-id="${escapeAttr(summary.key)}" placeholder="记录设备、场景、缺料、报错或补料说明">${escapeHtml(note)}</textarea>
       </label>
       <div class="action-row">
-        ${actionButton({ label: "确认物料已接收", action: "confirm-dispatch-material", permission: "confirmMaterialReceipt", attrs: { id: dispatch.id }, disabledReason: receipt === "工位已接收" ? "该工位已确认接收。" : "" })}
-        ${actionButton({ label: "发起补料请求", action: "request-dispatch-replenishment", permission: "requestReplenishment", className: "secondary", attrs: { id: dispatch.id } })}
-        ${actionButton({ label: "标记开始", action: "start-dispatch-execution", permission: "updateStationExecution", className: "secondary", attrs: { id: dispatch.id }, disabledReason: dispatch.status === "已提交" ? "任务已回流。" : "" })}
-        ${actionButton({ label: "标记完成回流", action: "complete-dispatch-execution", permission: "updateStationExecution", className: "secondary", attrs: { id: dispatch.id }, disabledReason: dispatch.status === "已提交" ? "任务已回流。" : "" })}
+        ${actionButton({
+          label: "标记工位异常",
+          action: "open-station-exception-confirm",
+          permission: "updateStationExecution",
+          className: "danger-action",
+          attrs: { key: summary.key },
+          disabledReason: summary.hasException ? "该工位已标记异常。" : "",
+        })}
+        ${actionButton({
+          label: replenishmentOpen ? "收起补料申请" : "提交补料申请",
+          action: "toggle-station-replenishment",
+          permission: "requestReplenishment",
+          className: "secondary",
+          attrs: { key: summary.key },
+        })}
+        ${actionButton({
+          label: "编辑任务/排期",
+          action: "edit-station-schedule",
+          permission: "requestScheduleAdjustment",
+          className: "secondary",
+          attrs: { key: summary.key },
+          disabledReason: summary.assignments.length ? "" : "当前班次没有可编辑任务。",
+        })}
       </div>
+      ${replenishmentOpen ? renderStationReplenishmentForm(ctx, summary) : ""}
     </aside>
+  `;
+}
+
+function renderExecutionStationTaskList(summary) {
+  return summary.assignments.length ? `
+    <div class="ops-station-task-list">
+      ${summary.assignments.map((assignment) => {
+        const task = taskById(assignment.taskId);
+        const done = executionAssignmentDone(assignment);
+        return `
+          <div>
+            <span class="${badgeClass(done ? "已采集" : "未采集")}">${done ? "已采集" : "未采集"}</span>
+            <strong>${escapeHtml(task?.title ?? assignment.taskId)}</strong>
+            <small>${formatHours(scheduleAssignmentPlannedHours(assignment))}h · ${escapeHtml(scheduleTaskMaterialNames(assignment.taskId, projectContext().projectMaterials))}</small>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  ` : empty("当前班次没有任务");
+}
+
+function renderExecutionStationMaterialList(summary) {
+  return summary.materials.length ? `
+    <div class="ops-station-material-list">
+      ${summary.materials.map((row) => `
+        <div>
+          <span class="material-ready-dot ${row.ready ? "ready" : "not-ready"}" title="${escapeAttr(row.ready ? "物料可用" : "物料不可用")}" aria-label="${escapeAttr(row.ready ? "物料可用" : "物料不可用")}"></span>
+          <div>
+            <strong>${escapeHtml(row.name)}</strong>
+            <small>需求 ${row.requiredQuantity}${escapeHtml(row.unit)} / 可用 ${row.availableQuantity}${escapeHtml(row.unit)} · ${row.ready ? "可用" : "不可用"}</small>
+          </div>
+        </div>
+      `).join("")}
+    </div>
+  ` : empty("当前班次没有物料需求");
+}
+
+function renderStationReplenishmentExistingCard(ctx, selection, errors) {
+  const material = ctx.projectMaterials.find((item) => item.id === selection.materialId);
+  if (!material) return "";
+  return `
+    <div class="selected-material selected-material-detail" data-station-replenishment-key="${escapeAttr(selection.key)}">
+      <figure class="selected-material-image ${material.imageUrl ? "has-image" : ""}">
+        <div>${material.imageUrl ? "物料图片" : "物料图片待补充"}</div>
+        <figcaption>${escapeHtml(material.imageUrl ? material.imageUrl.replace("mock://materials/", "") : "暂无图片")}</figcaption>
+      </figure>
+      <div class="selected-material-body">
+        <div class="selected-material-title">
+          <span class="${badgeClass(materialRisk(material) === "clear" ? "可用" : "待处理")}">${materialRisk(material) === "clear" ? "可用" : "未就绪"}</span>
+          <strong>${escapeHtml(material.name)}</strong>
+        </div>
+        <div class="selected-material-facts">
+          <div>
+            <span>物料 ID</span>
+            <strong>${escapeHtml(material.id)}</strong>
+          </div>
+          <div>
+            <span>可用数量</span>
+            <strong>${materialAvailableQuantity(material)}${escapeHtml(material.unit ?? "件")}</strong>
+          </div>
+          <label class="selected-material-quantity">
+            <span>补料数量</span>
+            <input type="number" min="1" data-action="station-replenishment-selection" data-key="${escapeAttr(selection.key)}" data-field="quantity" value="${escapeAttr(selection.quantity ?? "1")}" />
+            ${stationReplenishmentFieldError(errors, "requestedMaterialQuantity")}
+          </label>
+        </div>
+      </div>
+      <button class="secondary selected-material-remove" data-action="remove-station-replenishment-selection" data-key="${escapeAttr(selection.key)}">移除</button>
+    </div>
+  `;
+}
+
+function renderStationReplenishmentNewMaterial(selection, errors) {
+  return `
+    <div class="new-material-request active single-task-new-material-request" data-station-replenishment-key="${escapeAttr(selection.key)}">
+      <div class="material-search-head">
+        <div>
+          <span>提交新物料需求</span>
+          <small>提交后进入待采购需求，并同步生成物料问题。</small>
+        </div>
+        <button class="secondary" data-action="remove-station-replenishment-selection" data-key="${escapeAttr(selection.key)}">移除</button>
+      </div>
+      <div class="new-material-request-grid">
+        <label>需求物料名称
+          <input data-action="station-replenishment-selection" data-key="${escapeAttr(selection.key)}" data-field="name" value="${escapeAttr(selection.name)}" placeholder="例如 浅口陶瓷碗" />
+          ${stationReplenishmentFieldError(errors, "requestedMaterialName")}
+        </label>
+        <label>需求数量
+          <input type="number" min="1" data-action="station-replenishment-selection" data-key="${escapeAttr(selection.key)}" data-field="quantity" value="${escapeAttr(selection.quantity ?? "1")}" />
+          ${stationReplenishmentFieldError(errors, "requestedMaterialQuantity")}
+        </label>
+        <label>需要入库时间
+          <input type="datetime-local" data-action="station-replenishment-selection" data-key="${escapeAttr(selection.key)}" data-field="neededBy" value="${escapeAttr(selection.neededBy ?? "2026-05-23T10:00")}" />
+          ${stationReplenishmentFieldError(errors, "materialNeededBy")}
+        </label>
+        <label class="wide">规格或备注
+          <input data-action="station-replenishment-selection" data-key="${escapeAttr(selection.key)}" data-field="spec" value="${escapeAttr(selection.spec ?? "")}" placeholder="颜色、尺寸、禁用材质、是否可替代" />
+        </label>
+      </div>
+    </div>
+  `;
+}
+
+function renderStationReplenishmentForm(ctx, summary) {
+  const draft = state.stationReplenishmentDraft;
+  const errors = stationReplenishmentErrors(draft);
+  const selections = stationReplenishmentSelections(draft);
+  const results = stationReplenishmentSearchResults(ctx);
+  const query = draft.query.trim();
+  const canCreateMaterial = Boolean(query) && !stationReplenishmentHasExactMatch(ctx, query);
+  return `
+    <section class="ops-replenishment-form">
+      <div class="material-search-head">
+        <span>补料申请 · ${escapeHtml(summary.station)}</span>
+        <small>${escapeHtml(summary.date)} ${escapeHtml(summary.shift)}</small>
+      </div>
+      <input data-action="station-replenishment-query" value="${escapeAttr(draft.query)}" placeholder="输入物料名称搜索或创建，例如 浅口陶瓷碗" />
+      ${selections.length ? `
+        <div class="single-task-material-stack">
+          ${selections.map((selection) => selection.type === "existing"
+            ? renderStationReplenishmentExistingCard(ctx, selection, errors)
+            : renderStationReplenishmentNewMaterial(selection, errors)).join("")}
+        </div>
+      ` : ""}
+      ${stationReplenishmentFieldError(errors, "materialId")}
+      ${query ? `
+        <div class="material-search-results">
+          ${results.map((material) => `
+            <button data-action="select-station-replenishment-material" data-id="${escapeAttr(material.id)}">
+              <span class="${badgeClass(materialRisk(material) === "clear" ? "可用" : "待处理")}">${materialRisk(material) === "clear" ? "可用" : "未就绪"}</span>
+              <strong>${escapeHtml(material.name)}</strong>
+              <small>${escapeHtml(material.id)} · ${escapeHtml(material.specification)}</small>
+            </button>
+          `).join("")}
+          ${canCreateMaterial ? `
+            <button class="create-material-option" data-action="select-new-station-replenishment-material" data-name="${escapeAttr(query)}">
+              <span class="${badgeClass("待处理")}">创建新物料</span>
+              <strong>${escapeHtml(query)}</strong>
+              <small>提交现场补料需求</small>
+            </button>
+          ` : ""}
+          ${results.length || canCreateMaterial ? "" : `<div class="empty-state">输入物料名称后显示可选物料。</div>`}
+        </div>
+      ` : ""}
+      <label class="ops-station-note">
+        补料说明
+        <textarea data-action="station-replenishment-note" placeholder="说明缺件、损耗、规格不符或替代要求">${escapeHtml(draft.note)}</textarea>
+      </label>
+      <div class="action-row">
+        ${actionButton({ label: "提交补料申请", action: "submit-station-replenishment", permission: "requestReplenishment" })}
+        <button class="secondary" data-action="cancel-station-replenishment">取消</button>
+      </div>
+    </section>
+  `;
+}
+
+function renderStationExceptionConfirm(ctx) {
+  const key = state.stationExceptionConfirm?.key;
+  if (!key) return "";
+  const summary = executionStationSummaryByKey(ctx, key);
+  return `
+    <div class="ops-confirm-backdrop">
+      <section class="ops-confirm-dialog" role="dialog" aria-modal="true" aria-label="确认标记工位异常">
+        <h3>确认标记工位异常？</h3>
+        <p>${escapeHtml(summary?.station ?? "当前工位")} 会进入异常状态，并同步生成现场问题记录。</p>
+        <div class="action-row">
+          ${actionButton({ label: "确认标记异常", action: "confirm-station-exception", permission: "updateStationExecution", className: "danger-action", attrs: { key } })}
+          <button class="secondary" data-action="cancel-station-exception-confirm">取消</button>
+        </div>
+      </section>
+    </div>
   `;
 }
 
@@ -9576,6 +10018,144 @@ function requestDispatchReplenishment(dispatchId) {
   log(`${dispatch.assignee} 已发起补料请求。`);
 }
 
+function openStationExceptionConfirm(key) {
+  if (!key) return;
+  state.stationExceptionConfirm = { key };
+}
+
+function confirmStationException(key = state.stationExceptionConfirm?.key) {
+  if (!key) return;
+  const ctx = projectContext();
+  const summary = executionStationSummaryByKey(ctx, key);
+  if (!summary) return;
+  const taskNames = summary.assignments.slice(0, 4).map((assignment) => taskTitle(assignment.taskId)).join("、") || "当前班次无任务";
+  const issue = createIssue("现场问题", key, "运营组长", {
+    summary: `${summary.station} 标记工位异常`,
+    impact: `${summary.date} ${summary.shift} 当前班次任务可能暂停。`,
+    evidence: `当前班次任务：${taskNames}；${state.stationExecutionNotes[key] || "运营组长现场确认异常。"}`,
+    nextAction: "运营组长先排查设备、场景和物料；仍影响产出时转任务管理员决策。",
+  });
+  state.stationExceptionRecords[key] = {
+    issueId: issue.id,
+    station: summary.station,
+    date: summary.date,
+    shift: summary.shift,
+    at: "刚刚",
+  };
+  state.stationExceptionConfirm = null;
+  log(`${summary.station} 已标记异常。`);
+}
+
+function toggleStationReplenishment(key) {
+  const ctx = projectContext();
+  const summary = executionStationSummaryByKey(ctx, key);
+  if (!summary) return;
+  state.stationReplenishmentDraft = state.stationReplenishmentDraft.key === key
+    ? defaultStationReplenishmentDraft()
+    : defaultStationReplenishmentDraft(summary);
+}
+
+function selectStationReplenishmentMaterial(materialId) {
+  const material = state.materials.find((item) => item.id === materialId);
+  if (!material) return;
+  const selections = stationReplenishmentSelections();
+  if (!selections.some((selection) => selection.type === "existing" && selection.materialId === material.id)) {
+    selections.push({
+      key: `station-existing-${material.id}`,
+      type: "existing",
+      materialId: material.id,
+      quantity: "1",
+    });
+  }
+  state.stationReplenishmentDraft.query = "";
+}
+
+function selectNewStationReplenishmentMaterial(name) {
+  const materialName = (name || state.stationReplenishmentDraft.query).trim();
+  if (!materialName) return;
+  stationReplenishmentSelections().push({
+    key: `station-new-${Date.now()}-${stationReplenishmentSelections().length}`,
+    type: "new",
+    name: materialName,
+    quantity: "1",
+    neededBy: "2026-05-23T10:00",
+    spec: "",
+  });
+  state.stationReplenishmentDraft.query = "";
+}
+
+function removeStationReplenishmentSelection(key) {
+  state.stationReplenishmentDraft.materialSelections = stationReplenishmentSelections().filter((selection) => selection.key !== key);
+}
+
+function submitStationReplenishment() {
+  const draft = state.stationReplenishmentDraft;
+  draft.submitted = true;
+  const errors = stationReplenishmentErrors(draft);
+  const requiredMissing = Object.values(errors).filter(Boolean);
+  if (requiredMissing.length) {
+    log(`补料申请缺少必填字段：${requiredMissing.join("、")}。`);
+    return;
+  }
+  const ctx = projectContext();
+  const summary = executionStationSummaryByKey(ctx, draft.key);
+  if (!summary) return;
+  const selections = stationReplenishmentSelections(draft);
+  const existingSelections = selections.filter((selection) => selection.type === "existing");
+  const newSelections = selections.filter((selection) => selection.type === "new");
+  const firstTaskId = summary.assignments[0]?.taskId ?? "";
+  newSelections.forEach((selection) => {
+    createMaterialPurchaseRequest({
+      materialName: selection.name,
+      specification: selection.spec,
+      requestedQuantity: selection.quantity,
+      neededBy: selection.neededBy,
+      taskId: firstTaskId,
+      source: "现场执行补料",
+    });
+  });
+  const materialNames = selections.map((selection) => {
+    if (selection.type === "new") return selection.name;
+    return ctx.projectMaterials.find((material) => material.id === selection.materialId)?.name ?? selection.materialId;
+  });
+  const issue = createIssue("物料问题", draft.key, "物料采购员", {
+    summary: `${summary.station} 提交补料申请：${materialNames.join("、")}`,
+    impact: `${summary.date} ${summary.shift} 当前班次任务可能受影响。`,
+    evidence: `${existingSelections.length ? `已有物料：${existingSelections.map((selection) => `${selection.materialId} x${selection.quantity}`).join("、")}` : ""}${newSelections.length ? ` 新物料：${newSelections.map((selection) => `${selection.name} x${selection.quantity}`).join("、")}` : ""}；${draft.note || "现场反馈缺件、规格不符或物料损坏。"}`,
+    nextAction: "物料采购员确认库存、采购或替代物料；到位后刷新工位物料状态。",
+  });
+  state.stationReplenishmentRecords[draft.key] = {
+    issueId: issue.id,
+    station: summary.station,
+    date: summary.date,
+    shift: summary.shift,
+    materialNames,
+    at: "刚刚",
+  };
+  state.stationReplenishmentDraft = defaultStationReplenishmentDraft();
+  log(`${summary.station} 已提交补料申请。`);
+}
+
+function openExecutionStationScheduleEditor(key) {
+  const ctx = projectContext();
+  const summary = executionStationSummaryByKey(ctx, key);
+  if (!summary?.plan || !summary.assignments.length) return;
+  const targetAssignment = summary.nextAssignment ?? summary.assignments[0];
+  state.selectedScheduleAssignmentId = targetAssignment.id;
+  state.opsScheduleEditStation = summary.station;
+  state.opsScheduleAddDate = summary.date;
+  state.opsScheduleAddShift = summary.shift;
+  state.opsScheduleRequestTab = "reschedule";
+  openOpsScheduleEditor(summary.plan.id);
+  state.selectedScheduleAssignmentId = targetAssignment.id;
+  state.opsScheduleEditStation = summary.station;
+  state.opsScheduleAddDate = summary.date;
+  state.opsScheduleAddShift = summary.shift;
+  state.opsScheduleRequestTab = "reschedule";
+  state.moduleId = "schedule-dispatch";
+  log(`已跳转到已发布排期：${summary.station} / ${summary.date} / ${summary.shift}`);
+}
+
 function startDispatchExecution(dispatchId) {
   const dispatch = dispatchById(dispatchId);
   if (!dispatch || dispatch.status === "已提交") return;
@@ -9953,6 +10533,16 @@ app.addEventListener("change", (event) => {
     renderPreservingMainScroll();
     return;
   }
+  if (target?.dataset?.action === "execution-date") {
+    state.executionDate = target.value;
+    renderPreservingMainScroll();
+    return;
+  }
+  if (target?.dataset?.action === "execution-shift") {
+    state.executionShift = target.value;
+    renderPreservingMainScroll();
+    return;
+  }
   if (target?.dataset?.action === "ops-schedule-station") {
     updateOpsScheduleStation(target.value);
     renderPreservingMainScroll();
@@ -10078,6 +10668,21 @@ app.addEventListener("input", (event) => {
     if (composing) return;
     render();
     restoreRenderedInput('[data-action="single-task-material-query"]', target.value);
+    return;
+  } else if (target?.dataset?.action === "station-replenishment-selection") {
+    updateStationReplenishmentSelection(target.dataset.key, target.dataset.field, target.value);
+    if (composing) return;
+    if (state.stationReplenishmentDraft.submitted) {
+      renderPreservingMainScroll(() => restoreRenderedInput(`[data-action="station-replenishment-selection"][data-key="${target.dataset.key}"][data-field="${target.dataset.field}"]`, target.value));
+    }
+    return;
+  } else if (target?.dataset?.action === "station-replenishment-query") {
+    state.stationReplenishmentDraft.query = target.value;
+    if (composing) return;
+    renderPreservingMainScroll(() => restoreRenderedInput('[data-action="station-replenishment-query"]', target.value));
+    return;
+  } else if (target?.dataset?.action === "station-replenishment-note") {
+    state.stationReplenishmentDraft.note = target.value;
     return;
   } else if (target?.dataset?.action === "batch-task-edit-field") {
     updateBatchTaskEditDraft(target.dataset.field, target.value);
@@ -10312,6 +10917,7 @@ app.addEventListener("click", (event) => {
   const preserveSystemScroll = Boolean(target.closest(".system-page"));
   const preserveScheduleScroll = Boolean(target.closest(".ops-schedule-page"));
   const preserveMaterialScroll = Boolean(target.closest(".material-page"));
+  const preserveExecutionScroll = Boolean(target.closest(".ops-execution-page"));
   if (target.dataset.permission && !canUseAction(target.dataset.permission)) {
     log(permissionDeniedMessage(target.dataset.permission));
     if (preserveSystemScroll || preserveScheduleScroll || preserveMaterialScroll) renderPreservingMainScroll();
@@ -10606,8 +11212,19 @@ app.addEventListener("click", (event) => {
   if (action === "bulk-dispatch-action") bulkDispatchAction(target.dataset.kind);
   if (action === "confirm-work-order") confirmWorkOrder(id);
   if (action === "select-execution-dispatch") state.selectedExecutionDispatchId = id;
+  if (action === "select-execution-station") state.selectedExecutionStation = target.dataset.station;
   if (action === "confirm-dispatch-material") confirmDispatchMaterial(id);
   if (action === "request-dispatch-replenishment") requestDispatchReplenishment(id);
+  if (action === "open-station-exception-confirm") openStationExceptionConfirm(target.dataset.key);
+  if (action === "cancel-station-exception-confirm") state.stationExceptionConfirm = null;
+  if (action === "confirm-station-exception") confirmStationException(target.dataset.key);
+  if (action === "toggle-station-replenishment") toggleStationReplenishment(target.dataset.key);
+  if (action === "cancel-station-replenishment") state.stationReplenishmentDraft = defaultStationReplenishmentDraft();
+  if (action === "select-station-replenishment-material") selectStationReplenishmentMaterial(id);
+  if (action === "select-new-station-replenishment-material") selectNewStationReplenishmentMaterial(target.dataset.name);
+  if (action === "remove-station-replenishment-selection") removeStationReplenishmentSelection(target.dataset.key);
+  if (action === "submit-station-replenishment") submitStationReplenishment();
+  if (action === "edit-station-schedule") openExecutionStationScheduleEditor(target.dataset.key);
   if (action === "start-dispatch-execution") startDispatchExecution(id);
   if (action === "complete-dispatch-execution") completeDispatchExecution(id);
   if (action === "claim-collection-task") claimCollectionTask(id, target.dataset.title, target.dataset.dispatchId);
@@ -10651,7 +11268,7 @@ app.addEventListener("click", (event) => {
   if (action === "create-issue") createIssue(target.dataset.type || "运营登记");
   if (action === "mock-log") log(target.dataset.message || "已执行演示操作。");
 
-  if (preserveBatchImportScroll || preserveSystemScroll || preserveScheduleScroll || preserveMaterialScroll) {
+  if (preserveBatchImportScroll || preserveSystemScroll || preserveScheduleScroll || preserveMaterialScroll || preserveExecutionScroll) {
     renderPreservingMainScroll();
   } else {
     render();

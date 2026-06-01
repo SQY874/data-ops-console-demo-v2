@@ -656,6 +656,40 @@ test("module copy keeps role-specific surfaces discoverable inside the system", 
   assert.match(source, /set-review-sort/);
 });
 
+test("ops execution station board is driven by published schedule assignments", () => {
+  const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
+  const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+  const executionBlock = source.slice(source.indexOf("function renderOpsLeadExecutionWorkbench"), source.indexOf("function renderExecutionDispatchBoard"));
+
+  assert.match(source, /executionDate: ""/);
+  assert.match(source, /executionShift: "白班"/);
+  assert.match(source, /selectedExecutionStation: ""/);
+  assert.match(source, /stationExceptionConfirm: null/);
+  assert.match(source, /stationReplenishmentDraft/);
+  assert.match(source, /stationReplenishmentRecords/);
+  assert.match(source, /vnExecutionMockIdleStations/);
+  assert.match(source, /vnExecutionMockDisabledStations/);
+  assert.match(source, /excelMockMaterialLinksForTask/);
+  assert.match(source, /function executionStationSummaries/);
+  assert.match(source, /scheduleAssignmentsForPlan\(plan\)/);
+  assert.match(source, /vnScheduleStations\(\)/);
+  assert.match(source, /data-action="execution-date"/);
+  assert.match(source, /data-action="execution-shift"/);
+  assert.match(source, /data-action="select-execution-station"/);
+  assert.match(source, /action: "open-station-exception-confirm"/);
+  assert.match(source, /action: "submit-station-replenishment"/);
+  assert.match(source, /action: "edit-station-schedule"/);
+  assert.match(source, /确认标记工位异常/);
+  assert.match(source, /现场执行补料/);
+  assert.match(source, /编辑任务\/排期/);
+  assert.doesNotMatch(executionBlock, /ops-execution-kpis/);
+  assert.doesNotMatch(executionBlock, /renderOpsLeadWorkOrders/);
+  assert.doesNotMatch(executionBlock, /今日工单/);
+  ["status-collecting", "status-idle", "status-exception", "status-disabled", "status-replenishment", "ops-confirm-dialog", "ops-replenishment-form"].forEach((selector) => {
+    assert.match(styles, new RegExp(selector));
+  });
+});
+
 test("vn schedule publishing uses saved calendar editor with blocking validation", () => {
   const source = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
   const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
