@@ -311,9 +311,9 @@ test("frontend uses module navigation with role journey jumps", () => {
   ].forEach((moduleId) => assert.match(source, new RegExp(moduleId)));
   assert.match(source, /const roleJourneys/);
   assert.match(source, /const leadRoleIds = \["ops-lead"\]/);
-  assert.match(source, /const leadModuleAccess = \["schedule-dispatch", "execution", "issues"\]/);
+  assert.match(source, /const leadModuleAccess = \["schedule-dispatch", "execution"\]/);
   assert.match(source, /const roleModuleAccess/);
-  assert.match(source, /management: \["dashboard", "task-intake", "schedule-dispatch", "execution", "materials", "material-station-check", "material-purchase", "issues", "system"\]/);
+  assert.match(source, /management: \["dashboard", "task-intake", "schedule-dispatch", "execution", "materials", "material-station-check", "material-purchase", "system"\]/);
   assert.doesNotMatch(source, /management: \[[^\]]*"material-inbound"/);
   assert.doesNotMatch(source, /\bcollector: \[/);
   assert.doesNotMatch(source, /\bannotator: \[/);
@@ -422,7 +422,7 @@ test("ops lead stays scoped to published schedule and station execution", () => 
     assert.ok(opsLead.cannot.includes(forbidden));
   });
   assert.match(source, /"ops-lead": leadModuleAccess/);
-  assert.match(source, /const leadModuleAccess = \["schedule-dispatch", "execution", "issues"\]/);
+  assert.match(source, /const leadModuleAccess = \["schedule-dispatch", "execution"\]/);
   assert.match(source, /"annotation-review": \[\]/);
   assert.match(source, /function renderOpsLeadScheduleDispatch/);
   assert.match(source, /function renderOpsLeadScheduleEditor/);
@@ -764,7 +764,7 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.deepEqual(materialRole.can, ["拍照入库", "维护物料台账", "工位物料盘点", "处理待采购需求", "查看物料问题", "补充缺口处理结论"]);
   assert.ok(!materialRole.scope.includes("发布暂停解除"));
   assert.match(source, /"schedule-dispatch": \["management", "task-admin", \.\.\.leadRoleIds\]/);
-  assert.match(source, /material: \["materials", "material-station-check", "material-purchase", "material-inbound", "issues"\]/);
+  assert.match(source, /material: \["materials", "material-station-check", "material-purchase", "material-inbound"\]/);
   assert.match(source, /function renderScheduleDispatch/);
   assert.match(source, /function renderScheduleEditor/);
   assert.match(source, /function renderSchedulePlanTaskTable/);
@@ -1051,8 +1051,8 @@ test("task admin stays scoped to task-management responsibilities", () => {
   ["维护物料台账", "拍照入库", "现场采集执行", "提交采集数据", "通过质检批次", "标注任务"].forEach((forbidden) => {
     assert.ok(taskAdmin.cannot.includes(forbidden));
   });
-  assert.match(source, /"task-admin": \["task-intake", "schedule-dispatch", "issues"\]/);
-  assert.match(source, /material: \["materials", "material-station-check", "material-purchase", "material-inbound", "issues"\]/);
+  assert.match(source, /"task-admin": \["task-intake", "schedule-dispatch"\]/);
+  assert.match(source, /material: \["materials", "material-station-check", "material-purchase", "material-inbound"\]/);
   assert.match(source, /dashboard: \["management"\]/);
   assert.match(source, /execution: leadActionRoleIds/);
   assert.match(source, /materials: materialLedgerRoleIds/);

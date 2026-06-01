@@ -51,26 +51,26 @@ const roleJourneys = {
   management: [
     ["看项目健康", "dashboard", "判断延期风险和产出缺口"],
     ["维护项目设置", "system", "调整有效时长目标、任务限制标准和发布门禁"],
-    ["看风险来源", "issues", "确认责任角色和关闭结论"],
+    ["看风险来源", "dashboard", "确认责任角色和关闭结论"],
     ["查看执行计划", "schedule-dispatch", "查看排期、工单和待处理项"],
   ],
   "task-admin": [
     ["处理任务管理", "task-intake", "批量导入、任务池和工位排期"],
     ["安排排期", "schedule-dispatch", "按工位和日期批量排期"],
-    ["处理任务异常", "issues", "补采、返工、暂停或关闭决策"],
+    ["处理任务异常", "task-intake", "补采、返工、暂停或关闭决策"],
   ],
   "ops-lead": [
     ["查看已发布排期", "schedule-dispatch", "按日期、班次和工位查看任务卡"],
     ["接收工单和物料", "execution", "确认工单、工位物料和现场风险"],
     ["组织现场执行", "execution", "跟踪每个工位当前任务和采集状态"],
-    ["上报现场问题", "issues", "缺料、设备或执行卡点回流给责任人"],
+    ["上报现场问题", "execution", "缺料、设备或执行卡点回流给责任人"],
   ],
   material: [
     ["维护台账", "materials", "看单品物料、可用数量和运营状态"],
     ["工位物料盘点", "material-station-check", "按日期、班次和工位准备物料"],
     ["处理待采购", "material-purchase", "承接任务新增或导入产生的新物料需求"],
     ["拍照入库", "material-inbound", "上传照片、登记数量并刷新发布检查"],
-    ["处理物料问题", "issues", "缺口、待采购或入库异常回到问题池"],
+    ["处理物料问题", "material-purchase", "缺口、待采购或入库异常回到问题池"],
   ],
 };
 
@@ -79,7 +79,7 @@ const adminRoleIds = ["management", "task-admin"];
 const leadActionRoleIds = ["management", ...leadRoleIds];
 const materialLedgerRoleIds = ["management", "material"];
 const issueActionRoleIds = ["management", "task-admin", ...leadRoleIds, "material"];
-const leadModuleAccess = ["schedule-dispatch", "execution", "issues"];
+const leadModuleAccess = ["schedule-dispatch", "execution"];
 
 const moduleRoleActions = {
   dashboard: ["management"],
@@ -97,10 +97,10 @@ const moduleRoleActions = {
 };
 
 const roleModuleAccess = {
-  management: ["dashboard", "task-intake", "schedule-dispatch", "execution", "materials", "material-station-check", "material-purchase", "issues", "system"],
-  "task-admin": ["task-intake", "schedule-dispatch", "issues"],
+  management: ["dashboard", "task-intake", "schedule-dispatch", "execution", "materials", "material-station-check", "material-purchase", "system"],
+  "task-admin": ["task-intake", "schedule-dispatch"],
   "ops-lead": leadModuleAccess,
-  material: ["materials", "material-station-check", "material-purchase", "material-inbound", "issues"],
+  material: ["materials", "material-station-check", "material-purchase", "material-inbound"],
 };
 
 const taskOpsTabs = [
