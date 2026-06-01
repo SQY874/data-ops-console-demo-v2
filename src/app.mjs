@@ -7016,8 +7016,8 @@ function renderMaterialStationFilters(ctx, model, selectedDate) {
           </fieldset>
         </div>
         <div class="material-station-filter-side">
-          <fieldset class="schedule-filter-group">
-            <legend>视图</legend>
+          <fieldset class="schedule-filter-group material-station-view-switch">
+            <legend>视图切换</legend>
             <div class="schedule-filter-chips material-station-view-chips">
               ${materialStationViewOptions.map((option) => `
                 <label class="${activeView === option.value ? "checked" : ""}">
