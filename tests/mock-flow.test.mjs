@@ -494,6 +494,8 @@ test("material center uses ledger, purchase requests, inbound photos, and confli
   const stationCellBlock = source.slice(source.indexOf("function renderMaterialStationInventoryCell"), source.indexOf("function renderMaterialStationFilters"));
   const stationFiltersBlock = source.slice(source.indexOf("function renderMaterialStationFilters"), source.indexOf("function renderMaterialStationCalendar"));
   const stationListRowBlock = source.slice(source.indexOf("function renderMaterialStationListRow"), source.indexOf("function renderMaterialStationList("));
+  const materialLedgerRowBlock = source.slice(source.indexOf("function renderMaterialLedgerRow"), source.indexOf("function renderMaterialLedger("));
+  const materialPurchaseBlock = source.slice(source.indexOf("function renderMaterialPurchaseRequests"), source.indexOf("function renderMaterialConflictPanel"));
 
   assert.match(source, /function renderMaterials/);
   assert.match(source, /\{ id: "materials", name: "物料台账" \}/);
@@ -528,6 +530,9 @@ test("material center uses ledger, purchase requests, inbound photos, and confli
   assert.doesNotMatch(stationCellBlock, /taskTitles/);
   assert.doesNotMatch(stationFiltersBlock, /状态 \/ 排序/);
   assert.doesNotMatch(stationListRowBlock, /row\.specification/);
+  assert.doesNotMatch(materialLedgerRowBlock, /material\.specification/);
+  assert.doesNotMatch(materialPurchaseBlock, /request\.specification/);
+  assert.doesNotMatch(materialPurchaseBlock, /待确认规格/);
   assert.match(source, /material-ledger-scroll/);
   assert.match(source, /material-image-thumb/);
   assert.match(source, /materialPurchaseRequests/);

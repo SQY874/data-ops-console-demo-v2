@@ -6466,7 +6466,6 @@ function renderMaterialLedgerRow(row) {
       <td>
         <div class="material-ledger-main">
           <strong>${escapeHtml(material.name)}</strong>
-          <small>${escapeHtml(material.id)} · ${escapeHtml(material.specification ?? "未维护规格")}</small>
         </div>
       </td>
       <td><span class="${badgeClass(row.statusLabel)}">${row.statusLabel}</span></td>
@@ -6723,7 +6722,6 @@ function renderMaterialPurchaseRequests(ctx) {
             <span class="${badgeClass(materialPurchaseRequestBadge(request.status))}">${escapeHtml(request.status)}</span>
             <div>
               <strong>${escapeHtml(request.materialName)}</strong>
-              <small>${escapeHtml(request.specification || "待确认规格")}</small>
               <small>来源任务 ${escapeHtml(request.taskIds.join("、") || "未关联")} · 需求 ${request.requestedQuantity} 件 · ${escapeHtml(request.source)}</small>
             </div>
             <div>
