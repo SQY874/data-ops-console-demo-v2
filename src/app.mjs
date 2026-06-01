@@ -1849,12 +1849,33 @@ function renderModule(ctx) {
   return `
     <section class="module-page">
       <div class="module-main">
-        ${showModuleIntro ? `<div class="module-intro">
-          <h3>${moduleWorkTitle()}</h3>
-        </div>` : ""}
+        ${showModuleIntro ? renderModuleIntro(ctx) : ""}
         ${renderModuleBody(ctx)}
       </div>
     </section>
+  `;
+}
+
+function renderModuleIntro(ctx) {
+  if (state.roleId === "ops-lead" && state.moduleId === "execution") return renderOpsExecutionCountdownIntro(ctx);
+  return `
+    <div class="module-intro">
+      <h3>${moduleWorkTitle()}</h3>
+    </div>
+  `;
+}
+
+function renderOpsExecutionCountdownIntro(ctx) {
+  const model = ensureExecutionFilters(ctx);
+  const timing = executionShiftTiming(model.date, model.shift);
+  return `
+    <div class="module-intro ops-execution-countdown-banner">
+      <div>
+        <span>当前班次倒计时</span>
+        <strong>距离当前班次结束还有 <b>${formatExecutionRemainingHours(timing.remainingHours)}</b> 小时</strong>
+      </div>
+      <small>${escapeHtml(model.date || "未选择日期")} · ${escapeHtml(model.shift || "未选择班次")}</small>
+    </div>
   `;
 }
 
@@ -5701,14 +5722,11 @@ function renderOpsLeadExecutionWorkbench(ctx) {
 
 function renderOpsLeadStationBoard(ctx, summaries) {
   const model = ensureExecutionFilters(ctx);
-  const timing = executionShiftTiming(model.date, model.shift);
   return `
     <article class="panel-card ops-station-panel">
       <div class="ops-station-board-head">
         <div>
           <h3>工位实时状态</h3>
-          <small>${escapeHtml(model.plan?.title ?? "暂无已发布排期")}</small>
-          <span class="ops-shift-countdown">距离当前班次结束还有 <b>${formatExecutionRemainingHours(timing.remainingHours)}</b> 小时</span>
         </div>
         <div class="ops-execution-filters">
           <label>日期

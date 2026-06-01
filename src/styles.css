@@ -432,6 +432,54 @@ main {
   margin: 0;
 }
 
+.ops-execution-countdown-banner {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 16px;
+  border: 1px solid #a7d8c1;
+  border-radius: 10px;
+  background: #f0fbf5;
+}
+
+.ops-execution-countdown-banner > div {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.ops-execution-countdown-banner span {
+  color: #416455;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.ops-execution-countdown-banner strong {
+  color: #153c2e;
+  font-size: 24px;
+  font-weight: 950;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.ops-execution-countdown-banner b {
+  color: #0f8a5f;
+  font-size: 31px;
+}
+
+.ops-execution-countdown-banner small {
+  flex: 0 0 auto;
+  padding: 7px 10px;
+  border: 1px solid #c9e9d9;
+  border-radius: 999px;
+  background: #fff;
+  color: #345b4d;
+  font-size: 13px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
 .panel-card h3,
 .lane h3 {
   margin: 0;
@@ -5454,24 +5502,6 @@ main {
   font-weight: 750;
 }
 
-.ops-shift-countdown {
-  display: inline-flex;
-  gap: 4px;
-  align-items: baseline;
-  max-width: 100%;
-  margin-top: 4px;
-  color: #4d5a6d;
-  font-size: 12px;
-  font-weight: 850;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-}
-
-.ops-shift-countdown b {
-  color: #1f6c4f;
-  font-size: 14px;
-}
-
 .ops-execution-filters {
   display: grid;
   grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
@@ -6927,7 +6957,7 @@ th {
 
   .ops-station-grid {
     grid-template-columns: repeat(5, minmax(104px, 1fr));
-    gap: 5px;
+    gap: 3px;
   }
 
   .ops-execution-filters {
@@ -6954,7 +6984,7 @@ th {
 
   .ops-station-card {
     gap: 3px;
-    height: 78px;
+    height: 70px;
     padding: 5px;
   }
 
@@ -7149,7 +7179,7 @@ th {
 
   .ops-station-grid {
     grid-template-columns: repeat(5, minmax(104px, 1fr));
-    gap: 5px;
+    gap: 3px;
   }
 
   .ops-station-board-head {
@@ -7180,7 +7210,7 @@ th {
 
   .ops-station-card {
     gap: 3px;
-    height: 78px;
+    height: 70px;
     padding: 5px;
   }
 
@@ -7324,6 +7354,25 @@ th {
 
   .module-page {
     order: 1;
+  }
+
+  .ops-execution-countdown-banner {
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+  }
+
+  .ops-execution-countdown-banner strong {
+    font-size: 19px;
+  }
+
+  .ops-execution-countdown-banner b {
+    font-size: 26px;
+  }
+
+  .ops-execution-countdown-banner small {
+    justify-self: start;
+    font-size: 12px;
   }
 
   .journey-copy small {

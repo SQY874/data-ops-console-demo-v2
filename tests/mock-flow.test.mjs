@@ -674,11 +674,13 @@ test("ops execution station board is driven by published schedule assignments", 
   assert.match(source, /function executionStationSummaries/);
   assert.match(source, /function executionShiftTiming/);
   assert.match(source, /function formatExecutionRemainingHours/);
+  assert.match(source, /function renderOpsExecutionCountdownIntro/);
   assert.match(source, /scheduleAssignmentsForPlan\(plan\)/);
   assert.match(source, /vnScheduleStations\(\)/);
   assert.match(source, /data-action="execution-date"/);
   assert.match(source, /data-action="execution-shift"/);
   assert.match(source, /距离当前班次结束还有/);
+  assert.match(source, /当前班次倒计时/);
   assert.match(source, /需添加物料/);
   assert.match(source, /needsAdditionalTaskMaterial/);
   assert.match(source, /该工位在此班次需要增加任务，请点击下方按钮编辑任务排期，并立即通知物料管理员准备好新添加的物料/);
@@ -692,8 +694,10 @@ test("ops execution station board is driven by published schedule assignments", 
   assert.doesNotMatch(executionBlock, /ops-execution-kpis/);
   assert.doesNotMatch(executionBlock, /renderOpsLeadWorkOrders/);
   assert.doesNotMatch(executionBlock, /今日工单/);
+  assert.doesNotMatch(executionBlock, /model\.plan\?\.title/);
+  assert.doesNotMatch(executionBlock, /暂无已发布排期/);
   assert.doesNotMatch(executionBlock, /需补物料/);
-  ["status-collecting", "status-idle", "status-exception", "status-disabled", "status-replenishment", "ops-confirm-dialog", "ops-replenishment-form", "ops-shift-countdown", "ops-add-material-callout", "ops-highlight-action"].forEach((selector) => {
+  ["status-collecting", "status-idle", "status-exception", "status-disabled", "status-replenishment", "ops-confirm-dialog", "ops-replenishment-form", "ops-execution-countdown-banner", "ops-add-material-callout", "ops-highlight-action"].forEach((selector) => {
     assert.match(styles, new RegExp(selector));
   });
 });
