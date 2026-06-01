@@ -5876,10 +5876,10 @@ function renderMaterialFilters(rows) {
 
 function renderMaterialStatusStrip(rows) {
   return `
-    <div class="material-status-strip" aria-label="mock 物料状态分布">
+    <div class="material-status-strip" aria-label="物料状态分布">
       ${Object.entries(materialStatusLabels).map(([status, label]) => {
         const count = rows.filter((row) => row.material.status === status).length;
-        return `<span class="${count ? "active" : ""}"><b>${count}</b>${escapeHtml(label)}<small>${escapeHtml(status)}</small></span>`;
+        return `<span class="${count ? "active" : ""}"><b>${count}</b>${escapeHtml(label)}</span>`;
       }).join("")}
     </div>
   `;
@@ -5888,7 +5888,7 @@ function renderMaterialStatusStrip(rows) {
 function materialImageLabel(material) {
   const imageUrl = material.imageUrl || material.latestPhotoUrl;
   if (!imageUrl) return "待补图";
-  return imageUrl.replace(/^mock:\/\/materials\//, "").replace(/\.(jpg|jpeg|png|webp)$/i, "");
+  return "已有图片";
 }
 
 function renderMaterialImageThumb(material, compact = false) {
@@ -5910,21 +5910,20 @@ function renderMaterialLedgerRow(row) {
   const selected = state.selectedMaterialId === material.id;
   const unit = material.unit ?? "件";
   const latestPhoto = material.latestPhotoUrl || material.imageUrl ? "有照片" : "缺照片";
-  const sourceStatus = materialStatusLabel(material.status);
   const bindingSummary = materialBindingSummary(row.bindings);
+  const inboundSummary = material.latestInboundAt ? `最近入库 ${material.latestInboundAt}` : "待入库";
   return `
     <tr class="material-ledger-row ${selected ? "selected" : ""}" data-material-row-id="${escapeAttr(material.id)}">
       <td>${renderMaterialImageThumb(material)}</td>
       <td>
         <div class="material-ledger-main">
-          <span class="${badgeClass(row.statusLabel)}">${row.statusLabel}</span>
           <strong>${escapeHtml(material.name)}</strong>
           <small>${escapeHtml(material.id)} · ${escapeHtml(material.specification ?? "未维护规格")}</small>
         </div>
       </td>
-      <td><span class="${badgeClass(row.statusLabel)}">${row.statusLabel}</span><b>${escapeHtml(sourceStatus)}</b><small>mock 状态：${escapeHtml(material.status ?? "idle")}</small></td>
-      <td><b>可用 ${row.availableQuantity}${escapeHtml(unit)}</b><small>库存 ${material.stockQuantity ?? 0} / 预留 ${material.reservedQuantity ?? 0} / 需求 ${material.requiredQuantity ?? 0}</small></td>
-      <td><b>${row.bindings.length} 条绑定</b><small>绑定 state：${escapeHtml(bindingSummary)}</small><small>入库 state：${escapeHtml(material.latestInboundAt || "待入库")} · ${latestPhoto}</small></td>
+      <td><span class="${badgeClass(row.statusLabel)}">${row.statusLabel}</span></td>
+      <td><b>可用 ${row.availableQuantity}${escapeHtml(unit)}</b><small>库存 ${material.stockQuantity ?? 0} · 预留 ${material.reservedQuantity ?? 0} · 需求 ${material.requiredQuantity ?? 0}</small></td>
+      <td><b>${row.bindings.length ? `已绑定 ${row.bindings.length} 个任务` : "未绑定任务"}</b>${row.bindings.length ? `<small>${escapeHtml(bindingSummary)}</small>` : ""}<small>${escapeHtml(inboundSummary)} · ${latestPhoto}</small></td>
     </tr>
   `;
 }
@@ -5939,7 +5938,6 @@ function renderMaterialLedger(ctx) {
       <div class="material-panel-head">
         <div>
           <h3>单品物料台账</h3>
-          <small>数据来源：mock/mockData.mjs 的 materials；表格按单品物料维护图片、数量、绑定任务和发布门禁状态，右侧物料卡片随滚动保持固定。</small>
         </div>
         <div class="material-counts" aria-label="物料概览">
           <span><b>${allRows.length}</b>单品</span>
@@ -5956,7 +5954,7 @@ function renderMaterialLedger(ctx) {
               <th>图片</th>
               <th>物料</th>
               <th>状态</th>
-              <th>数量 state</th>
+              <th>数量</th>
               <th>绑定 / 入库</th>
             </tr>
           </thead>
@@ -6241,7 +6239,6 @@ function renderSelectedMaterialCard(ctx) {
       </div>
       ${renderMaterialImageThumb(material, true)}
       <dl class="compact-dl">
-        <div><dt>mock status</dt><dd>${escapeHtml(material.status ?? "idle")}</dd></div>
         <div><dt>发布状态</dt><dd>${escapeHtml(materialStatusLabel(status))}</dd></div>
         <div><dt>可用数量</dt><dd>${materialAvailableQuantity(material)}${escapeHtml(material.unit ?? "件")}</dd></div>
         <div><dt>库存数量</dt><dd>${material.stockQuantity ?? 0}${escapeHtml(material.unit ?? "件")}</dd></div>
@@ -6249,8 +6246,8 @@ function renderSelectedMaterialCard(ctx) {
         <div><dt>任务需求</dt><dd>${material.requiredQuantity ?? 0}${escapeHtml(material.unit ?? "件")}</dd></div>
         <div><dt>最近入库</dt><dd>${escapeHtml(material.latestInboundAt || "待入库")}</dd></div>
         <div><dt>负责人</dt><dd>${escapeHtml(material.owner)}</dd></div>
-        <div><dt>主图</dt><dd>${escapeHtml(material.imageUrl || "待补")}</dd></div>
-        <div><dt>入库照片</dt><dd>${escapeHtml(material.latestPhotoUrl || "待补")}</dd></div>
+        <div><dt>主图</dt><dd>${material.imageUrl ? "已上传" : "待补"}</dd></div>
+        <div><dt>入库照片</dt><dd>${material.latestPhotoUrl ? "已上传" : "待补"}</dd></div>
         <div><dt>绑定任务</dt><dd>${escapeHtml(material.taskIds?.join("、") || "未绑定")}</dd></div>
         <div><dt>复用</dt><dd>${material.reusable ? "可复用" : "不可复用"}</dd></div>
       </dl>

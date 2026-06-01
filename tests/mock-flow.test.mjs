@@ -547,10 +547,14 @@ test("material center uses ledger, purchase requests, inbound photos, and confli
   assert.match(source, /capture="environment"/);
   assert.match(source, /上传照片或文件/);
   assert.match(source, /availableQuantity/);
-  assert.match(source, /mock\/mockData\.mjs 的 materials/);
-  assert.match(source, /mock 状态/);
-  assert.match(source, /数量 state/);
-  assert.match(source, /绑定 state/);
+  assert.match(source, /物料状态分布/);
+  assert.match(source, /已绑定 \$\{row\.bindings\.length\} 个任务/);
+  assert.match(source, /已有图片/);
+  assert.doesNotMatch(source, /mock\/mockData\.mjs 的 materials/);
+  assert.doesNotMatch(source, /mock 状态/);
+  assert.doesNotMatch(source, /数量 state/);
+  assert.doesNotMatch(source, /绑定 state/);
+  assert.doesNotMatch(source, /mock status/);
   assert.match(source, /bindingVersion/);
   assert.match(source, /reviewStatus/);
   assert.match(source, /materialInboundRecords/);
