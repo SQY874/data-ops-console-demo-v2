@@ -521,6 +521,7 @@ const state = {
   editingScheduleId: "",
   scheduleDraft: null,
   scheduleBulkDraft: null,
+  scheduleCancelConfirmPending: false,
   scheduleCalendarStationFilter: ["工位 01", "工位 02", "工位 03", "工位 04"],
   scheduleCalendarShiftFilter: ["白班", "夜班"],
   selectedScheduleAssignmentId: "",
@@ -1460,6 +1461,7 @@ function openScheduleEditor(id) {
   state.editingScheduleId = id;
   state.scheduleDraft = isVnSchedulePlan(plan) ? vnScheduleDraftFromPlan(plan) : scheduleDraftFromPlan(plan);
   state.scheduleBulkDraft = isVnSchedulePlan(plan) ? defaultVnScheduleBulkDraft(plan) : null;
+  state.scheduleCancelConfirmPending = false;
   state.selectedScheduleAssignmentId = state.scheduleDraft.scheduleAssignments?.[0]?.id ?? "";
   refreshScheduleDraftValidation();
   log(`已打开排期编辑：${plan.title}`);
@@ -1469,9 +1471,56 @@ function cancelScheduleEditor() {
   state.editingScheduleId = "";
   state.scheduleDraft = null;
   state.scheduleBulkDraft = null;
+  state.scheduleCancelConfirmPending = false;
   state.selectedScheduleAssignmentId = "";
   state.scheduleConflictReport = null;
   log("已取消排期编辑。");
+}
+
+function comparableScheduleDraft(draft) {
+  if (!draft) return null;
+  if (draft.mode === "vn-schedule") {
+    return {
+      mode: draft.mode,
+      id: draft.id,
+      title: String(draft.title ?? "").trim(),
+      startDate: draft.startDate,
+      endDate: draft.endDate,
+      scheduleAssignments: (draft.scheduleAssignments ?? []).map((assignment, index) => normalizeScheduleAssignment({ ...assignment, order: index + 1 }, index)),
+    };
+  }
+  return {
+    id: draft.id,
+    title: String(draft.title ?? "").trim(),
+    startDate: draft.startDate,
+    endDate: draft.endDate,
+    dailyQuota: String(draft.dailyQuota ?? ""),
+    executor: String(draft.executor ?? "").trim(),
+    taskItems: (draft.taskItems ?? []).map(normalizeScheduleTaskItem),
+  };
+}
+
+function scheduleDraftBaseline(plan) {
+  if (!plan) return null;
+  return comparableScheduleDraft(isVnSchedulePlan(plan) ? vnScheduleDraftFromPlan(plan) : scheduleDraftFromPlan(plan));
+}
+
+function scheduleDraftHasUnsavedChanges(plan, draft = state.scheduleDraft) {
+  return JSON.stringify(comparableScheduleDraft(draft)) !== JSON.stringify(scheduleDraftBaseline(plan));
+}
+
+function requestCancelScheduleEditor(id) {
+  const plan = state.schedulePlans.find((item) => item.id === id) ?? schedulePlanById(state.editingScheduleId);
+  if (!plan || !state.scheduleDraft || !scheduleDraftHasUnsavedChanges(plan) || state.scheduleCancelConfirmPending) {
+    cancelScheduleEditor();
+    return;
+  }
+  state.scheduleCancelConfirmPending = true;
+  log("当前排期编辑有未保存改动，再次点击确认放弃并返回主页面。");
+}
+
+function markScheduleDraftChanged() {
+  state.scheduleCancelConfirmPending = false;
 }
 
 function opsScheduleDraftFromPlan(plan) {
@@ -1678,6 +1727,7 @@ function saveSchedulePlan(id) {
     state.editingScheduleId = "";
     state.scheduleDraft = null;
     state.scheduleBulkDraft = null;
+    state.scheduleCancelConfirmPending = false;
     state.selectedScheduleAssignmentId = "";
     state.scheduleConflictReport = null;
     log(`已保存排期计划：${plan.title}，当前 revision ${plan.savedRevision} 待发布。`);
@@ -1720,6 +1770,7 @@ function saveSchedulePlan(id) {
   syncReleaseReadinessForProject(plan.projectId);
   state.editingScheduleId = "";
   state.scheduleDraft = null;
+  state.scheduleCancelConfirmPending = false;
   log(`已保存排期计划：${plan.title}，已按 ${taskItems.length} 个任务包生成物料需求。`);
 }
 
@@ -4325,6 +4376,7 @@ function renderScheduleEditor(plan, ctx) {
   const projectMaterials = ctx.projectMaterials;
   const selectedPlan = { ...plan, ...draft, taskItems: draft.taskItems };
   const release = releaseSummaryForPlan(selectedPlan, projectMaterials);
+  const confirmCancel = state.scheduleCancelConfirmPending && scheduleDraftHasUnsavedChanges(plan, draft);
   return `
     <div class="schedule-editor">
       <label>计划名称<input data-action="schedule-draft-input" data-field="title" value="${escapeAttr(draft.title)}" /></label>
@@ -4358,8 +4410,9 @@ function renderScheduleEditor(plan, ctx) {
       </div>
       <div class="action-row">
         ${actionButton({ label: "保存计划", action: "save-schedule-plan", permission: "editSchedule", attrs: { id: plan.id } })}
-        <button class="secondary" data-action="cancel-schedule-edit" data-id="${escapeAttr(plan.id)}">取消</button>
+        <button class="${confirmCancel ? "danger-action" : "secondary"}" data-action="cancel-schedule-edit" data-id="${escapeAttr(plan.id)}">${confirmCancel ? "确认放弃未保存改动" : "取消"}</button>
       </div>
+      ${confirmCancel ? `<small class="action-reason">当前有未保存改动，再次点击将放弃改动并返回。</small>` : ""}
     </div>
   `;
 }
@@ -4990,6 +5043,7 @@ function renderVnScheduleEditor(plan, ctx) {
   const draft = state.scheduleDraft?.id === plan.id && state.scheduleDraft.mode === "vn-schedule" ? state.scheduleDraft : vnScheduleDraftFromPlan(plan);
   const report = state.scheduleConflictReport ?? validateScheduleDraft(draft, ctx);
   const plannedHours = draft.scheduleAssignments.reduce((sum, assignment) => sum + scheduleAssignmentPlannedHours(assignment), 0);
+  const confirmCancel = state.scheduleCancelConfirmPending && scheduleDraftHasUnsavedChanges(plan, draft);
   return `
     <div class="vn-schedule-page schedule-editor-page">
       <section class="schedule-editor-toolbar">
@@ -5000,8 +5054,9 @@ function renderVnScheduleEditor(plan, ctx) {
         </div>
         <div class="action-row">
           ${actionButton({ label: "保存计划", action: "save-schedule-plan", permission: "editSchedule", attrs: { id: plan.id }, disabledReason: report.passed ? "" : "排期限制检测未通过，不能保存。" })}
-          <button class="secondary" data-action="cancel-schedule-edit" data-id="${escapeAttr(plan.id)}">返回主页面</button>
+          <button class="${confirmCancel ? "danger-action" : "secondary"}" data-action="cancel-schedule-edit" data-id="${escapeAttr(plan.id)}">${confirmCancel ? "确认放弃未保存改动" : "返回主页面"}</button>
         </div>
+        ${confirmCancel ? `<small class="action-reason">当前有未保存改动，再次点击将放弃改动并返回主页面。</small>` : ""}
       </section>
       <section class="schedule-editor-fields">
         <label>计划名称<input data-action="schedule-draft-input" data-field="title" value="${escapeAttr(draft.title)}" /></label>
@@ -9791,6 +9846,7 @@ function applyBulkScheduleToDraft() {
     ...draft,
     scheduleAssignments: [...(draft.scheduleAssignments ?? []), ...newAssignments],
   };
+  markScheduleDraftChanged();
   state.selectedScheduleAssignmentId = newAssignments[0]?.id ?? state.selectedScheduleAssignmentId;
   bulkDraft.selectedTaskIds = [];
   refreshScheduleDraftValidation();
@@ -9816,6 +9872,7 @@ function addTaskToSchedule(taskId, station = projectWorkstations()[0], date = sc
     order: (draft.scheduleAssignments ?? []).filter((item) => item.date === date && item.shift === shift && item.station === station).length + 1,
   });
   draft.scheduleAssignments = [...(draft.scheduleAssignments ?? []), assignment];
+  markScheduleDraftChanged();
   state.selectedScheduleAssignmentId = assignment.id;
   refreshScheduleDraftValidation();
   log(`已加入日历：${task.title} -> ${station} / ${date} / ${shift}`);
@@ -9832,6 +9889,7 @@ function dropVnScheduleAssignment(taskId, station, date, shift, assignmentId = "
       shift,
       order: draft.scheduleAssignments.filter((item) => item.date === date && item.shift === shift && item.station === station).length + 1,
     });
+    markScheduleDraftChanged();
     state.selectedScheduleAssignmentId = existing.id;
   } else {
     addTaskToSchedule(taskId, station, date, shift);
@@ -9906,6 +9964,7 @@ function updateScheduleAssignmentHours(assignmentId, value) {
   const assignment = draft?.scheduleAssignments?.find((item) => item.id === assignmentId);
   if (!assignment) return;
   assignment.plannedEffectiveHours = Math.max(0.5, numericHours(value, assignment.plannedEffectiveHours));
+  markScheduleDraftChanged();
   state.selectedScheduleAssignmentId = assignmentId;
   refreshScheduleDraftValidation();
 }
@@ -9918,6 +9977,7 @@ function removeScheduleAssignmentFromDraft(assignmentId) {
   if (index === -1) return;
   const [removed] = assignments.slice(index, index + 1);
   draft.scheduleAssignments = assignments.filter((assignment) => assignment.id !== assignmentId);
+  markScheduleDraftChanged();
   const nextAssignment = draft.scheduleAssignments[index] ?? draft.scheduleAssignments[index - 1] ?? draft.scheduleAssignments[0];
   state.selectedScheduleAssignmentId = nextAssignment?.id ?? "";
   refreshScheduleDraftValidation();
@@ -10631,6 +10691,7 @@ function updateScheduleTaskSelection(taskId, selected) {
   if (!selected) {
     state.scheduleDraft.taskItems = state.scheduleDraft.taskItems.filter((item) => item.taskId !== taskId);
   }
+  markScheduleDraftChanged();
 }
 
 function updateScheduleTaskQuota(taskId, value) {
@@ -10638,11 +10699,15 @@ function updateScheduleTaskQuota(taskId, value) {
   if (!item) return;
   item.weeklyQuota = parseScheduleQuota(value) || item.weeklyQuota;
   item.plannedHours = estimatePlanItemHours(item.weeklyQuota);
+  markScheduleDraftChanged();
 }
 
 function updateScheduleTaskPriority(taskId, value) {
   const item = state.scheduleDraft?.taskItems.find((entry) => entry.taskId === taskId);
-  if (item) item.priority = value;
+  if (item) {
+    item.priority = value;
+    markScheduleDraftChanged();
+  }
 }
 
 app.addEventListener("change", (event) => {
@@ -10703,7 +10768,10 @@ app.addEventListener("change", (event) => {
     return;
   }
   if (target?.dataset?.action === "schedule-draft-input") {
-    if (state.scheduleDraft) state.scheduleDraft[target.dataset.field] = target.value;
+    if (state.scheduleDraft) {
+      state.scheduleDraft[target.dataset.field] = target.value;
+      markScheduleDraftChanged();
+    }
     return;
   }
   if (target?.dataset?.action === "schedule-bulk-input") {
@@ -10948,7 +11016,10 @@ app.addEventListener("input", (event) => {
     restoreRenderedInput(`[data-action="review-reason-input"][data-id="${target.dataset.id}"]`, target.value);
     return;
   } else if (target?.dataset?.action === "schedule-draft-input") {
-    if (state.scheduleDraft) state.scheduleDraft[target.dataset.field] = target.value;
+    if (state.scheduleDraft) {
+      state.scheduleDraft[target.dataset.field] = target.value;
+      markScheduleDraftChanged();
+    }
     refreshScheduleDraftValidation();
     return;
   } else if (target?.dataset?.action === "schedule-bulk-input") {
@@ -11348,7 +11419,7 @@ app.addEventListener("click", (event) => {
   if (action === "edit-schedule-plan") openScheduleEditor(id);
   if (action === "save-schedule-plan") saveSchedulePlan(id);
   if (action === "publish-schedule-plan") publishSchedulePlan(id);
-  if (action === "cancel-schedule-edit") cancelScheduleEditor();
+  if (action === "cancel-schedule-edit") requestCancelScheduleEditor(id);
   if (action === "remove-schedule-assignment") removeScheduleAssignmentFromDraft(id);
   if (action === "edit-ops-schedule") openOpsScheduleEditor(id);
   if (action === "cancel-ops-schedule-edit") cancelOpsScheduleEditor();
