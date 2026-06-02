@@ -434,6 +434,7 @@ const state = {
     id: "",
     title: "",
     description: "",
+    targetEffectiveHours: "0.5",
     materialSelections: [],
     sop: "",
   },
@@ -2072,6 +2073,7 @@ function resetSingleTaskDraft() {
     id: "",
     title: "",
     description: "",
+    targetEffectiveHours: "0.5",
     materialSelections: [],
     sop: "",
   };
@@ -2084,6 +2086,7 @@ function singleTaskDraftHasContent(draft = state.singleTaskDraft) {
     draft.id.trim()
     || draft.title.trim()
     || draft.description.trim()
+    || String(draft.targetEffectiveHours ?? "").trim() !== "0.5"
     || draft.sop.trim()
     || singleTaskMaterialSelections(draft).length
     || state.singleTaskMaterialQuery.trim()
@@ -2117,10 +2120,12 @@ function singleTaskErrors(draft = state.singleTaskDraft) {
   });
   const invalidRequestName = selections.some((selection) => selection.type === "new" && !selection.name.trim());
   const invalidNeededBy = selections.some((selection) => selection.type === "new" && !selection.neededBy);
+  const targetEffectiveHours = Number.parseFloat(draft.targetEffectiveHours);
   return {
     id: draft.id.trim() ? "" : "请填写任务 ID",
     title: draft.title.trim() ? "" : "请填写任务名称",
     description: draft.description.trim() ? "" : "请填写任务描述",
+    targetEffectiveHours: Number.isFinite(targetEffectiveHours) && targetEffectiveHours > 0 ? "" : "请填写大于 0 的目标有效时长",
     materialId: hasMaterialSelection ? "" : "请选择已有物料或创建新物料需求",
     requestedMaterialName: invalidRequestName ? "请填写需求物料名称" : "",
     requestedMaterialQuantity: invalidQuantity ? "请填写大于 0 的任务所需数量" : "",
@@ -2338,6 +2343,7 @@ function renderSingleTaskEntry(ctx) {
         <div class="task-form-grid">
           <label class="${state.singleTaskSubmitted && errors.id ? "invalid" : ""}"><span>${requiredLabel("任务 ID")}</span><input data-action="single-task-draft" data-field="id" value="${escapeAttr(draft.id)}" placeholder="例如 task-vn-new-001" />${singleTaskFieldError(errors, "id")}</label>
           <label class="${state.singleTaskSubmitted && errors.title ? "invalid" : ""}"><span>${requiredLabel("任务名称")}</span><input data-action="single-task-draft" data-field="title" value="${escapeAttr(draft.title)}" placeholder="例如 打开面霜罐外盖" />${singleTaskFieldError(errors, "title")}</label>
+          <label class="${state.singleTaskSubmitted && errors.targetEffectiveHours ? "invalid" : ""}"><span>${requiredLabel("目标有效时长")}</span><input type="number" min="0.1" step="0.1" data-action="single-task-draft" data-field="targetEffectiveHours" value="${escapeAttr(draft.targetEffectiveHours)}" placeholder="例如 0.5" />${singleTaskFieldError(errors, "targetEffectiveHours")}</label>
           <label class="wide ${state.singleTaskSubmitted && errors.description ? "invalid" : ""}"><span>${requiredLabel("任务描述")}</span><textarea data-action="single-task-draft" data-field="description" placeholder="描述动作、起止状态、采集目标和注意事项">${escapeHtml(draft.description)}</textarea>${singleTaskFieldError(errors, "description")}</label>
           <div class="wide">
             ${renderMaterialSearchPicker(ctx, errors)}
@@ -3164,8 +3170,9 @@ function taskPoolEffectiveMetrics(row) {
     const target = Number.parseFloat(row.targetEffectiveHours) || BATCH_IMPORT_EFFECTIVE_HOURS;
     return { current: 0, target, progress: 0 };
   }
+  const explicitTarget = Number.parseFloat(row.targetEffectiveHours);
   const { currentEffectiveHours, targetEffectiveHours } = excelTaskEffectiveHours(row);
-  const target = Math.max(0.1, Number(targetEffectiveHours) || 0.1);
+  const target = Math.max(0.1, explicitTarget || Number(targetEffectiveHours) || 0.1);
   const current = Math.max(0, Number(currentEffectiveHours) || 0);
   const progress = Math.min(100, Math.round((current / Math.max(target, 0.1)) * 100));
   return { current, target, progress };
@@ -10061,6 +10068,7 @@ function saveSingleTask() {
     log(`任务 ID 已存在：${draft.id.trim()}。`);
     return;
   }
+  const targetEffectiveHours = Math.max(0.1, Number.parseFloat(draft.targetEffectiveHours));
   const newTask = {
     id: draft.id.trim(),
     externalTaskId: "",
@@ -10072,6 +10080,7 @@ function saveSingleTask() {
     sceneL2: "桌面",
     action: draft.description.trim(),
     requiredQuota: 100,
+    targetEffectiveHours,
     status: "可排期",
     source: "内部录入",
     constraintStatus: "通过",
