@@ -436,6 +436,7 @@ const state = {
   singleTaskMaterialQuery: "",
   singleTaskSubmitted: false,
   taskMaterialEditDraft: taskEditDraftDefaults(),
+  taskMaterialEditQuery: "",
   taskMaterialOverrides: structuredClone(taskPoolDemoOverrides),
   editingTaskId: "",
   taskStatusDrafts: {},
@@ -2107,6 +2108,10 @@ function singleTaskFieldError(errors, field) {
   return state.singleTaskSubmitted && errors[field] ? `<small class="field-error">${escapeHtml(errors[field])}</small>` : "";
 }
 
+function materialSelectionFieldError(errors, field, submitted = state.singleTaskSubmitted) {
+  return submitted && errors[field] ? `<small class="field-error">${escapeHtml(errors[field])}</small>` : "";
+}
+
 function updateSingleTaskDraft(field, value) {
   state.singleTaskDraft[field] = value;
 }
@@ -2116,9 +2121,11 @@ function updateSingleTaskMaterialSelection(key, field, value) {
   if (selection) selection[field] = value;
 }
 
-function materialSearchResults(ctx) {
-  const query = state.singleTaskMaterialQuery.trim().toLowerCase();
-  const selectedMaterialIds = new Set(singleTaskMaterialSelections()
+function materialSearchResults(ctx, options = {}) {
+  const draft = options.draft ?? state.singleTaskDraft;
+  const queryText = options.query ?? state.singleTaskMaterialQuery;
+  const query = queryText.trim().toLowerCase();
+  const selectedMaterialIds = new Set(singleTaskMaterialSelections(draft)
     .filter((selection) => selection.type === "existing")
     .map((selection) => selection.materialId));
   return ctx.projectMaterials
@@ -2145,7 +2152,10 @@ function materialSearchHasExactMatch(ctx, query = state.singleTaskMaterialQuery)
     .some((value) => String(value).trim().toLowerCase() === normalized));
 }
 
-function renderExistingSingleTaskMaterialCard(ctx, selection, errors) {
+function renderExistingSingleTaskMaterialCard(ctx, selection, errors, options = {}) {
+  const selectionAction = options.selectionAction ?? "single-task-material-selection";
+  const removeAction = options.removeAction ?? "remove-single-task-material-selection";
+  const submitted = options.submitted ?? state.singleTaskSubmitted;
   const material = ctx.projectMaterials.find((item) => item.id === selection.materialId);
   if (!material) return "";
   return `
@@ -2170,17 +2180,20 @@ function renderExistingSingleTaskMaterialCard(ctx, selection, errors) {
           </div>
           <label class="selected-material-quantity">
             <span>任务所需数量</span>
-            <input type="number" min="1" data-action="single-task-material-selection" data-key="${escapeAttr(selection.key)}" data-field="quantity" value="${escapeAttr(selection.quantity ?? "1")}" />
-            ${singleTaskFieldError(errors, "requestedMaterialQuantity")}
+            <input type="number" min="1" data-action="${escapeAttr(selectionAction)}" data-key="${escapeAttr(selection.key)}" data-field="quantity" value="${escapeAttr(selection.quantity ?? "1")}" />
+            ${materialSelectionFieldError(errors, "requestedMaterialQuantity", submitted)}
           </label>
         </div>
       </div>
-      <button class="secondary selected-material-remove" data-action="remove-single-task-material-selection" data-key="${escapeAttr(selection.key)}">移除</button>
+      <button class="secondary selected-material-remove" data-action="${escapeAttr(removeAction)}" data-key="${escapeAttr(selection.key)}">移除</button>
     </div>
   `;
 }
 
-function renderNewSingleTaskMaterialRequest(selection, errors) {
+function renderNewSingleTaskMaterialRequest(selection, errors, options = {}) {
+  const selectionAction = options.selectionAction ?? "single-task-material-selection";
+  const removeAction = options.removeAction ?? "remove-single-task-material-selection";
+  const submitted = options.submitted ?? state.singleTaskSubmitted;
   return `
     <div class="new-material-request active single-task-new-material-request" data-single-task-material-key="${escapeAttr(selection.key)}">
       <div class="material-search-head">
@@ -2188,62 +2201,71 @@ function renderNewSingleTaskMaterialRequest(selection, errors) {
           <span>提交物料需求</span>
           <small>任务可以先入池；物料采购员会在物料台账看到采购和入库截止时间。</small>
         </div>
-        <button class="secondary" data-action="remove-single-task-material-selection" data-key="${escapeAttr(selection.key)}">移除</button>
+        <button class="secondary" data-action="${escapeAttr(removeAction)}" data-key="${escapeAttr(selection.key)}">移除</button>
       </div>
       <div class="new-material-request-grid">
         <label>需求物料名称
-          <input data-action="single-task-material-selection" data-key="${escapeAttr(selection.key)}" data-field="name" value="${escapeAttr(selection.name)}" placeholder="例如 浅口陶瓷碗" />
-          ${singleTaskFieldError(errors, "requestedMaterialName")}
+          <input data-action="${escapeAttr(selectionAction)}" data-key="${escapeAttr(selection.key)}" data-field="name" value="${escapeAttr(selection.name)}" placeholder="例如 浅口陶瓷碗" />
+          ${materialSelectionFieldError(errors, "requestedMaterialName", submitted)}
         </label>
         <label>需求数量
-          <input type="number" min="1" data-action="single-task-material-selection" data-key="${escapeAttr(selection.key)}" data-field="quantity" value="${escapeAttr(selection.quantity ?? "1")}" />
-          ${singleTaskFieldError(errors, "requestedMaterialQuantity")}
+          <input type="number" min="1" data-action="${escapeAttr(selectionAction)}" data-key="${escapeAttr(selection.key)}" data-field="quantity" value="${escapeAttr(selection.quantity ?? "1")}" />
+          ${materialSelectionFieldError(errors, "requestedMaterialQuantity", submitted)}
         </label>
         <label>需要入库时间
-          <input type="datetime-local" data-action="single-task-material-selection" data-key="${escapeAttr(selection.key)}" data-field="neededBy" value="${escapeAttr(selection.neededBy ?? "2026-05-23T10:00")}" />
-          ${singleTaskFieldError(errors, "materialNeededBy")}
+          <input type="datetime-local" data-action="${escapeAttr(selectionAction)}" data-key="${escapeAttr(selection.key)}" data-field="neededBy" value="${escapeAttr(selection.neededBy ?? "2026-05-23T10:00")}" />
+          ${materialSelectionFieldError(errors, "materialNeededBy", submitted)}
         </label>
         <label class="wide">规格或备注
-          <input data-action="single-task-material-selection" data-key="${escapeAttr(selection.key)}" data-field="spec" value="${escapeAttr(selection.spec ?? "")}" placeholder="颜色、尺寸、禁用材质、是否可替代" />
+          <input data-action="${escapeAttr(selectionAction)}" data-key="${escapeAttr(selection.key)}" data-field="spec" value="${escapeAttr(selection.spec ?? "")}" placeholder="颜色、尺寸、禁用材质、是否可替代" />
         </label>
       </div>
       <div class="handoff-note">保存后生成“待采购物料”需求，物料采购员负责采购和拍照入库。</div>
     </div>
-  `;
+`;
 }
 
-function renderMaterialSearchPicker(ctx, errors) {
-  const results = materialSearchResults(ctx);
-  const draft = state.singleTaskDraft;
+function renderMaterialSearchPicker(ctx, errors, options = {}) {
+  const draft = options.draft ?? state.singleTaskDraft;
+  const queryValue = options.query ?? state.singleTaskMaterialQuery;
+  const queryAction = options.queryAction ?? "single-task-material-query";
+  const selectAction = options.selectAction ?? "select-single-task-material";
+  const createAction = options.createAction ?? "select-new-single-task-material";
+  const selectionAction = options.selectionAction ?? "single-task-material-selection";
+  const removeAction = options.removeAction ?? "remove-single-task-material-selection";
+  const submitted = options.submitted ?? state.singleTaskSubmitted;
+  const label = options.label ?? requiredLabel("任务物料");
+  const results = materialSearchResults(ctx, { draft, query: queryValue });
   const selections = singleTaskMaterialSelections(draft);
-  const query = state.singleTaskMaterialQuery.trim();
+  const query = queryValue.trim();
   const canCreateMaterial = Boolean(query) && !materialSearchHasExactMatch(ctx, query);
   const canShowResults = Boolean(query);
   return `
-    <div class="material-search-picker ${state.singleTaskSubmitted && errors.materialId ? "invalid" : ""}">
+    <div class="material-search-picker ${submitted && errors.materialId ? "invalid" : ""}">
       <div class="material-search-head">
-        <span>${requiredLabel("任务物料")}</span>
+        <span>${label}</span>
       </div>
-      <input data-action="single-task-material-query" value="${escapeAttr(state.singleTaskMaterialQuery)}" placeholder="输入物料名称搜索或创建，例如 浅口陶瓷碗" />
+      ${options.currentSummary ?? ""}
+      <input data-action="${escapeAttr(queryAction)}" value="${escapeAttr(queryValue)}" placeholder="输入物料名称搜索或创建，例如 浅口陶瓷碗" />
       ${selections.length ? `
         <div class="single-task-material-stack">
           ${selections.map((selection) => selection.type === "existing"
-            ? renderExistingSingleTaskMaterialCard(ctx, selection, errors)
-            : renderNewSingleTaskMaterialRequest(selection, errors)).join("")}
+            ? renderExistingSingleTaskMaterialCard(ctx, selection, errors, { selectionAction, removeAction, submitted })
+            : renderNewSingleTaskMaterialRequest(selection, errors, { selectionAction, removeAction, submitted })).join("")}
         </div>
       ` : ""}
-      ${singleTaskFieldError(errors, "materialId")}
+      ${materialSelectionFieldError(errors, "materialId", submitted)}
       ${canShowResults ? `
         <div class="material-search-results">
           ${results.map((material) => `
-            <button data-action="select-single-task-material" data-id="${escapeAttr(material.id)}">
+            <button data-action="${escapeAttr(selectAction)}" data-id="${escapeAttr(material.id)}">
               <span class="${badgeClass(materialRisk(material) === "clear" ? "可用" : "待处理")}">${materialRisk(material) === "clear" ? "可用" : "未就绪"}</span>
               <strong>${escapeHtml(material.name)}</strong>
               <small>${escapeHtml(material.id)} · ${escapeHtml(material.specification)}</small>
             </button>
           `).join("")}
           ${canCreateMaterial ? `
-            <button class="create-material-option" data-action="select-new-single-task-material" data-name="${escapeAttr(query)}">
+            <button class="create-material-option" data-action="${escapeAttr(createAction)}" data-name="${escapeAttr(query)}">
               <span class="${badgeClass("待处理")}">创建新物料</span>
               <strong>${escapeHtml(query)}</strong>
               <small>提交物料需求</small>
@@ -3072,20 +3094,91 @@ function openTaskMaterialEdit(row) {
     name: taskPoolTaskName(row),
     description: taskPoolDescription(row),
     materialName: taskPoolMaterialList(row),
+    materialSelections: [],
     requestedQuantity: "1",
     neededBy: "2026-05-23T10:00",
     sop: taskPoolSop(row),
     collectionStatus: taskPoolCollectionStatus(row),
     taskStatus: taskPoolTaskStatus(row),
   };
+  state.taskMaterialEditQuery = "";
+}
+
+function taskMaterialEditSelections(draft = state.taskMaterialEditDraft) {
+  return singleTaskMaterialSelections(draft);
+}
+
+function updateTaskMaterialEditSelection(key, field, value) {
+  const selection = taskMaterialEditSelections().find((item) => item.key === key);
+  if (selection) selection[field] = value;
+}
+
+function taskMaterialEditErrors(draft = state.taskMaterialEditDraft) {
+  const selections = taskMaterialEditSelections(draft);
+  const invalidQuantity = selections.some((selection) => {
+    const value = Number.parseInt(selection.quantity, 10);
+    return !Number.isFinite(value) || value <= 0;
+  });
+  return {
+    requestedMaterialName: selections.some((selection) => selection.type === "new" && !selection.name.trim()) ? "请填写需求物料名称" : "",
+    requestedMaterialQuantity: invalidQuantity ? "请填写大于 0 的任务所需数量" : "",
+    materialNeededBy: selections.some((selection) => selection.type === "new" && !selection.neededBy) ? "请填写需要入库时间" : "",
+  };
+}
+
+function taskPoolLinkTaskId(row) {
+  if (tasks.some((task) => task.id === row.id)) return row.id;
+  if (String(row.id).startsWith(excelScheduleTaskPrefix)) return row.id;
+  return `${excelScheduleTaskPrefix}${row.id}`;
+}
+
+function selectedTaskEditMaterialList(row, selections) {
+  if (!selections.length) return taskPoolMaterialList(row);
+  return selections.map((selection) => {
+    const quantity = Math.max(1, Number.parseInt(selection.quantity, 10) || 1);
+    if (selection.type === "existing") {
+      const material = state.materials.find((item) => item.id === selection.materialId);
+      return `${material?.name ?? selection.materialId}×${quantity}`;
+    }
+    return `${selection.name.trim()}×${quantity}（待采购）`;
+  }).join("、");
+}
+
+function syncTaskEditMaterialLinks(row, existingSelections) {
+  if (!existingSelections.length) return;
+  const linkTaskId = taskPoolLinkTaskId(row);
+  for (let index = taskMaterialLinks.length - 1; index >= 0; index -= 1) {
+    if (taskMaterialLinks[index].taskId === linkTaskId) taskMaterialLinks.splice(index, 1);
+  }
+  existingSelections.forEach((selection) => {
+    const requiredQuantity = Math.max(1, Number.parseInt(selection.quantity, 10) || 1);
+    taskMaterialLinks.push({
+      taskId: linkTaskId,
+      materialId: selection.materialId,
+      requiredQuantity,
+      quantityPer100: requiredQuantity,
+      lossFactor: 1,
+      reviewStatus: "approved",
+      bindingVersion: 1,
+      reviewReason: "任务台账编辑时选择已有物料，系统自动更新关系。",
+    });
+  });
 }
 
 function saveTaskMaterialEdit(rowId) {
   const row = excelTaskPoolRows.find((item) => item.id === rowId);
   if (!row) return;
-  const name = state.taskMaterialEditDraft.materialName.trim();
+  const selections = taskMaterialEditSelections();
+  const existingSelections = selections.filter((selection) => selection.type === "existing");
+  const newMaterialRequests = selections.filter((selection) => selection.type === "new");
+  const errors = taskMaterialEditErrors();
+  const requiredMissing = Object.values(errors).filter(Boolean);
+  if (requiredMissing.length) {
+    log(`任务物料编辑缺少必填字段：${requiredMissing.join("、")}。`);
+    return;
+  }
+  const hasMaterialSelection = selections.length > 0;
   const currentMaterialList = taskPoolMaterialList(row);
-  const exactMaterial = name ? state.materials.find((material) => material.projectId === state.projectId && [material.name, material.id].some((value) => value?.toLowerCase() === name.toLowerCase())) : null;
   const override = {
     ...taskPoolOverride(row),
     name: state.taskMaterialEditDraft.name.trim() || row.name,
@@ -3094,43 +3187,38 @@ function saveTaskMaterialEdit(rowId) {
     collectionStatus: normalizeTaskCompletionStatus(state.taskMaterialEditDraft.collectionStatus),
     taskStatus: state.taskMaterialEditDraft.taskStatus || "可用",
   };
-  if (name && name === currentMaterialList) {
+  if (hasMaterialSelection) {
+    const materialList = selectedTaskEditMaterialList(row, selections);
+    syncTaskEditMaterialLinks(row, existingSelections);
+    state.taskMaterialOverrides[rowId] = {
+      ...override,
+      materialList,
+      status: newMaterialRequests.length ? "待采购物料" : "物料已确认",
+    };
+    newMaterialRequests.forEach((selection) => {
+      createMaterialPurchaseRequest({
+        materialName: selection.name,
+        specification: selection.spec,
+        requestedQuantity: selection.quantity,
+        neededBy: selection.neededBy,
+        taskId: rowId,
+        source: "任务台账编辑",
+      });
+    });
+    log(`${taskPoolTaskName(row)} 已更新物料：${materialList}。`);
+  } else if (currentMaterialList) {
     state.taskMaterialOverrides[rowId] = {
       ...override,
       materialList: currentMaterialList,
       status: taskPoolMaterialStatus(row),
     };
     log(`${taskPoolTaskName(row)} 已更新。`);
-  } else if (exactMaterial) {
-    state.taskMaterialOverrides[rowId] = {
-      ...override,
-      materialList: exactMaterial.name,
-      status: "物料已确认",
-    };
-    log(`${taskPoolTaskName(row)} 已更新，并改为引用已有物料：${exactMaterial.name}。`);
-  } else if (name) {
-    state.taskMaterialOverrides[rowId] = {
-      ...override,
-      materialList: `${name}（待采购）`,
-      status: "待采购物料",
-    };
-    createMaterialPurchaseRequest({
-      materialName: name,
-      requestedQuantity: state.taskMaterialEditDraft.requestedQuantity,
-      neededBy: state.taskMaterialEditDraft.neededBy,
-      taskId: rowId,
-      source: "任务台账编辑",
-    });
-    log(`${taskPoolTaskName(row)} 已更新，并生成待采购物料需求：${name}。`);
   } else {
-    state.taskMaterialOverrides[rowId] = {
-      ...override,
-      materialList: "",
-      status: "物料未 ready",
-    };
+    state.taskMaterialOverrides[rowId] = { ...override, materialList: "", status: "物料未 ready" };
     log(`${taskPoolTaskName(row)} 已更新，当前没有绑定物料。`);
   }
   state.taskMaterialEditDraft = taskEditDraftDefaults();
+  state.taskMaterialEditQuery = "";
 }
 
 function taskEditDraftDefaults() {
@@ -3139,6 +3227,7 @@ function taskEditDraftDefaults() {
     name: "",
     description: "",
     materialName: "",
+    materialSelections: [],
     requestedQuantity: "1",
     neededBy: "2026-05-23T10:00",
     sop: "",
@@ -3517,9 +3606,13 @@ function renderTaskPoolDetail(row, options = {}) {
 
 function renderTaskEditPanel(row) {
   const draft = state.taskMaterialEditDraft;
-  const materialName = draft.materialName || taskPoolMaterialList(row);
+  const currentMaterialList = draft.materialName || taskPoolMaterialList(row);
   const videoFiles = taskPoolEditVideoFiles(row.id);
   const totalVideoSize = videoFiles.reduce((sum, file) => sum + file.size, 0);
+  const materialErrors = taskMaterialEditErrors(draft);
+  const currentMaterialSummary = currentMaterialList && !taskMaterialEditSelections(draft).length
+    ? `<div class="handoff-note">当前物料：${escapeHtml(currentMaterialList)}。如需修改，请搜索已有物料或创建新物料需求。</div>`
+    : "";
   return `
     <aside class="task-pool-detail-panel task-edit-panel" aria-label="编辑任务">
       <div class="task-pool-detail-head">
@@ -3547,15 +3640,20 @@ function renderTaskEditPanel(row) {
         <label class="wide">标准描述
           <textarea data-action="task-material-edit-input" data-field="description" placeholder="输入任务标准描述">${escapeHtml(draft.description || taskPoolDescription(row))}</textarea>
         </label>
-        <label>物料名称
-          <input data-action="task-material-edit-input" data-field="materialName" value="${escapeAttr(materialName)}" placeholder="输入已有物料或新物料名称" />
-        </label>
-        <label>需求数量
-          <input type="number" min="1" data-action="task-material-edit-input" data-field="requestedQuantity" value="${escapeAttr(draft.requestedQuantity)}" />
-        </label>
-        <label>需要入库时间
-          <input type="datetime-local" data-action="task-material-edit-input" data-field="neededBy" value="${escapeAttr(draft.neededBy)}" />
-        </label>
+        <div class="wide">
+          ${renderMaterialSearchPicker(projectContext(), materialErrors, {
+            draft,
+            query: state.taskMaterialEditQuery,
+            queryAction: "task-material-edit-query",
+            selectAction: "select-task-edit-material",
+            createAction: "select-new-task-edit-material",
+            selectionAction: "task-edit-material-selection",
+            removeAction: "remove-task-edit-material-selection",
+            submitted: false,
+            label: "任务物料",
+            currentSummary: currentMaterialSummary,
+          })}
+        </div>
         <label class="wide">SOP
           <textarea data-action="task-material-edit-input" data-field="sop" placeholder="输入任务 SOP">${escapeHtml(draft.sop || taskPoolSop(row))}</textarea>
         </label>
@@ -11076,6 +11174,18 @@ app.addEventListener("input", (event) => {
     render();
     restoreRenderedInput('[data-action="single-task-material-query"]', target.value);
     return;
+  } else if (target?.dataset?.action === "task-edit-material-selection") {
+    updateTaskMaterialEditSelection(target.dataset.key, target.dataset.field, target.value);
+    if (composing) return;
+    render();
+    restoreRenderedInput(`[data-action="task-edit-material-selection"][data-key="${target.dataset.key}"][data-field="${target.dataset.field}"]`, target.value);
+    return;
+  } else if (target?.dataset?.action === "task-material-edit-query") {
+    state.taskMaterialEditQuery = target.value;
+    if (composing) return;
+    render();
+    restoreRenderedInput('[data-action="task-material-edit-query"]', target.value);
+    return;
   } else if (target?.dataset?.action === "station-replenishment-selection") {
     updateStationReplenishmentSelection(target.dataset.key, target.dataset.field, target.value);
     if (composing) return;
@@ -11419,13 +11529,17 @@ app.addEventListener("click", (event) => {
   if (action === "open-task-material-edit") {
     if (state.taskMaterialEditDraft.rowId === id) {
       state.taskMaterialEditDraft = taskEditDraftDefaults();
+      state.taskMaterialEditQuery = "";
     } else {
       const row = excelTaskPoolRows.find((item) => item.id === id);
       if (row) openTaskMaterialEdit(row);
     }
   }
   if (action === "save-task-material-edit") saveTaskMaterialEdit(id);
-  if (action === "cancel-task-material-edit") state.taskMaterialEditDraft = taskEditDraftDefaults();
+  if (action === "cancel-task-material-edit") {
+    state.taskMaterialEditDraft = taskEditDraftDefaults();
+    state.taskMaterialEditQuery = "";
+  }
   if (action === "mark-task-unavailable") markTaskPoolRowUnavailable(id);
   if (action === "reset-task-pool-filters") {
     resetTaskPoolFilters();
@@ -11487,6 +11601,38 @@ app.addEventListener("click", (event) => {
   }
   if (action === "remove-single-task-material-selection") {
     state.singleTaskDraft.materialSelections = singleTaskMaterialSelections().filter((selection) => selection.key !== target.dataset.key);
+  }
+  if (action === "select-task-edit-material") {
+    const material = state.materials.find((item) => item.id === id);
+    if (material) {
+      const selections = taskMaterialEditSelections();
+      if (!selections.some((selection) => selection.type === "existing" && selection.materialId === material.id)) {
+        selections.push({
+          key: `task-edit-existing-${material.id}`,
+          type: "existing",
+          materialId: material.id,
+          quantity: "1",
+        });
+      }
+      state.taskMaterialEditQuery = "";
+    }
+  }
+  if (action === "select-new-task-edit-material") {
+    const materialName = (target.dataset.name || state.taskMaterialEditQuery).trim();
+    if (materialName) {
+      taskMaterialEditSelections().push({
+        key: `task-edit-new-${Date.now()}-${taskMaterialEditSelections().length}`,
+        type: "new",
+        name: materialName,
+        quantity: "1",
+        neededBy: "2026-05-23T10:00",
+        spec: "",
+      });
+      state.taskMaterialEditQuery = "";
+    }
+  }
+  if (action === "remove-task-edit-material-selection") {
+    state.taskMaterialEditDraft.materialSelections = taskMaterialEditSelections().filter((selection) => selection.key !== target.dataset.key);
   }
   if (action === "clear-single-task-material") {
     state.singleTaskDraft.materialSelections = [];

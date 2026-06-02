@@ -1053,6 +1053,16 @@ test("task management module contains complete task operations center demo", () 
   assert.match(source, /normalizeTaskCompletionStatus/);
   assert.match(source, /function renderTaskPoolMaterialPlaceholders/);
   assert.match(source, /function renderTaskEditPanel/);
+  assert.match(source, /taskMaterialEditQuery/);
+  assert.match(source, /function taskMaterialEditSelections/);
+  assert.match(source, /function taskMaterialEditErrors/);
+  assert.match(source, /function syncTaskEditMaterialLinks/);
+  assert.match(source, /data-action="task-material-edit-query"/);
+  assert.match(source, /action === "select-task-edit-material"/);
+  assert.match(source, /action === "select-new-task-edit-material"/);
+  assert.match(source, /action === "remove-task-edit-material-selection"/);
+  assert.match(source, /data-action="task-edit-material-selection"/);
+  assert.match(source, /任务台账编辑时选择已有物料/);
   assert.match(source, /function handleTaskEditVideoFiles/);
   assert.match(source, /function markTaskPoolRowUnavailable/);
   assert.match(source, /taskPoolDemoOverrides/);
