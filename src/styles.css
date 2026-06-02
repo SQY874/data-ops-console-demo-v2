@@ -1431,6 +1431,48 @@ main {
   font-weight: 800;
 }
 
+.list-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel-soft);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.list-pagination.empty {
+  justify-content: flex-start;
+}
+
+.list-pagination span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.list-pagination-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.list-pagination-actions button {
+  min-height: 30px;
+  padding: 5px 9px;
+}
+
+.list-pagination-actions strong {
+  color: var(--ink);
+  font-size: 12px;
+}
+
 .vn-schedule-main-page .schedule-calendar-panel {
   gap: 6px;
   padding: 8px;
@@ -2188,6 +2230,21 @@ main {
 .advance-task-panel {
   display: grid;
   gap: 8px;
+}
+
+.task-list-search {
+  display: grid;
+  gap: 5px;
+  min-width: min(260px, 100%);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.task-list-search input {
+  min-height: 34px;
+  padding: 6px 9px;
+  font-size: 13px;
 }
 
 .advance-task-card {

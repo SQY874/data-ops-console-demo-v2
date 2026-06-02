@@ -769,6 +769,13 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(source, /按离目标有效小时最近排序/);
   assert.match(source, /批量排入任务/);
   assert.match(source, /只展示可排期任务/);
+  assert.match(source, /TASK_LIST_PAGE_SIZE = 20/);
+  assert.match(source, /function renderListPagination/);
+  assert.match(source, /data-action="set-list-page"/);
+  assert.match(source, /全选当前页/);
+  assert.match(source, /paginatedRows\(filteredTasks, bulkDraft\.page\)/);
+  assert.match(source, /paginatedRows\(filteredVnScheduleBulkTasks\(ctx, bulkDraft\), bulkDraft\.page\)\.rows/);
+  assert.doesNotMatch(source, /slice\(0, 80\)/);
   assert.match(source, /function bulkTaskStatus/);
   assert.match(source, /function bulkTaskMaterialText/);
   assert.match(source, /选择任务后会自动生成排入预览/);
@@ -800,6 +807,8 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(source, /data-action="select-schedule-assignment"/);
   assert.match(source, /data-action="schedule-draft-input"/);
   assert.match(source, /data-action="schedule-assignment-hours"/);
+  assert.match(source, /data-action="schedule-task-picker-query"/);
+  assert.match(source, /scheduleTaskPickerPage: 1/);
   assert.match(source, /scheduleCancelConfirmPending/);
   assert.match(source, /function scheduleDraftHasUnsavedChanges/);
   assert.match(source, /function requestCancelScheduleEditor/);
@@ -845,6 +854,8 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(styles, /schedule-editor-calendar-layout/);
   assert.match(styles, /schedule-editor-layout/);
   assert.match(styles, /schedule-task-progress-list/);
+  assert.match(styles, /list-pagination/);
+  assert.match(styles, /task-list-search/);
   assert.match(styles, /effective-progress/);
   assert.match(styles, /shift-calendar-grid/);
   assert.match(styles, /shift-calendar-grid\.compact/);
@@ -1063,6 +1074,10 @@ test("task management module contains complete task operations center demo", () 
   assert.match(source, /data-action="task-pool-query"/);
   assert.match(source, /action === "set-task-pool-sort"/);
   assert.match(source, /taskPoolSortKey: "task"/);
+  assert.match(source, /taskPoolPage: 1/);
+  assert.match(source, /paginatedRows\(rows, state\.taskPoolPage\)/);
+  assert.match(source, /renderListPagination\("task-pool", pageInfo, "正式任务"\)/);
+  assert.match(source, /action === "set-list-page"/);
   assert.match(source, /if \(key === "task"\) return Number\.parseInt\(row\.id, 10\) \|\| row\.id/);
   assert.match(source, /class="task-pool-task-id"/);
   assert.match(source, /function moveSelectedTaskPoolRow/);

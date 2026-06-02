@@ -80,6 +80,7 @@ const leadActionRoleIds = ["management", ...leadRoleIds];
 const materialLedgerRoleIds = ["management", "material"];
 const issueActionRoleIds = ["management", "task-admin", ...leadRoleIds, "material"];
 const leadModuleAccess = ["schedule-dispatch", "execution"];
+const TASK_LIST_PAGE_SIZE = 20;
 
 const moduleRoleActions = {
   dashboard: ["management"],
@@ -413,6 +414,9 @@ const state = {
   taskPoolSopFilter: "all",
   taskPoolSortKey: "task",
   taskPoolSortDir: "asc",
+  taskPoolPage: 1,
+  scheduleTaskPickerQuery: "",
+  scheduleTaskPickerPage: 1,
   selectedTaskPoolRowId: "30001",
   batchImportSheet: "已分配A",
   batchImportGroup: "all",
@@ -839,6 +843,40 @@ function actionButton({ label, action, permission, className = "", attrs = {}, d
   return `<button class="${classes}" data-action="${escapeAttr(action)}"${permissionAttr}${extraAttrs ? ` ${extraAttrs}` : ""}${disabledAttrs}>${label}</button>${actionReason}`;
 }
 
+function clampListPage(page, total, pageSize = TASK_LIST_PAGE_SIZE) {
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  return Math.max(1, Math.min(pageCount, Number.parseInt(page, 10) || 1));
+}
+
+function paginatedRows(rows, page, pageSize = TASK_LIST_PAGE_SIZE) {
+  const currentPage = clampListPage(page, rows.length, pageSize);
+  const start = (currentPage - 1) * pageSize;
+  return {
+    rows: rows.slice(start, start + pageSize),
+    page: currentPage,
+    pageCount: Math.max(1, Math.ceil(rows.length / pageSize)),
+    start,
+    end: Math.min(start + pageSize, rows.length),
+    total: rows.length,
+  };
+}
+
+function renderListPagination(list, pageInfo, label) {
+  if (!pageInfo.total) return `<div class="list-pagination empty"><span>${escapeHtml(label)} 0 条</span></div>`;
+  const previousDisabled = pageInfo.page <= 1 ? " disabled" : "";
+  const nextDisabled = pageInfo.page >= pageInfo.pageCount ? " disabled" : "";
+  return `
+    <div class="list-pagination" aria-label="${escapeAttr(label)}分页">
+      <span>${escapeHtml(label)} ${pageInfo.start + 1}-${pageInfo.end} / ${pageInfo.total} 条 · 每页 ${TASK_LIST_PAGE_SIZE} 条</span>
+      <div class="list-pagination-actions">
+        <button class="secondary" data-action="set-list-page" data-list="${escapeAttr(list)}" data-page="${pageInfo.page - 1}"${previousDisabled}>上一页</button>
+        <strong>${pageInfo.page} / ${pageInfo.pageCount}</strong>
+        <button class="secondary" data-action="set-list-page" data-list="${escapeAttr(list)}" data-page="${pageInfo.page + 1}"${nextDisabled}>下一页</button>
+      </div>
+    </div>
+  `;
+}
+
 function byProject(items) {
   return items.filter((item) => item.projectId === state.projectId);
 }
@@ -1172,6 +1210,7 @@ function defaultVnScheduleBulkDraft(plan) {
     query: "",
     status: "all",
     material: "",
+    page: 1,
     selectedTaskIds: [],
     startDate: firstDate,
     endDate: plan?.endDate ?? firstDate,
@@ -1462,6 +1501,8 @@ function openScheduleEditor(id) {
   state.scheduleDraft = isVnSchedulePlan(plan) ? vnScheduleDraftFromPlan(plan) : scheduleDraftFromPlan(plan);
   state.scheduleBulkDraft = isVnSchedulePlan(plan) ? defaultVnScheduleBulkDraft(plan) : null;
   state.scheduleCancelConfirmPending = false;
+  state.scheduleTaskPickerQuery = "";
+  state.scheduleTaskPickerPage = 1;
   state.selectedScheduleAssignmentId = state.scheduleDraft.scheduleAssignments?.[0]?.id ?? "";
   refreshScheduleDraftValidation();
   log(`已打开排期编辑：${plan.title}`);
@@ -3168,6 +3209,7 @@ function setTaskPoolSort(key) {
     state.taskPoolSortKey = key;
     state.taskPoolSortDir = "asc";
   }
+  state.taskPoolPage = 1;
 }
 
 function resetTaskPoolFilters() {
@@ -3176,6 +3218,7 @@ function resetTaskPoolFilters() {
   state.taskPoolStationFilter = "all";
   state.taskPoolMaterialFilter = "all";
   state.taskPoolSopFilter = "all";
+  state.taskPoolPage = 1;
 }
 
 function renderPreservingMainScroll(afterRestore) {
@@ -3279,8 +3322,10 @@ function renderTaskPoolFilterSelect(field, options, selectedValue) {
 
 function renderTaskPoolLedger() {
   const rows = taskPoolFilteredRows();
+  const pageInfo = paginatedRows(rows, state.taskPoolPage);
+  const visibleRows = pageInfo.rows;
   const counts = taskPoolCounts(excelTaskPoolRows);
-  const selected = rows.find((row) => row.id === state.selectedTaskPoolRowId) ?? rows[0] ?? null;
+  const selected = visibleRows.find((row) => row.id === state.selectedTaskPoolRowId) ?? visibleRows[0] ?? rows[0] ?? null;
   return `
     <section class="task-pool-standalone task-pool-main" aria-label="任务池">
       <div class="task-pool-ledger-summary">
@@ -3310,10 +3355,11 @@ function renderTaskPoolLedger() {
                 </tr>
               </thead>
               <tbody>
-                ${rows.map((row) => renderTaskPoolLedgerRow(row, selected?.id)).join("") || `<tr><td colspan="7">${empty("没有符合当前筛选条件的任务")}</td></tr>`}
+                ${visibleRows.map((row) => renderTaskPoolLedgerRow(row, selected?.id)).join("") || `<tr><td colspan="7">${empty("没有符合当前筛选条件的任务")}</td></tr>`}
               </tbody>
             </table>
           </div>
+          ${renderListPagination("task-pool", pageInfo, "正式任务")}
         </article>
         ${renderTaskPoolDetail(selected)}
       </div>
@@ -4344,6 +4390,24 @@ function scheduleTaskMaterialNames(taskId, projectMaterials) {
     .join("、") || "无需物料";
 }
 
+function filteredScheduleTaskPickerTasks(plan, projectMaterials) {
+  const query = state.scheduleTaskPickerQuery.trim().toLowerCase();
+  return schedulableTasksForProject(plan.projectId).filter((task) => {
+    if (!query) return true;
+    const haystack = [
+      task.id,
+      task.title,
+      task.externalTaskId,
+      task.sceneL1,
+      task.sceneL2,
+      task.action,
+      task.status,
+      scheduleTaskMaterialNames(task.id, projectMaterials),
+    ].filter(Boolean).join(" ").toLowerCase();
+    return haystack.includes(query);
+  });
+}
+
 function renderScheduleTaskPickerRow(task, draft, projectMaterials) {
   const selected = Boolean(draftTaskItem(draft, task.id));
   const item = draftTaskItem(draft, task.id) ?? defaultScheduleTaskItem(task);
@@ -4374,6 +4438,8 @@ function renderScheduleEditor(plan, ctx) {
   const draft = state.scheduleDraft?.id === plan.id ? state.scheduleDraft : scheduleDraftFromPlan(plan);
   const estimate = estimateScheduleDraft(draft);
   const projectMaterials = ctx.projectMaterials;
+  const pickerTasks = filteredScheduleTaskPickerTasks(plan, projectMaterials);
+  const pickerPage = paginatedRows(pickerTasks, state.scheduleTaskPickerPage);
   const selectedPlan = { ...plan, ...draft, taskItems: draft.taskItems };
   const release = releaseSummaryForPlan(selectedPlan, projectMaterials);
   const confirmCancel = state.scheduleCancelConfirmPending && scheduleDraftHasUnsavedChanges(plan, draft);
@@ -4388,8 +4454,11 @@ function renderScheduleEditor(plan, ctx) {
       <label>默认执行对象<input data-action="schedule-draft-input" data-field="executor" value="${escapeAttr(draft.executor)}" /></label>
       <div class="schedule-task-picker">
         <div class="schedule-section-head">
-          <strong>任务包选择</strong>
-          <small>先选本周 task，再由发布工单生成团队、工位和采集员派工。</small>
+          <div>
+            <strong>任务包选择</strong>
+            <small>先选本周 task，再由发布工单生成团队、工位和采集员派工。</small>
+          </div>
+          <label class="task-list-search">搜索任务<input data-action="schedule-task-picker-query" value="${escapeAttr(state.scheduleTaskPickerQuery)}" placeholder="任务名、ID、场景、物料" /></label>
         </div>
         <div class="schedule-task-picker-table" role="table" aria-label="任务包选择">
           <div class="schedule-task-picker-head" role="row">
@@ -4398,8 +4467,9 @@ function renderScheduleEditor(plan, ctx) {
             <span>本周</span>
             <span>优先级</span>
           </div>
-          ${schedulableTasksForProject(plan.projectId).map((task) => renderScheduleTaskPickerRow(task, draft, projectMaterials)).join("")}
+          ${pickerPage.rows.map((task) => renderScheduleTaskPickerRow(task, draft, projectMaterials)).join("") || empty("没有匹配任务")}
         </div>
+        ${renderListPagination("schedule-task-picker", pickerPage, "任务包")}
       </div>
       <div class="schedule-estimate" aria-label="排期估算">
         <span><b>${estimate.dayCount || "-"}</b>天</span>
@@ -4751,7 +4821,8 @@ function renderVnScheduleBulkEditor(plan, draft, ctx) {
   const bulkDraft = ensureVnScheduleBulkDraft(plan);
   const taskPool = vnScheduleBulkTaskPool(ctx);
   const filteredTasks = filteredVnScheduleBulkTasks(ctx, bulkDraft);
-  const visibleTasks = filteredTasks.slice(0, 80);
+  const taskPage = paginatedRows(filteredTasks, bulkDraft.page);
+  const visibleTasks = taskPage.rows;
   const selectedCount = (bulkDraft.selectedTaskIds ?? []).length;
   const stations = vnScheduleStations();
   const stationOptions = stations.map((station) => ({ value: station, label: station }));
@@ -4771,7 +4842,7 @@ function renderVnScheduleBulkEditor(plan, draft, ctx) {
           <small>只展示可排期任务，默认按离目标有效小时最近排序；多选任务后选择日期、班次和单个工位，右侧自动预览。</small>
         </div>
         <div class="action-row">
-          <button class="secondary" data-action="select-visible-bulk-schedule-tasks">全选当前结果</button>
+          <button class="secondary" data-action="select-visible-bulk-schedule-tasks">全选当前页</button>
           <button class="secondary" data-action="clear-bulk-schedule-tasks">清空选择</button>
         </div>
       </div>
@@ -4789,7 +4860,8 @@ function renderVnScheduleBulkEditor(plan, draft, ctx) {
           <div class="schedule-bulk-list" aria-label="可批量选择任务">
             ${visibleTasks.map((task) => renderVnBulkTaskRow(task, bulkDraft, draft, ctx)).join("") || empty("没有匹配任务")}
           </div>
-          <small class="schedule-bulk-footnote">当前结果 ${filteredTasks.length} 个，已显示前 ${visibleTasks.length} 个；已选 ${selectedCount} 个。</small>
+          ${renderListPagination("schedule-bulk", taskPage, "可排期任务")}
+          <small class="schedule-bulk-footnote">已选 ${selectedCount} 个。</small>
         </div>
         <div class="schedule-bulk-settings">
           <div class="schedule-bulk-setting-grid">
@@ -9795,6 +9867,28 @@ function updateScheduleBulkField(field, value) {
   if (!plan || !isVnSchedulePlan(plan)) return;
   const bulkDraft = ensureVnScheduleBulkDraft(plan);
   bulkDraft[field] = value;
+  if (["query", "status", "material"].includes(field)) bulkDraft.page = 1;
+}
+
+function setListPage(list, page) {
+  if (list === "task-pool") {
+    state.taskPoolPage = clampListPage(page, taskPoolFilteredRows().length);
+    const visibleRows = paginatedRows(taskPoolFilteredRows(), state.taskPoolPage).rows;
+    state.selectedTaskPoolRowId = visibleRows[0]?.id ?? "";
+    return;
+  }
+  if (list === "schedule-task-picker") {
+    const plan = schedulePlanById(state.editingScheduleId);
+    if (!plan) return;
+    state.scheduleTaskPickerPage = clampListPage(page, filteredScheduleTaskPickerTasks(plan, projectContext().projectMaterials).length);
+    return;
+  }
+  if (list === "schedule-bulk") {
+    const plan = schedulePlanById(state.editingScheduleId);
+    if (!plan || !isVnSchedulePlan(plan)) return;
+    const bulkDraft = ensureVnScheduleBulkDraft(plan);
+    bulkDraft.page = clampListPage(page, filteredVnScheduleBulkTasks(projectContext(), bulkDraft).length);
+  }
 }
 
 function toggleBulkScheduleTask(taskId, checked) {
@@ -9816,7 +9910,7 @@ function selectVisibleBulkScheduleTasks() {
   const ctx = projectContext();
   const bulkDraft = ensureVnScheduleBulkDraft(plan);
   const selected = new Set(bulkDraft.selectedTaskIds ?? []);
-  filteredVnScheduleBulkTasks(ctx, bulkDraft).slice(0, 80).forEach((task) => selected.add(task.id));
+  paginatedRows(filteredVnScheduleBulkTasks(ctx, bulkDraft), bulkDraft.page).rows.forEach((task) => selected.add(task.id));
   bulkDraft.selectedTaskIds = [...selected];
 }
 
@@ -10845,6 +10939,7 @@ app.addEventListener("change", (event) => {
   }
   if (target?.dataset?.action === "task-pool-filter") {
     state[target.dataset.field] = target.value;
+    state.taskPoolPage = 1;
     state.selectedTaskPoolRowId = "";
     render();
     return;
@@ -10971,10 +11066,18 @@ app.addEventListener("input", (event) => {
     return;
   } else if (target?.dataset?.action === "task-pool-query") {
     state.taskPoolQuery = target.value;
+    state.taskPoolPage = 1;
     state.selectedTaskPoolRowId = "";
     if (composing) return;
     render();
     restoreRenderedInput('[data-action="task-pool-query"]', target.value);
+    return;
+  } else if (target?.dataset?.action === "schedule-task-picker-query") {
+    state.scheduleTaskPickerQuery = target.value;
+    state.scheduleTaskPickerPage = 1;
+    if (composing) return;
+    render();
+    restoreRenderedInput('[data-action="schedule-task-picker-query"]', target.value);
     return;
   } else if (target?.dataset?.action === "material-ledger-query") {
     state.materialLedgerQuery = target.value;
@@ -11262,6 +11365,7 @@ app.addEventListener("click", (event) => {
     state.taskManagementPage = "home";
   }
   if (action === "set-task-management-page") state.taskManagementPage = target.dataset.page || "home";
+  if (action === "set-list-page") setListPage(target.dataset.list, target.dataset.page);
   if (action === "reset-single-task-draft") resetSingleTaskDraft();
   if (action === "save-single-task") saveSingleTask();
   if (action === "set-task-pool-sort") setTaskPoolSort(target.dataset.key);
