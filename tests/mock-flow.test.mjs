@@ -1134,6 +1134,13 @@ test("task management module contains complete task operations center demo", () 
   assert.match(source, /selected-material-detail/);
   assert.match(source, /single-task-material-stack/);
   assert.match(source, /selected-material-image/);
+  assert.match(source, /SINGLE_TASK_DRAFT_LEAVE_MESSAGE/);
+  assert.match(source, /离开任务管理模块会保留草稿/);
+  assert.match(source, /function singleTaskDraftHasContent/);
+  assert.match(source, /function confirmLeaveSingleTaskDraft/);
+  assert.match(source, /window\.addEventListener\("beforeunload"/);
+  assert.match(source, /event\.returnValue = SINGLE_TASK_DRAFT_LEAVE_MESSAGE/);
+  assert.match(source, /if \(action === "set-task-management-page"\) state\.taskManagementPage = target\.dataset\.page \|\| "home"/);
   assert.match(source, /data-field="quantity"/);
   assert.match(source, /requiredQuantity,/);
   assert.match(source, /action === "select-single-task-material"/);

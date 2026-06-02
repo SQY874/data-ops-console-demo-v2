@@ -81,6 +81,7 @@ const materialLedgerRoleIds = ["management", "material"];
 const issueActionRoleIds = ["management", "task-admin", ...leadRoleIds, "material"];
 const leadModuleAccess = ["schedule-dispatch", "execution"];
 const TASK_LIST_PAGE_SIZE = 20;
+const SINGLE_TASK_DRAFT_LEAVE_MESSAGE = "单个任务录入草稿尚未保存，离开任务管理模块会保留草稿，但当前未提交。继续离开？";
 
 const moduleRoleActions = {
   dashboard: ["management"],
@@ -2074,6 +2075,30 @@ function resetSingleTaskDraft() {
   };
   state.singleTaskMaterialQuery = "";
   state.singleTaskSubmitted = false;
+}
+
+function singleTaskDraftHasContent(draft = state.singleTaskDraft) {
+  return Boolean(
+    draft.id.trim()
+    || draft.title.trim()
+    || draft.description.trim()
+    || draft.sop.trim()
+    || singleTaskMaterialSelections(draft).length
+    || state.singleTaskMaterialQuery.trim()
+  );
+}
+
+function shouldConfirmLeavingTaskManagement(nextModuleId) {
+  return state.moduleId === "task-intake"
+    && nextModuleId !== "task-intake"
+    && singleTaskDraftHasContent();
+}
+
+function confirmLeaveSingleTaskDraft(nextModuleId) {
+  if (!shouldConfirmLeavingTaskManagement(nextModuleId)) return true;
+  const confirmed = window.confirm(SINGLE_TASK_DRAFT_LEAVE_MESSAGE);
+  if (!confirmed) log("已留在任务管理，单个任务录入草稿仍保留。");
+  return confirmed;
 }
 
 function singleTaskMaterialSelections(draft = state.singleTaskDraft) {
@@ -11006,6 +11031,12 @@ function updateScheduleTaskPriority(taskId, value) {
   }
 }
 
+window.addEventListener("beforeunload", (event) => {
+  if (!singleTaskDraftHasContent()) return;
+  event.preventDefault();
+  event.returnValue = SINGLE_TASK_DRAFT_LEAVE_MESSAGE;
+});
+
 app.addEventListener("change", (event) => {
   const target = event.target;
   if (target?.dataset?.action === "submission-video-input") {
@@ -11169,8 +11200,14 @@ app.addEventListener("change", (event) => {
     state.taskManagementPage = "home";
   }
   if (target?.dataset?.action === "select-role-view") {
+    const nextModuleId = defaultModuleForRole(target.value);
+    if (!confirmLeaveSingleTaskDraft(nextModuleId)) {
+      target.value = state.roleId;
+      render();
+      return;
+    }
     state.roleId = target.value;
-    state.moduleId = defaultModuleForRole();
+    state.moduleId = nextModuleId;
     state.taskManagementPage = "home";
   }
   if (target?.dataset?.action === "single-task-draft") {
@@ -11203,8 +11240,14 @@ app.addEventListener("input", (event) => {
     state.projectId = target.value;
     state.taskManagementPage = "home";
   } else if (target?.dataset?.action === "select-role-view") {
+    const nextModuleId = defaultModuleForRole(target.value);
+    if (!confirmLeaveSingleTaskDraft(nextModuleId)) {
+      target.value = state.roleId;
+      render();
+      return;
+    }
     state.roleId = target.value;
-    state.moduleId = defaultModuleForRole();
+    state.moduleId = nextModuleId;
     state.taskManagementPage = "home";
   } else if (target?.dataset?.action === "annotation-search") {
     state.annotationSearch = target.value;
@@ -11567,6 +11610,10 @@ app.addEventListener("click", (event) => {
 
   if (action === "select-module") {
     if (canAccessModule(id)) {
+      if (!confirmLeaveSingleTaskDraft(id)) {
+        render();
+        return;
+      }
       state.moduleId = id;
       if (id === "task-intake") state.taskManagementPage = "home";
     } else {
@@ -11574,8 +11621,13 @@ app.addEventListener("click", (event) => {
     }
   }
   if (action === "select-role" && roles.some((role) => role.id === id)) {
+    const nextModuleId = defaultModuleForRole(id);
+    if (!confirmLeaveSingleTaskDraft(nextModuleId)) {
+      render();
+      return;
+    }
     state.roleId = id;
-    state.moduleId = defaultModuleForRole();
+    state.moduleId = nextModuleId;
     state.taskManagementPage = "home";
   }
   if (action === "set-task-management-page") state.taskManagementPage = target.dataset.page || "home";
@@ -11794,6 +11846,17 @@ app.addEventListener("click", (event) => {
   if (action === "jump") {
     if (isCollectorReviewJump(target)) {
       log("采集员只查看提交回执，质检审核由质检审核员处理。");
+      render();
+      return;
+    }
+    const nextRoleId = target.dataset.role && roles.some((role) => role.id === target.dataset.role) ? target.dataset.role : state.roleId;
+    let nextModuleId = state.moduleId;
+    if (target.dataset.module && canAccessModule(target.dataset.module, nextRoleId)) {
+      nextModuleId = target.dataset.module;
+    } else if (!target.dataset.module && target.dataset.role) {
+      nextModuleId = defaultModuleForRole(nextRoleId);
+    }
+    if (!confirmLeaveSingleTaskDraft(nextModuleId)) {
       render();
       return;
     }
