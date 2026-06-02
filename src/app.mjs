@@ -425,6 +425,7 @@ const state = {
   batchImportPage: 1,
   selectedBatchImportRowId: "vn-import-000001",
   batchImportRowOverrides: {},
+  batchImportLogs: [],
   batchTaskEditDraft: batchTaskEditDraftDefaults(),
   batchTaskMaterialQuery: "",
   batchTaskEditSubmitted: false,
@@ -2411,6 +2412,7 @@ function renderBatchTaskImportPage(ctx) {
           <div class="action-row">
             ${actionButton({ label: "确认导入可导入任务", action: "confirm-batch-import", permission: "decideCandidate", disabledReason: importBlocker })}
           </div>
+          ${renderBatchImportLogs()}
         </article>
         <aside class="batch-side-panel" aria-label="批量导入辅助信息">
           <article class="batch-sheet-panel">
@@ -2444,6 +2446,68 @@ function batchImportGroupCounts(rows) {
     review: rows.filter((row) => batchRowGroup(row) === "review").length,
     duplicate: rows.filter((row) => batchRowGroup(row) === "duplicate").length,
   };
+}
+
+function batchImportLogStats(rows = batchImportRowsForSheet()) {
+  const counts = batchImportGroupCounts(rows);
+  const forced = rows.filter((row) => batchImportDecision(row) === "force").length;
+  const rejected = rows.filter((row) => batchImportDecision(row) === "reject").length;
+  return {
+    imported: counts.ready,
+    forced,
+    material: counts.material,
+    review: counts.review,
+    duplicate: counts.duplicate,
+    rejected,
+  };
+}
+
+function addBatchImportLog() {
+  const rows = batchImportRowsForSheet();
+  const selectedSheet = taskWorkbookImportSheets.find((sheet) => sheet.name === state.batchImportSheet);
+  const stats = batchImportLogStats(rows);
+  const fileName = state.taskImportFileName || "演示任务表";
+  const logEntry = {
+    id: `batch-import-log-${Date.now()}`,
+    fileName,
+    sheetName: selectedSheet?.name ?? state.batchImportSheet,
+    totalRows: rows.length,
+    stats,
+  };
+  state.batchImportLogs = [logEntry, ...state.batchImportLogs].slice(0, 5);
+  state.taskManagementPage = "batch";
+  log(`批量导入成功：${fileName} / ${logEntry.sheetName} 导入 ${stats.imported} 条任务。`);
+}
+
+function renderBatchImportLogs() {
+  if (!state.batchImportLogs.length) return "";
+  return `
+    <article class="batch-import-log-panel" aria-label="导入日志">
+      <div class="task-subhead">
+        <strong>导入日志</strong>
+        <small>最近 ${state.batchImportLogs.length} 次确认导入</small>
+      </div>
+      <div class="batch-import-log-list">
+        ${state.batchImportLogs.map((entry) => `
+          <div class="batch-import-log-entry">
+            <div>
+              <span class="${badgeClass("可用")}">导入成功</span>
+              <strong>${escapeHtml(entry.fileName)} / ${escapeHtml(entry.sheetName)}</strong>
+              <small>${entry.totalRows} 行任务明细</small>
+            </div>
+            <dl>
+              <div><dt>成功导入</dt><dd>${entry.stats.imported}</dd></div>
+              <div><dt>人工导入</dt><dd>${entry.stats.forced}</dd></div>
+              <div><dt>待物料处理</dt><dd>${entry.stats.material}</dd></div>
+              <div><dt>需确认</dt><dd>${entry.stats.review}</dd></div>
+              <div><dt>疑似重复</dt><dd>${entry.stats.duplicate}</dd></div>
+              <div><dt>已拒绝跳过</dt><dd>${entry.stats.rejected}</dd></div>
+            </dl>
+          </div>
+        `).join("")}
+      </div>
+    </article>
+  `;
 }
 
 const BATCH_IMPORT_EFFECTIVE_HOURS = 0.5;
@@ -9964,6 +10028,7 @@ function decideCandidate(id, decision) {
 function simulateTaskImport(files) {
   const file = files?.[0];
   state.taskImportFileName = file?.name ?? "任务导入模板.xlsx";
+  state.batchImportLogs = [];
   const batchId = `import-demo-${Date.now()}`;
   state.taskImportBatches.unshift({
     id: batchId,
@@ -11735,9 +11800,7 @@ app.addEventListener("click", (event) => {
   }
   if (action === "set-batch-import-decision") setBatchImportDecision(id, target.dataset.decision);
   if (action === "confirm-batch-import") {
-    const readyCount = batchImportRowsForSheet().filter((row) => batchRowGroup(row) === "ready").length;
-    const materialCount = batchImportRowsForSheet().filter((row) => batchRowGroup(row) === "material").length;
-    log(`已确认导入 ${readyCount} 条高置信任务；${materialCount} 条打上待人工匹配物料 tag，待任务管理员在任务台账编辑。`);
+    addBatchImportLog();
   }
   if (action === "select-single-task-material") {
     const material = state.materials.find((item) => item.id === id);

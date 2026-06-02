@@ -3452,6 +3452,76 @@ main {
   overflow-wrap: anywhere;
 }
 
+.batch-import-log-panel {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-soft);
+}
+
+.batch-import-log-list {
+  display: grid;
+  gap: 8px;
+}
+
+.batch-import-log-entry {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.batch-import-log-entry > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  min-width: 0;
+}
+
+.batch-import-log-entry strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.batch-import-log-entry small {
+  flex-basis: 100%;
+}
+
+.batch-import-log-entry dl {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.batch-import-log-entry dl div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px;
+  border-radius: 7px;
+  background: var(--panel-soft);
+}
+
+.batch-import-log-entry dt {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 850;
+}
+
+.batch-import-log-entry dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 900;
+}
+
 .batch-side-panel .task-pool-detail-panel {
   position: static;
   min-height: 0;
@@ -7088,6 +7158,7 @@ th {
   .task-management-kpis,
   .task-pool-ledger-summary,
   .batch-import-context,
+  .batch-import-log-entry dl,
   .role-doc-grid,
   .project-config-metrics,
   .setting-form-grid,
@@ -7140,6 +7211,10 @@ th {
   .material-station-select-controls,
   .import-layout {
     grid-template-columns: 1fr;
+  }
+
+  .batch-import-log-entry dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .project-config-title {
