@@ -2301,6 +2301,9 @@ function batchRowTargetEffectiveHours(row) {
 }
 
 function batchRowGroup(row) {
+  const decision = batchImportDecision(row);
+  if (decision === "force") return "ready";
+  if (decision === "reject") return "rejected";
   const materialStatus = batchImportMaterialStatus(row);
   if (row.group === "material" && materialStatus === "已匹配") return "ready";
   if (row.group === "ready" && materialStatus !== "已匹配") return "material";
@@ -2328,6 +2331,7 @@ function batchGroupLabel(group) {
     material: "待人工匹配物料",
     review: "需人工确认",
     duplicate: "疑似重复",
+    rejected: "已拒绝导入",
   }[group] ?? "待处理";
 }
 
@@ -2337,7 +2341,26 @@ function batchGroupBadgeValue(group) {
     material: "待处理",
     review: "待处理",
     duplicate: "不可发布",
+    rejected: "不可发布",
   }[group] ?? "待处理";
+}
+
+function batchImportDecision(row) {
+  return batchImportOverride(row).importDecision ?? "";
+}
+
+function batchImportRowLabel(row) {
+  const decision = batchImportDecision(row);
+  if (decision === "force") return "人工导入";
+  if (decision === "reject") return "已拒绝导入";
+  return batchGroupLabel(batchRowGroup(row));
+}
+
+function batchImportRowBadgeValue(row) {
+  const decision = batchImportDecision(row);
+  if (decision === "force") return "可用";
+  if (decision === "reject") return "不可发布";
+  return batchGroupBadgeValue(batchRowGroup(row));
 }
 
 function renderBatchSheetCard(sheet) {
@@ -2439,6 +2462,7 @@ function batchImportMaterialStatus(row) {
 
 function batchImportTaskPoolRow(row) {
   const materialStatus = batchImportMaterialStatus(row);
+  const importDecision = batchImportDecision(row);
   return {
     id: row.normalized.taskId,
     name: batchImportTitle(row),
@@ -2453,6 +2477,9 @@ function batchImportTaskPoolRow(row) {
     sceneL2: batchImportSceneL2(row),
     targetEffectiveHours: BATCH_IMPORT_EFFECTIVE_HOURS,
     batchImportPreview: true,
+    importDecision,
+    importGroup: batchRowGroup(row),
+    importRowId: row.id,
     hasMaterialImage: false,
   };
 }
@@ -2658,7 +2685,7 @@ function renderBatchPreviewRow(row, selectedId) {
   const targetEffectiveHours = batchRowTargetEffectiveHours(row);
   return `
     <div class="batch-preview-row ${row.id === selectedId ? "selected" : ""}" role="row" data-batch-import-row-id="${escapeAttr(row.id)}">
-      <span class="${badgeClass(batchGroupBadgeValue(batchRowGroup(row)))}">${escapeHtml(batchGroupLabel(batchRowGroup(row)))}</span>
+      <span class="${badgeClass(batchImportRowBadgeValue(row))}">${escapeHtml(batchImportRowLabel(row))}</span>
       <div class="task-row-main">
         <small class="task-pool-task-id">${escapeHtml(row.normalized.taskId)}</small>
         <strong>${escapeHtml(batchImportTitle(row))}</strong>
@@ -2717,6 +2744,20 @@ function saveBatchTaskEdit(rowId) {
   state.batchTaskMaterialQuery = "";
   state.batchTaskEditSubmitted = false;
   log(`${batchImportTitle(row)} 已更新，任务明细表已同步。`);
+}
+
+function setBatchImportDecision(rowId, decision) {
+  const row = batchImportRowById(rowId);
+  if (!row) return;
+  state.batchImportRowOverrides[row.id] = {
+    ...batchImportOverride(row),
+    importDecision: decision === "reject" ? "reject" : "force",
+  };
+  state.selectedBatchImportRowId = row.id;
+  const title = batchImportTitle(row);
+  log(decision === "reject"
+    ? `${title} 已拒绝导入。`
+    : `${title} 已标记为仍要导入。`);
 }
 
 function renderBatchTaskEditPanel(row) {
@@ -3152,6 +3193,21 @@ function focusBatchPreviewPanel() {
   }
 }
 
+function renderBatchImportDecisionAction(row) {
+  const importRowId = row.importRowId ?? row.id;
+  const isImportable = row.importGroup === "ready";
+  return actionButton({
+    label: isImportable ? "拒绝导入该任务" : "仍要导入该任务",
+    action: "set-batch-import-decision",
+    permission: "decideCandidate",
+    className: isImportable ? "danger-action" : "secondary",
+    attrs: {
+      id: importRowId,
+      decision: isImportable ? "reject" : "force",
+    },
+  });
+}
+
 function renderTaskPoolHeader(key, label, control = "") {
   const active = state.taskPoolSortKey === key;
   const sortLabel = active ? (state.taskPoolSortDir === "asc" ? "升序" : "降序") : "排序";
@@ -3263,7 +3319,10 @@ function renderTaskPoolDetail(row, options = {}) {
   const metrics = taskPoolEffectiveMetrics(row);
   const taskUnavailable = taskPoolTaskStatus(row) === "不可用";
   const batchPreviewActions = row.batchImportPreview
-    ? `<div class="action-row"><button class="secondary" data-action="open-batch-task-edit" data-id="${escapeAttr(row.id)}">编辑任务</button></div>`
+    ? `<div class="action-row">
+        ${renderBatchImportDecisionAction(row)}
+        <button class="secondary" data-action="open-batch-task-edit" data-id="${escapeAttr(row.id)}">编辑任务</button>
+      </div>`
     : "";
   const metaItems = row.batchImportPreview
     ? [
@@ -11051,6 +11110,7 @@ app.addEventListener("click", (event) => {
     "open-batch-task-edit",
     "save-batch-task-edit",
     "cancel-batch-task-edit",
+    "set-batch-import-decision",
     "select-batch-task-material",
     "select-new-batch-task-material",
     "remove-batch-task-material-selection",
@@ -11151,6 +11211,7 @@ app.addEventListener("click", (event) => {
     state.batchTaskMaterialQuery = "";
     state.batchTaskEditSubmitted = false;
   }
+  if (action === "set-batch-import-decision") setBatchImportDecision(id, target.dataset.decision);
   if (action === "confirm-batch-import") {
     const readyCount = batchImportRowsForSheet().filter((row) => batchRowGroup(row) === "ready").length;
     const materialCount = batchImportRowsForSheet().filter((row) => batchRowGroup(row) === "material").length;
