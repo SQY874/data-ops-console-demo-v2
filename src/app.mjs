@@ -3094,7 +3094,7 @@ function openTaskMaterialEdit(row) {
     name: taskPoolTaskName(row),
     description: taskPoolDescription(row),
     materialName: taskPoolMaterialList(row),
-    materialSelections: [],
+    materialSelections: taskEditSelectionsFromRow(row),
     requestedQuantity: "1",
     neededBy: "2026-05-23T10:00",
     sop: taskPoolSop(row),
@@ -3102,6 +3102,59 @@ function openTaskMaterialEdit(row) {
     taskStatus: taskPoolTaskStatus(row),
   };
   state.taskMaterialEditQuery = "";
+}
+
+function materialNameWithoutQuantity(value = "") {
+  return String(value)
+    .replace(/（待采购）$/, "")
+    .replace(/[×x*]\s*\d+.*$/, "")
+    .trim();
+}
+
+function materialQuantityFromText(value = "") {
+  const match = String(value).match(/[×x*]\s*(\d+)/);
+  return match ? String(Math.max(1, Number.parseInt(match[1], 10) || 1)) : "1";
+}
+
+function taskEditSelectionsFromRow(row) {
+  const linkTaskId = taskPoolLinkTaskId(row);
+  const linkedSelections = taskMaterialLinksForTask(linkTaskId)
+    .map((link) => {
+      const material = state.materials.find((item) => item.id === link.materialId);
+      if (!material) return null;
+      return {
+        key: `task-edit-existing-${material.id}`,
+        type: "existing",
+        materialId: material.id,
+        quantity: String(Math.max(1, Number.parseInt(link.requiredQuantity ?? link.quantityPer100 ?? 1, 10) || 1)),
+      };
+    })
+    .filter(Boolean);
+  if (linkedSelections.length) return linkedSelections;
+  return taskPoolMaterialItems(row).map((item, index) => {
+    const name = materialNameWithoutQuantity(item);
+    const quantity = materialQuantityFromText(item);
+    const material = state.materials.find((candidate) => (
+      candidate.projectId === state.projectId
+      && [candidate.name, candidate.id].some((value) => value?.trim().toLowerCase() === name.toLowerCase())
+    ));
+    if (material) {
+      return {
+        key: `task-edit-existing-${material.id}-${index}`,
+        type: "existing",
+        materialId: material.id,
+        quantity,
+      };
+    }
+    return {
+      key: `task-edit-new-existing-${Date.now()}-${index}`,
+      type: "new",
+      name,
+      quantity,
+      neededBy: "2026-05-23T10:00",
+      spec: "",
+    };
+  });
 }
 
 function taskMaterialEditSelections(draft = state.taskMaterialEditDraft) {
@@ -3606,13 +3659,9 @@ function renderTaskPoolDetail(row, options = {}) {
 
 function renderTaskEditPanel(row) {
   const draft = state.taskMaterialEditDraft;
-  const currentMaterialList = draft.materialName || taskPoolMaterialList(row);
   const videoFiles = taskPoolEditVideoFiles(row.id);
   const totalVideoSize = videoFiles.reduce((sum, file) => sum + file.size, 0);
   const materialErrors = taskMaterialEditErrors(draft);
-  const currentMaterialSummary = currentMaterialList && !taskMaterialEditSelections(draft).length
-    ? `<div class="handoff-note">当前物料：${escapeHtml(currentMaterialList)}。如需修改，请搜索已有物料或创建新物料需求。</div>`
-    : "";
   return `
     <aside class="task-pool-detail-panel task-edit-panel" aria-label="编辑任务">
       <div class="task-pool-detail-head">
@@ -3651,7 +3700,6 @@ function renderTaskEditPanel(row) {
             removeAction: "remove-task-edit-material-selection",
             submitted: false,
             label: "任务物料",
-            currentSummary: currentMaterialSummary,
           })}
         </div>
         <label class="wide">SOP
