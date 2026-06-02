@@ -67,6 +67,7 @@ button.locked-action:hover {
   opacity: 1;
 }
 
+a.secondary,
 button.secondary,
 .source-card,
 .station {
@@ -75,11 +76,24 @@ button.secondary,
   color: var(--ink);
 }
 
+a.secondary:hover,
 button.secondary:hover,
 .source-card:hover,
 .station:hover {
   border-color: var(--primary);
   background: var(--primary-soft);
+}
+
+a.secondary {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 13px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-weight: 750;
+  text-decoration: none;
 }
 
 button.secondary.locked-action,

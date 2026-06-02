@@ -711,6 +711,8 @@ export const materials = [
     remark: "规格变更后绑定需复核，且当前可用数量不足。",
     reuseRule: "纸盒开合类任务单独占用，缺口进入补充处理队列",
     lossFactor: 1.15,
+    purchaseLink: "https://s.taobao.com/search?q=%E9%80%8F%E6%98%8E%E6%94%B6%E7%BA%B3%E7%9B%92",
+    purchaseStatus: "链接可用",
     owner: "物料采购员",
   },
   {

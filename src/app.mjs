@@ -1742,7 +1742,7 @@ function publishSchedulePlan(id) {
 function badgeClass(value) {
   if (["已关闭", "已验收", "已确认", "已入库", "链接可用", "可发布", "通过", "已提交", "可用", "已发布", "已下发", "可提前", "已提入本周", "已采集", "可采集", "空闲", "已通过"].includes(value)) return "badge success";
   if (["物料未就绪", "质检不通过", "驳回", "不可发布", "退回", "有问题", "待补采/返工", "需补充", "不可用", "已拒绝"].includes(value)) return "badge danger";
-  if (["待处理", "待分派", "处理中", "待复核", "质检中", "质检审核中", "审核中", "待采购", "采购中", "待验收", "标注中", "待标注", "采集中", "待提交", "待拖入视频", "部分可发布", "下周候补", "待物料", "未采集", "待排期", "缺SOP", "待审核", "有未发布修改", "已规划", "使用中", "需复核", "草稿"].includes(value)) return "badge warning";
+  if (["待处理", "待分派", "处理中", "待复核", "质检中", "质检审核中", "审核中", "待采购", "采购中", "待验收", "标注中", "待标注", "采集中", "待提交", "待拖入视频", "部分可发布", "下周候补", "待物料", "未采集", "待排期", "缺SOP", "待审核", "有未发布修改", "已规划", "使用中", "需复核", "需购买", "草稿"].includes(value)) return "badge warning";
   return "badge";
 }
 
@@ -6222,6 +6222,7 @@ const materialStatusLabels = {
   idle: "空闲",
   planned: "已规划",
   in_use: "使用中",
+  need_purchase: "需购买",
   need_replenishment: "需补充",
   unavailable: "不可用",
 };
@@ -6329,12 +6330,31 @@ function materialScheduleConflictRows(ctx) {
     .filter((row) => row.shortageQuantity > 0);
 }
 
+function materialHasPurchaseHistory(material) {
+  if (!material) return false;
+  const hasInboundRecord = state.materialInboundRecords.some((record) => record.materialId === material.id);
+  return Boolean(
+    material.latestInboundAt
+      || material.latestPhotoUrl
+      || hasInboundRecord
+      || (material.stockQuantity ?? 0) > 0
+  );
+}
+
+function materialPurchaseUrl(material) {
+  if (material.purchaseLink) return material.purchaseLink;
+  return `https://s.taobao.com/search?q=${encodeURIComponent(material.name || material.id || "物料")}`;
+}
+
 function materialStatusForLedger(material, demand, conflictRows) {
   if (material.status === "unavailable") return "unavailable";
-  if ((demand?.shortageQuantity ?? 0) > 0 || conflictRows.some((row) => row.materialId === material.id)) return "need_replenishment";
+  const hasDemandShortage = (demand?.shortageQuantity ?? 0) > 0 || conflictRows.some((row) => row.materialId === material.id);
+  const hasNoAvailableStock = materialAvailableQuantity(material) <= 0;
+  const needsRestock = hasDemandShortage || hasNoAvailableStock || material.status === "need_replenishment";
+  if (needsRestock && !materialHasPurchaseHistory(material)) return "need_purchase";
+  if (needsRestock) return "need_replenishment";
   if (material.status === "in_use") return "in_use";
   if ((demand?.reservedQuantity ?? 0) > 0 || material.status === "planned") return "planned";
-  if (materialAvailableQuantity(material) <= 0) return "need_replenishment";
   return "idle";
 }
 
@@ -6377,7 +6397,7 @@ function filteredMaterialLedgerRows(ctx) {
       || (state.materialLedgerBindingFilter === "unbound" && row.bindings.length === 0);
     return matchesQuery && matchesStatus && matchesOwner && matchesBinding;
   }).sort((a, b) => {
-    const statusScore = (row) => row.status === "need_replenishment" ? 3 : row.status === "unavailable" ? 2 : row.status === "planned" ? 1 : 0;
+    const statusScore = (row) => row.status === "need_purchase" ? 4 : row.status === "need_replenishment" ? 3 : row.status === "unavailable" ? 2 : row.status === "planned" ? 1 : 0;
     return statusScore(b) - statusScore(a)
       || b.demand.shortageQuantity - a.demand.shortageQuantity
       || a.material.name.localeCompare(b.material.name, "zh-Hans-CN");
@@ -6426,7 +6446,7 @@ function renderMaterialStatusStrip(rows) {
   return `
     <div class="material-status-strip" aria-label="物料状态分布">
       ${Object.entries(materialStatusLabels).map(([status, label]) => {
-        const count = rows.filter((row) => row.material.status === status).length;
+        const count = rows.filter((row) => row.status === status).length;
         return `<span class="${count ? "active" : ""}"><b>${count}</b>${escapeHtml(label)}</span>`;
       }).join("")}
     </div>
@@ -6478,6 +6498,7 @@ function renderMaterialLedgerRow(row) {
 function renderMaterialLedger(ctx) {
   const allRows = materialLedgerRows(ctx);
   const rows = filteredMaterialLedgerRows(ctx);
+  const needPurchaseCount = allRows.filter((row) => row.status === "need_purchase").length;
   const shortageCount = allRows.filter((row) => row.status === "need_replenishment").length;
   const boundCount = allRows.filter((row) => row.bindings.length).length;
   return `
@@ -6489,6 +6510,7 @@ function renderMaterialLedger(ctx) {
         <div class="material-counts" aria-label="物料概览">
           <span><b>${allRows.length}</b>单品</span>
           <span><b>${boundCount}</b>已绑定</span>
+          <span><b>${needPurchaseCount}</b>需购买</span>
           <span><b>${shortageCount}</b>需补充</span>
         </div>
       </div>
@@ -6776,12 +6798,13 @@ function renderSelectedMaterialCard(ctx) {
   const material = selectedMaterial(ctx);
   if (!material) return "";
   const status = materialStatusForLedger(material, materialDemandSummary(ctx).get(material.id), materialScheduleConflictRows(ctx));
+  const purchaseUrl = materialPurchaseUrl(material);
   return `
     <article class="panel-card selected-material-card">
       <div class="material-panel-head">
         <div>
           <h3>${escapeHtml(material.name)}</h3>
-          <small>${escapeHtml(material.id)} · ${escapeHtml(material.specification ?? "未维护规格")}</small>
+          <small>${escapeHtml(material.id)}</small>
         </div>
         <span class="${badgeClass(materialStatusLabel(status))}">${materialStatusLabel(status)}</span>
       </div>
@@ -6801,6 +6824,7 @@ function renderSelectedMaterialCard(ctx) {
       </dl>
       <p>${escapeHtml(material.remark || "暂无备注")}${material.reuseRule ? ` · 复用规则：${escapeHtml(material.reuseRule)}` : ""}</p>
       <div class="action-row">
+        ${status === "need_replenishment" ? `<a class="secondary material-purchase-link" href="${escapeAttr(purchaseUrl)}" target="_blank" rel="noreferrer">购买链接</a>` : ""}
         ${actionButton({
           label: state.moduleId === "material-inbound" ? "选为入库物料" : "去拍照入库",
           action: "use-material-for-inbound",

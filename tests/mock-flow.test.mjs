@@ -496,6 +496,9 @@ test("material center uses ledger, purchase requests, inbound photos, and confli
   const stationListRowBlock = source.slice(source.indexOf("function renderMaterialStationListRow"), source.indexOf("function renderMaterialStationList("));
   const materialLedgerRowBlock = source.slice(source.indexOf("function renderMaterialLedgerRow"), source.indexOf("function renderMaterialLedger("));
   const materialPurchaseBlock = source.slice(source.indexOf("function renderMaterialPurchaseRequests"), source.indexOf("function renderMaterialConflictPanel"));
+  const selectedMaterialBlock = source.slice(source.indexOf("function renderSelectedMaterialCard"), source.indexOf("function materialStationDateOptions"));
+  const neverPurchasedMaterial = materials.find((item) => item.id === "mat-vn-001");
+  const replenishmentMaterial = materials.find((item) => item.id === "mat-vn-004");
 
   assert.match(source, /function renderMaterials/);
   assert.match(source, /\{ id: "materials", name: "物料台账" \}/);
@@ -531,6 +534,7 @@ test("material center uses ledger, purchase requests, inbound photos, and confli
   assert.doesNotMatch(stationFiltersBlock, /状态 \/ 排序/);
   assert.doesNotMatch(stationListRowBlock, /row\.specification/);
   assert.doesNotMatch(materialLedgerRowBlock, /material\.specification/);
+  assert.doesNotMatch(selectedMaterialBlock, /material\.specification/);
   assert.doesNotMatch(materialPurchaseBlock, /request\.specification/);
   assert.doesNotMatch(materialPurchaseBlock, /待确认规格/);
   assert.match(source, /material-ledger-scroll/);
@@ -546,6 +550,11 @@ test("material center uses ledger, purchase requests, inbound photos, and confli
   assert.match(source, /排期物料冲突/);
   assert.match(source, /入库记录/);
   assert.match(source, /materialStatusLabels/);
+  assert.match(source, /need_purchase: "需购买"/);
+  assert.match(source, /function materialHasPurchaseHistory/);
+  assert.match(source, /function materialPurchaseUrl/);
+  assert.match(source, /row\.status === status/);
+  assert.match(source, /needPurchaseCount/);
   assert.match(source, /bindingStatusLabels/);
   assert.match(source, /function materialLedgerRows/);
   assert.match(source, /function renderMaterialLedger/);
@@ -561,6 +570,15 @@ test("material center uses ledger, purchase requests, inbound photos, and confli
   assert.match(source, /materialTaskTitle\(material\)/);
   assert.match(source, /action: "submit-material-inbound"/);
   assert.match(source, /action: "toggle-material-availability"/);
+  assert.match(selectedMaterialBlock, /status === "need_replenishment"/);
+  assert.match(selectedMaterialBlock, /material-purchase-link/);
+  assert.match(selectedMaterialBlock, /target="_blank" rel="noreferrer">购买链接/);
+  assert.equal(neverPurchasedMaterial.availableQuantity, 0);
+  assert.equal(neverPurchasedMaterial.latestInboundAt, "");
+  assert.equal(neverPurchasedMaterial.stockQuantity, 0);
+  assert.equal(replenishmentMaterial.availableQuantity, 0);
+  assert.ok(replenishmentMaterial.stockQuantity > 0);
+  assert.match(replenishmentMaterial.purchaseLink, /s\.taobao\.com\/search/);
   assert.match(source, /data-action="material-ledger-query"/);
   assert.match(source, /data-action="material-ledger-filter"/);
   assert.match(source, /materialInboundDuplicateCheck/);
