@@ -800,6 +800,10 @@ test("vn schedule publishing uses saved calendar editor with blocking validation
   assert.match(source, /data-action="select-schedule-assignment"/);
   assert.match(source, /data-action="schedule-draft-input"/);
   assert.match(source, /data-action="schedule-assignment-hours"/);
+  assert.match(source, /data-action="remove-schedule-assignment"/);
+  assert.match(source, /移出当前排期/);
+  assert.match(source, /function removeScheduleAssignmentFromDraft/);
+  assert.match(source, /action === "remove-schedule-assignment"/);
   assert.match(source, /data-schedule-assignment-id/);
   assert.match(source, /data-schedule-task-id/);
   assert.match(source, /data-schedule-drop="true"/);

@@ -4979,6 +4979,9 @@ function renderScheduleAssignmentDetail(draft) {
         调整当天目标有效时长
         <input type="number" min="0.5" step="0.5" data-action="schedule-assignment-hours" data-id="${escapeAttr(selected.id)}" value="${escapeAttr(selected.plannedEffectiveHours)}" />
       </label>
+      <div class="action-row">
+        <button class="danger-action" data-action="remove-schedule-assignment" data-id="${escapeAttr(selected.id)}">移出当前排期</button>
+      </div>
     </aside>
   `;
 }
@@ -9907,6 +9910,21 @@ function updateScheduleAssignmentHours(assignmentId, value) {
   refreshScheduleDraftValidation();
 }
 
+function removeScheduleAssignmentFromDraft(assignmentId) {
+  const draft = state.scheduleDraft;
+  if (!draft || draft.mode !== "vn-schedule") return;
+  const assignments = draft.scheduleAssignments ?? [];
+  const index = assignments.findIndex((assignment) => assignment.id === assignmentId);
+  if (index === -1) return;
+  const [removed] = assignments.slice(index, index + 1);
+  draft.scheduleAssignments = assignments.filter((assignment) => assignment.id !== assignmentId);
+  const nextAssignment = draft.scheduleAssignments[index] ?? draft.scheduleAssignments[index - 1] ?? draft.scheduleAssignments[0];
+  state.selectedScheduleAssignmentId = nextAssignment?.id ?? "";
+  refreshScheduleDraftValidation();
+  const task = taskById(removed.taskId);
+  log(`${task?.title ?? removed.taskId} 已移出当前排期草稿。`);
+}
+
 function dropScheduledTask(id, station, date, shift = "", assignmentId = "") {
   if (shift && state.opsScheduleEditDraft?.mode === "ops-schedule") {
     dropOpsScheduleAssignment(id, station, date, shift, assignmentId);
@@ -11095,7 +11113,7 @@ app.addEventListener("click", (event) => {
   const target = event.target.closest("button[data-action]");
   if (!target || target.disabled) return;
   const preserveSystemScroll = Boolean(target.closest(".system-page"));
-  const preserveScheduleScroll = Boolean(target.closest(".ops-schedule-page"));
+  const preserveScheduleScroll = Boolean(target.closest(".ops-schedule-page, .schedule-editor-page"));
   const preserveMaterialScroll = Boolean(target.closest(".material-page"));
   const preserveExecutionScroll = Boolean(target.closest(".ops-execution-page"));
   if (target.dataset.permission && !canUseAction(target.dataset.permission)) {
@@ -11331,6 +11349,7 @@ app.addEventListener("click", (event) => {
   if (action === "save-schedule-plan") saveSchedulePlan(id);
   if (action === "publish-schedule-plan") publishSchedulePlan(id);
   if (action === "cancel-schedule-edit") cancelScheduleEditor();
+  if (action === "remove-schedule-assignment") removeScheduleAssignmentFromDraft(id);
   if (action === "edit-ops-schedule") openOpsScheduleEditor(id);
   if (action === "cancel-ops-schedule-edit") cancelOpsScheduleEditor();
   if (action === "ops-schedule-request-tab") selectOpsScheduleRequestTab(target.dataset.tab);
