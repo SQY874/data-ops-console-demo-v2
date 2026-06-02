@@ -959,6 +959,14 @@ test("task management module contains complete task operations center demo", () 
   assert.match(source, /pageInfo\.rows\.map\(\(row\) => renderBatchPreviewRow\(row, selectedRow\?\.id\)\)/);
   assert.match(source, /renderListPagination\("batch-import", pageInfo, "任务明细"\)/);
   assert.match(source, /if \(list === "batch-import"\)/);
+  assert.match(source, /data-action="return-batch-task-import"/);
+  assert.match(source, /BATCH_TASK_EDIT_RETURN_MESSAGE/);
+  assert.match(source, /保留导入文件和筛选/);
+  assert.match(source, /function batchTaskEditDraftHasUnsavedChanges/);
+  assert.match(source, /function discardBatchTaskEditDraft/);
+  assert.match(source, /function returnFromBatchTaskImport/);
+  assert.match(source, /action === "return-batch-task-import"/);
+  assert.match(source, /discardBatchTaskEditDraft\(\);\n  state\.taskManagementPage = "home";/);
   assert.match(source, /batchImportRowOverrides/);
   assert.match(source, /batchImportTitle\(row\)/);
   assert.match(source, /batchImportDescription\(row\)/);

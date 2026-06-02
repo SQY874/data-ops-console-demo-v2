@@ -82,6 +82,7 @@ const issueActionRoleIds = ["management", "task-admin", ...leadRoleIds, "materia
 const leadModuleAccess = ["schedule-dispatch", "execution"];
 const TASK_LIST_PAGE_SIZE = 20;
 const SINGLE_TASK_DRAFT_LEAVE_MESSAGE = "单个任务录入草稿尚未保存，离开任务管理模块会保留草稿，但当前未提交。继续离开？";
+const BATCH_TASK_EDIT_RETURN_MESSAGE = "当前批量导入任务编辑尚未保存，返回后会丢弃该编辑草稿，但保留导入文件和筛选。继续返回？";
 
 const moduleRoleActions = {
   dashboard: ["management"],
@@ -2365,7 +2366,7 @@ function renderBatchTaskImportPage(ctx) {
   return `
     <section class="batch-import-workbench">
       <div class="task-page-toolbar">
-        <button class="secondary" data-action="set-task-management-page" data-page="home">返回</button>
+        <button class="secondary" data-action="return-batch-task-import">返回</button>
         <div>
           <span class="section-kicker">批量任务导入</span>
           <h3>任务表抽取预览</h3>
@@ -2661,6 +2662,65 @@ function batchTaskMaterialSelections(draft = state.batchTaskEditDraft) {
   return draft.materialSelections;
 }
 
+function comparableBatchTaskMaterialSelection(selection) {
+  return {
+    type: selection.type || "text",
+    materialId: selection.materialId || "",
+    name: String(selection.name || "").trim(),
+    quantity: String(Math.max(1, Number.parseInt(selection.quantity, 10) || 1)),
+    neededBy: selection.neededBy || "2026-05-23T10:00",
+    spec: String(selection.spec || "").trim(),
+    ready: selection.type === "existing" ? true : selection.ready === true,
+  };
+}
+
+function comparableBatchTaskEditDraft(draft = state.batchTaskEditDraft) {
+  return {
+    title: String(draft.title || "").trim(),
+    description: String(draft.description || "").trim(),
+    sceneL1: String(draft.sceneL1 || "").trim() || "家庭",
+    sceneL2: String(draft.sceneL2 || "").trim() || "待确认",
+    sop: String(draft.sop || "").trim(),
+    materialSelections: batchTaskMaterialSelections(draft).map(comparableBatchTaskMaterialSelection),
+  };
+}
+
+function baselineBatchTaskEditDraft(row) {
+  return comparableBatchTaskEditDraft({
+    rowId: row.id,
+    title: batchImportTitle(row),
+    description: batchImportDescription(row),
+    sceneL1: batchImportSceneL1(row),
+    sceneL2: batchImportSceneL2(row),
+    sop: batchImportSop(row),
+    materialSelections: cloneBatchMaterialSelections(row),
+  });
+}
+
+function batchTaskEditDraftHasUnsavedChanges() {
+  const row = batchImportRowById(state.batchTaskEditDraft.rowId);
+  if (!row) return false;
+  return JSON.stringify(comparableBatchTaskEditDraft()) !== JSON.stringify(baselineBatchTaskEditDraft(row));
+}
+
+function discardBatchTaskEditDraft() {
+  state.batchTaskEditDraft = batchTaskEditDraftDefaults();
+  state.batchTaskMaterialQuery = "";
+  state.batchTaskEditSubmitted = false;
+}
+
+function returnFromBatchTaskImport() {
+  if (state.batchTaskEditDraft.rowId && batchTaskEditDraftHasUnsavedChanges()) {
+    const confirmed = window.confirm(BATCH_TASK_EDIT_RETURN_MESSAGE);
+    if (!confirmed) {
+      log("已留在批量导入，当前编辑草稿仍保留。");
+      return;
+    }
+  }
+  discardBatchTaskEditDraft();
+  state.taskManagementPage = "home";
+}
+
 function batchTaskEditErrors(draft = state.batchTaskEditDraft) {
   const selections = batchTaskMaterialSelections(draft);
   const invalidQuantity = selections.some((selection) => {
@@ -2891,9 +2951,7 @@ function saveBatchTaskEdit(rowId) {
       ready: selection.type === "existing" ? true : selection.ready === true,
     })),
   };
-  state.batchTaskEditDraft = batchTaskEditDraftDefaults();
-  state.batchTaskMaterialQuery = "";
-  state.batchTaskEditSubmitted = false;
+  discardBatchTaskEditDraft();
   log(`${batchImportTitle(row)} 已更新，任务明细表已同步。`);
 }
 
@@ -11631,6 +11689,7 @@ app.addEventListener("click", (event) => {
     state.taskManagementPage = "home";
   }
   if (action === "set-task-management-page") state.taskManagementPage = target.dataset.page || "home";
+  if (action === "return-batch-task-import") returnFromBatchTaskImport();
   if (action === "set-list-page") setListPage(target.dataset.list, target.dataset.page);
   if (action === "reset-single-task-draft") resetSingleTaskDraft();
   if (action === "save-single-task") saveSingleTask();
@@ -11672,9 +11731,7 @@ app.addEventListener("click", (event) => {
   }
   if (action === "save-batch-task-edit") saveBatchTaskEdit(id);
   if (action === "cancel-batch-task-edit") {
-    state.batchTaskEditDraft = batchTaskEditDraftDefaults();
-    state.batchTaskMaterialQuery = "";
-    state.batchTaskEditSubmitted = false;
+    discardBatchTaskEditDraft();
   }
   if (action === "set-batch-import-decision") setBatchImportDecision(id, target.dataset.decision);
   if (action === "confirm-batch-import") {
