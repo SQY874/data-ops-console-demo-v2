@@ -954,6 +954,11 @@ test("task management module contains complete task operations center demo", () 
   assert.match(source, /station-schedule-stack/);
   assert.doesNotMatch(source, /前 4 工位/);
   assert.match(source, /function batchImportTaskPoolRow/);
+  assert.match(source, /batchImportPage: 1/);
+  assert.match(source, /const pageInfo = paginatedRows\(rows, state\.batchImportPage\)/);
+  assert.match(source, /pageInfo\.rows\.map\(\(row\) => renderBatchPreviewRow\(row, selectedRow\?\.id\)\)/);
+  assert.match(source, /renderListPagination\("batch-import", pageInfo, "任务明细"\)/);
+  assert.match(source, /if \(list === "batch-import"\)/);
   assert.match(source, /batchImportRowOverrides/);
   assert.match(source, /batchImportTitle\(row\)/);
   assert.match(source, /batchImportDescription\(row\)/);

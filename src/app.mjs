@@ -420,6 +420,7 @@ const state = {
   selectedTaskPoolRowId: "30001",
   batchImportSheet: "已分配A",
   batchImportGroup: "all",
+  batchImportPage: 1,
   selectedBatchImportRowId: "vn-import-000001",
   batchImportRowOverrides: {},
   batchTaskEditDraft: batchTaskEditDraftDefaults(),
@@ -2330,6 +2331,7 @@ function renderSingleTaskEntry(ctx) {
 function renderBatchTaskImportPage(ctx) {
   const selectedSheet = taskWorkbookImportSheets.find((sheet) => sheet.name === state.batchImportSheet) ?? taskWorkbookImportSheets.find((sheet) => sheet.type === "task");
   const rows = batchImportFilteredRows();
+  const pageInfo = paginatedRows(rows, state.batchImportPage);
   const selectedRow = rows.find((row) => row.id === state.selectedBatchImportRowId) ?? rows[0] ?? null;
   const sheetRows = batchImportRowsForSheet();
   const counts = batchImportGroupCounts(sheetRows);
@@ -2377,8 +2379,9 @@ function renderBatchTaskImportPage(ctx) {
               <span>描述</span>
               <span>物料</span>
             </div>
-            ${rows.map((row) => renderBatchPreviewRow(row, selectedRow?.id)).join("") || empty("当前分组没有任务")}
+            ${pageInfo.rows.map((row) => renderBatchPreviewRow(row, selectedRow?.id)).join("") || empty("当前分组没有任务")}
           </div>
+          ${renderListPagination("batch-import", pageInfo, "任务明细")}
           <div class="action-row">
             ${actionButton({ label: "确认导入可导入任务", action: "confirm-batch-import", permission: "decideCandidate", disabledReason: importBlocker })}
           </div>
@@ -3456,6 +3459,7 @@ function moveSelectedBatchImportRow(offset) {
   state.batchTaskEditDraft = batchTaskEditDraftDefaults();
   state.batchTaskMaterialQuery = "";
   state.batchTaskEditSubmitted = false;
+  state.batchImportPage = Math.floor(nextIndex / TASK_LIST_PAGE_SIZE) + 1;
   return true;
 }
 
@@ -10080,6 +10084,12 @@ function setListPage(list, page) {
     if (!plan || !isVnSchedulePlan(plan)) return;
     const bulkDraft = ensureVnScheduleBulkDraft(plan);
     bulkDraft.page = clampListPage(page, filteredVnScheduleBulkTasks(projectContext(), bulkDraft).length);
+    return;
+  }
+  if (list === "batch-import") {
+    state.batchImportPage = clampListPage(page, batchImportFilteredRows().length);
+    const visibleRows = paginatedRows(batchImportFilteredRows(), state.batchImportPage).rows;
+    state.selectedBatchImportRowId = visibleRows[0]?.id ?? "";
   }
 }
 
@@ -11596,10 +11606,12 @@ app.addEventListener("click", (event) => {
   if (action === "set-batch-import-sheet") {
     state.batchImportSheet = id;
     state.batchImportGroup = "all";
+    state.batchImportPage = 1;
     state.selectedBatchImportRowId = batchImportRowsForSheet()[0]?.id ?? "";
   }
   if (action === "set-batch-import-group") {
     state.batchImportGroup = id;
+    state.batchImportPage = 1;
     state.selectedBatchImportRowId = batchImportFilteredRows()[0]?.id ?? "";
   }
   if (action === "open-batch-task-edit") {
