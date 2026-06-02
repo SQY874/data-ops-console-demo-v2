@@ -62,7 +62,7 @@ const roleJourneys = {
   "ops-lead": [
     ["查看已发布排期", "schedule-dispatch", "按日期、班次和工位查看任务卡"],
     ["接收工单和物料", "execution", "确认工单、工位物料和现场风险"],
-    ["组织现场执行", "execution", "跟踪每个工位当前任务和采集状态"],
+    ["组织现场执行", "execution", "跟踪每个工位当前任务、完成状态和现场报错"],
     ["上报现场问题", "execution", "缺料、设备或执行卡点回流给责任人"],
   ],
   material: [
@@ -336,12 +336,12 @@ const taskPoolDemoOverrides = {
   "30003": {
     materialList: "棉签盒×1（内含少量棉签）",
     status: "物料未 ready",
-    collectionStatus: "未采集",
+    collectionStatus: "未完成",
   },
   "30008": {
     materialList: "薯片罐×1",
     status: "物料未 ready",
-    collectionStatus: "未采集",
+    collectionStatus: "未完成",
   },
 };
 
@@ -614,11 +614,17 @@ function excelTaskStation(row, index = excelTaskRowIndex(row.id)) {
   return `工位 ${String(stationNumber).padStart(2, "0")}`;
 }
 
-function excelTaskToScheduleTask(row) {
+function excelTaskEffectiveHours(row) {
   const index = excelTaskRowIndex(row.id);
   const plannedSeed = 0.5 + (index % 4) * 0.25;
   const currentEffectiveHours = Math.round((2.4 + (index % 7) * 0.55) * 10) / 10;
   const targetEffectiveHours = Math.round((currentEffectiveHours + plannedSeed + 1.8 + (index % 3) * 0.5) * 10) / 10;
+  return { currentEffectiveHours, targetEffectiveHours };
+}
+
+function excelTaskToScheduleTask(row) {
+  const index = excelTaskRowIndex(row.id);
+  const { currentEffectiveHours, targetEffectiveHours } = excelTaskEffectiveHours(row);
   const overrides = excelScheduleDemoTaskOverrides[row.id] ?? {};
   const materialList = taskPoolMaterialList(row);
   const taskStatus = taskPoolTaskStatus(row);
@@ -1242,7 +1248,10 @@ function vnScheduleBulkTaskPool(ctx) {
 }
 
 function bulkTaskStatus(task) {
-  return task.collectionStatus || task.status || "未采集";
+  if (normalizeTaskCompletionStatus(task.collectionStatus) === "已完成") return "已完成";
+  if (taskRemainingEffectiveHours(task) <= 0) return "已完成";
+  if (["待物料", "缺SOP", "不可用", "待排期"].includes(task.status)) return task.status;
+  return "未达目标时长";
 }
 
 function bulkTaskMaterialText(task, ctx) {
@@ -1832,9 +1841,9 @@ function publishSchedulePlan(id) {
 }
 
 function badgeClass(value) {
-  if (["已关闭", "已验收", "已确认", "已入库", "链接可用", "可发布", "通过", "已提交", "可用", "已发布", "已下发", "可提前", "已提入本周", "已采集", "可采集", "空闲", "已通过"].includes(value)) return "badge success";
+  if (["已关闭", "已验收", "已确认", "已入库", "链接可用", "可发布", "通过", "已提交", "可用", "已发布", "已下发", "可提前", "已提入本周", "已完成", "可采集", "空闲", "已通过"].includes(value)) return "badge success";
   if (["物料未就绪", "质检不通过", "驳回", "不可发布", "退回", "有问题", "待补采/返工", "需补充", "不可用", "已拒绝"].includes(value)) return "badge danger";
-  if (["待处理", "待分派", "处理中", "待复核", "质检中", "质检审核中", "审核中", "待采购", "采购中", "待验收", "标注中", "待标注", "采集中", "待提交", "待拖入视频", "部分可发布", "下周候补", "待物料", "未采集", "待排期", "缺SOP", "待审核", "有未发布修改", "已规划", "使用中", "需复核", "需购买", "草稿"].includes(value)) return "badge warning";
+  if (["待处理", "待分派", "处理中", "待复核", "质检中", "质检审核中", "审核中", "待采购", "采购中", "待验收", "标注中", "待标注", "采集中", "待提交", "待拖入视频", "部分可发布", "下周候补", "待物料", "未完成", "未达目标时长", "待排期", "缺SOP", "待审核", "有未发布修改", "已规划", "使用中", "需复核", "需购买", "草稿"].includes(value)) return "badge warning";
   return "badge";
 }
 
@@ -2563,7 +2572,7 @@ function batchImportTaskPoolRow(row) {
     materialList: batchImportMaterialList(row),
     materialStatus: materialStatus === "已匹配" ? "物料 ready" : materialStatus,
     sop: batchImportSop(row),
-    collectionStatus: "未采集",
+    collectionStatus: "未完成",
     keepRecommendation: true,
     sceneL1: batchImportSceneL1(row),
     sceneL2: batchImportSceneL2(row),
@@ -2895,8 +2904,9 @@ function renderBatchTaskEditPanel(row) {
 function taskPoolCounts(rows) {
   return {
     total: rows.length,
-    collected: rows.filter((row) => taskPoolCollectionStatus(row) === "已采集").length,
-    pending: rows.filter((row) => taskPoolCollectionStatus(row) !== "已采集").length,
+    completed: rows.filter((row) => taskPoolCompletionStatus(row) === "已完成").length,
+    pending: rows.filter((row) => taskPoolCompletionStatus(row) !== "已完成").length,
+    belowTarget: rows.filter((row) => taskPoolDisplayStatus(row) === "未达目标时长").length,
     missingSop: rows.filter((row) => !taskPoolSop(row)).length,
     missingMaterial: rows.filter((row) => !taskPoolMaterialReady(row)).length,
     assignedStation: rows.filter((row) => row.workstation).length,
@@ -2904,12 +2914,20 @@ function taskPoolCounts(rows) {
 }
 
 function taskPoolReadiness(row) {
+  return taskPoolDisplayStatus(row);
+}
+
+function taskPoolDisplayStatus(row) {
+  if (taskPoolCompletionStatus(row) === "已完成") return "已完成";
+  return taskPoolIncompleteReason(row);
+}
+
+function taskPoolIncompleteReason(row) {
   if (taskPoolTaskStatus(row) === "不可用") return "不可用";
   if (!row.keepRecommendation) return "待审核";
   if (!taskPoolMaterialReady(row)) return "待物料";
   if (!taskPoolSop(row)) return "缺SOP";
-  if (taskPoolCollectionStatus(row) === "已采集") return "已采集";
-  if (row.workstation) return "可采集";
+  if (row.workstation) return "未达目标时长";
   return "待排期";
 }
 
@@ -2930,7 +2948,26 @@ function taskPoolSop(row) {
 }
 
 function taskPoolCollectionStatus(row) {
-  return taskPoolOverride(row).collectionStatus ?? row.collectionStatus ?? "未采集";
+  return taskPoolCompletionStatus(row);
+}
+
+function normalizeTaskCompletionStatus(status) {
+  if (["已完成", "已采集", "已提交", "结果已回流"].includes(status)) return "已完成";
+  return "未完成";
+}
+
+function taskPoolRawCompletionStatus(row) {
+  return taskPoolOverride(row).collectionStatus ?? row.collectionStatus ?? "";
+}
+
+function taskPoolCompletionStatus(row) {
+  const overrideStatus = taskPoolOverride(row).collectionStatus;
+  if (overrideStatus) return normalizeTaskCompletionStatus(overrideStatus);
+  if (taskPoolTaskStatus(row) === "不可用") return "未完成";
+  const metrics = taskPoolEffectiveMetrics(row);
+  if (metrics.current >= metrics.target) return "已完成";
+  const rawStatus = taskPoolRawCompletionStatus(row);
+  return rawStatus === "已完成" ? "已完成" : "未完成";
 }
 
 function taskPoolTaskStatus(row) {
@@ -2955,9 +2992,9 @@ function taskPoolEffectiveMetrics(row) {
     const target = Number.parseFloat(row.targetEffectiveHours) || BATCH_IMPORT_EFFECTIVE_HOURS;
     return { current: 0, target, progress: 0 };
   }
-  const scheduleTask = excelTaskToScheduleTask(row);
-  const target = taskTargetEffectiveHours(scheduleTask);
-  const current = taskPoolCollectionStatus(row) === "已采集" ? taskCurrentEffectiveHours(scheduleTask) : 0;
+  const { currentEffectiveHours, targetEffectiveHours } = excelTaskEffectiveHours(row);
+  const target = Math.max(0.1, Number(targetEffectiveHours) || 0.1);
+  const current = Math.max(0, Number(currentEffectiveHours) || 0);
   const progress = Math.min(100, Math.round((current / Math.max(target, 0.1)) * 100));
   return { current, target, progress };
 }
@@ -3054,7 +3091,7 @@ function saveTaskMaterialEdit(rowId) {
     name: state.taskMaterialEditDraft.name.trim() || row.name,
     description: state.taskMaterialEditDraft.description.trim(),
     sop: state.taskMaterialEditDraft.sop.trim(),
-    collectionStatus: state.taskMaterialEditDraft.collectionStatus || "未采集",
+    collectionStatus: normalizeTaskCompletionStatus(state.taskMaterialEditDraft.collectionStatus),
     taskStatus: state.taskMaterialEditDraft.taskStatus || "可用",
   };
   if (name && name === currentMaterialList) {
@@ -3105,7 +3142,7 @@ function taskEditDraftDefaults() {
     requestedQuantity: "1",
     neededBy: "2026-05-23T10:00",
     sop: "",
-    collectionStatus: "未采集",
+    collectionStatus: "未完成",
     taskStatus: "可用",
   };
 }
@@ -3116,17 +3153,20 @@ function markTaskPoolRowUnavailable(rowId) {
   state.taskMaterialOverrides[rowId] = {
     ...taskPoolOverride(row),
     taskStatus: "不可用",
-    collectionStatus: "不可用",
+    collectionStatus: "未完成",
   };
   log(`${taskPoolTaskName(row)} 已标记为不可用，不能继续采集或排期。`);
 }
 
 function taskPoolStatusOptions() {
+  const detailStatuses = Array.from(new Set(excelTaskPoolRows.map((row) => taskPoolDisplayStatus(row))))
+    .filter((status) => !["已完成", "未完成"].includes(status))
+    .sort((a, b) => a.localeCompare(b, "zh-Hans-CN"));
   return [
     { value: "all", label: "全部状态" },
-    ...Array.from(new Set(excelTaskPoolRows.map((row) => taskPoolCollectionStatus(row))))
-      .sort((a, b) => a.localeCompare(b, "zh-Hans-CN"))
-      .map((status) => ({ value: status, label: status })),
+    { value: "已完成", label: "已完成" },
+    { value: "未完成", label: "未完成" },
+    ...detailStatuses.map((status) => ({ value: status, label: status })),
   ];
 }
 
@@ -3158,7 +3198,7 @@ function taskPoolSopOptions() {
 
 function taskPoolSortValue(row, key) {
   if (key === "id") return Number.parseInt(row.id, 10) || row.id;
-  if (key === "status") return taskPoolCollectionStatus(row);
+  if (key === "status") return taskPoolDisplayStatus(row);
   if (key === "task") return Number.parseInt(row.id, 10) || row.id;
   if (key === "description") return taskPoolDescription(row);
   if (key === "material") return taskPoolMaterialList(row);
@@ -3188,7 +3228,13 @@ function taskPoolFilteredRows() {
           .toLowerCase();
         if (!haystack.includes(query)) return false;
       }
-      if (state.taskPoolStatusFilter !== "all" && taskPoolCollectionStatus(row) !== state.taskPoolStatusFilter) return false;
+      if (state.taskPoolStatusFilter !== "all") {
+        if (["已完成", "未完成"].includes(state.taskPoolStatusFilter)) {
+          if (taskPoolCompletionStatus(row) !== state.taskPoolStatusFilter) return false;
+        } else if (taskPoolDisplayStatus(row) !== state.taskPoolStatusFilter) {
+          return false;
+        }
+      }
       if (state.taskPoolStationFilter !== "all") {
         const stationKey = row.workstation || "unassigned";
         if (stationKey !== state.taskPoolStationFilter) return false;
@@ -3330,8 +3376,9 @@ function renderTaskPoolLedger() {
     <section class="task-pool-standalone task-pool-main" aria-label="任务池">
       <div class="task-pool-ledger-summary">
         ${metricCard("全部任务", counts.total, "")}
-        ${metricCard("已采集", counts.collected, "")}
-        ${metricCard("未采集", counts.pending, "", counts.pending ? "attention" : "")}
+        ${metricCard("已完成", counts.completed, "")}
+        ${metricCard("未完成", counts.pending, "", counts.pending ? "attention" : "")}
+        ${metricCard("未达目标时长", counts.belowTarget, "", counts.belowTarget ? "attention" : "")}
         ${metricCard("缺物料", counts.missingMaterial, "", counts.missingMaterial ? "attention" : "")}
         ${metricCard("缺SOP", counts.missingSop, "", counts.missingSop ? "attention" : "")}
       </div>
@@ -3372,13 +3419,13 @@ function renderTaskPoolLedgerRow(row, selectedId) {
   const materialReady = taskPoolMaterialReady(row);
   const materialText = taskPoolMaterialList(row) || "缺物料";
   const materialStatus = materialReady ? "物料 ready" : "物料未 ready";
-  const collectionStatus = taskPoolCollectionStatus(row);
+  const collectionStatus = taskPoolCompletionStatus(row);
   const effectiveMetrics = taskPoolEffectiveMetrics(row);
   return `
     <tr class="${row.id === selectedId ? "selected" : ""}" data-task-pool-row-id="${escapeAttr(row.id)}">
       <td>
-        <span class="${badgeClass(collectionStatus)}">${escapeHtml(collectionStatus)}</span>
-        ${readiness !== collectionStatus ? `<small>${escapeHtml(readiness)}</small>` : ""}
+        <span class="${badgeClass(readiness)}">${escapeHtml(readiness)}</span>
+        ${readiness !== collectionStatus ? `<small>${escapeHtml(collectionStatus)}</small>` : ""}
       </td>
       <td class="task-pool-task-cell">
         <small class="task-pool-task-id">#${escapeHtml(row.id)}</small>
@@ -3411,7 +3458,7 @@ function renderTaskPoolDetail(row, options = {}) {
   const materialEditOpen = state.taskMaterialEditDraft.rowId === row.id;
   if (materialEditOpen) return renderTaskEditPanel(row);
   const readiness = taskPoolReadiness(row);
-  const collectionStatus = taskPoolCollectionStatus(row);
+  const collectionStatus = taskPoolCompletionStatus(row);
   const materialReady = taskPoolMaterialReady(row);
   const metrics = taskPoolEffectiveMetrics(row);
   const taskUnavailable = taskPoolTaskStatus(row) === "不可用";
@@ -3491,11 +3538,10 @@ function renderTaskEditPanel(row) {
             { value: "不可用", label: "不可用" },
           ], draft.taskStatus || taskPoolTaskStatus(row))}</select>
         </label>
-        <label>采集状态
+        <label>完成状态
           <select data-action="task-material-edit-input" data-field="collectionStatus">${selectOptions([
-            { value: "未采集", label: "未采集" },
-            { value: "已采集", label: "已采集" },
-            { value: "不可用", label: "不可用" },
+            { value: "未完成", label: "未完成" },
+            { value: "已完成", label: "已完成" },
           ], draft.collectionStatus || taskPoolCollectionStatus(row))}</select>
         </label>
         <label class="wide">标准描述
@@ -3738,7 +3784,7 @@ function renderTaskPoolSection(ctx, options = {}) {
       </div>
       <div class="task-pool-table" role="table" aria-label="任务池">
         <div class="task-pool-head" role="row">
-          <span>采集状态</span>
+          <span>完成状态</span>
           <span>任务</span>
           <span>Constraint</span>
           <span>物料匹配</span>
@@ -4827,7 +4873,7 @@ function renderVnScheduleBulkEditor(plan, draft, ctx) {
   const stations = vnScheduleStations();
   const stationOptions = stations.map((station) => ({ value: station, label: station }));
   const statusOptions = [
-    { value: "all", label: "全部采集状态" },
+    { value: "all", label: "全部任务状态" },
     ...Array.from(new Set(taskPool.map(bulkTaskStatus))).map((status) => ({ value: status, label: status })),
   ];
   const preview = bulkSchedulePreview(plan, ctx, bulkDraft);
@@ -5683,8 +5729,8 @@ function executionAssignmentDone(assignment) {
   const dispatch = assignmentDispatch(assignment);
   if (dispatch?.status === "已提交") return true;
   const task = taskById(assignment.taskId);
-  return ["已采集", "已提交", "结果已回流"].includes(task?.collectionStatus)
-    || ["已采集", "已提交", "结果已回流"].includes(task?.status);
+  return ["已完成", "已采集", "已提交", "结果已回流"].includes(task?.collectionStatus)
+    || ["已完成", "已采集", "已提交", "结果已回流"].includes(task?.status);
 }
 
 function executionAssignmentDoneForStation(assignment, key, index, total) {
@@ -6050,7 +6096,7 @@ function renderExecutionStationTaskList(summary) {
         const done = summary.completedAssignmentIds?.has(assignment.id) ?? executionAssignmentDone(assignment);
         return `
           <div>
-            <span class="${badgeClass(done ? "已采集" : "未采集")}">${done ? "已采集" : "未采集"}</span>
+            <span class="${badgeClass(done ? "已完成" : "未完成")}">${done ? "已完成" : "未完成"}</span>
             <strong>${escapeHtml(task?.title ?? assignment.taskId)}</strong>
             <small>${formatHours(scheduleAssignmentPlannedHours(assignment))}h · ${escapeHtml(scheduleTaskMaterialNames(assignment.taskId, projectContext().projectMaterials))}</small>
           </div>
