@@ -3738,7 +3738,8 @@ main {
   flex-wrap: wrap;
 }
 
-.row-actions button {
+.row-actions button,
+.row-actions a.secondary {
   min-height: 30px;
   padding: 6px 9px;
 }
@@ -4538,7 +4539,7 @@ main {
 
 .material-purchase-item {
   display: grid;
-  grid-template-columns: auto minmax(240px, 1fr) minmax(150px, 0.42fr) auto;
+  grid-template-columns: auto minmax(240px, 1fr) minmax(150px, 0.42fr) minmax(160px, auto);
   gap: 10px;
   align-items: center;
   min-width: 0;
@@ -4547,6 +4548,10 @@ main {
   border-left: 4px solid var(--warning);
   border-radius: 8px;
   background: #fff;
+}
+
+.purchase-request-link {
+  min-width: 72px;
 }
 
 .material-purchase-item strong,

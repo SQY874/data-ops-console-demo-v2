@@ -86,23 +86,24 @@ v2 在 `任务管理` 模块内新增完整 V1 demo 链路：
 
 ### 3. 物料模块从状态展示升级为采购处理工作台
 
-v2 增强物料采购员视角，把物料准备拆成待采购、采购中验收、到货照片、复用规则、占用/缺口等更接近真实处理的队列。
+v2 增强物料准备视角，把物料准备拆成单品台账、待采购需求、拍照入库、每日盘点、复用规则、占用/缺口等更接近真实处理的队列。
 
 新增能力：
 
-- 待采购和采购中任务分区
-- 采购排序和日期过滤
-- 到货照片上传区
-- 二次采购提示
+- 待采购需求只保留 `待采购 / 已采购` 两种状态
+- 已有购买链接的物料显示 `去采购`，没有链接的物料显示 `添加购买链接`
+- 每条待采购需求支持 `标为已采购`，完成后从待采购列表移除
+- 拍照入库上传区
+- 历史购买链接复用提示
 - 周计划需求、库存占用、缺口计算
 - 物料复用规则展示
 
 相关代码入口：
 
-- `src/app.mjs` 新增 `renderProcessingPurchaseItem`
-- `src/app.mjs` 新增 `renderArrivalUpload`
-- `src/app.mjs` 新增 `selectedPurchaseItemId`
-- `src/styles.css` 新增 `material-processing-panel`、`processing-purchase-layout`、`processing-purchase-item` 等样式
+- `src/app.mjs` 新增 `renderMaterialPurchaseRequests`
+- `src/app.mjs` 新增 `purchaseLinkForRequest`
+- `src/app.mjs` 新增 `markPurchaseRequestPurchased`
+- `src/styles.css` 新增 `material-purchase-panel`、`material-purchase-item`、`purchase-request-link` 等样式
 
 ### 4. 数据提交改为按项目和任务上传视频批次
 
@@ -126,13 +127,13 @@ v2 增强物料采购员视角，把物料准备拆成待采购、采购中验�
 
 ### 5. 角色边界重新收紧
 
-v2 明确把任务管理员限制在任务运营职责内，不再直接进入物料、采集、上传、标注、质检等角色职责。
+v2 明确把任务管理员限制在任务运营职责内，不再直接进入物料台账、拍照入库、采集、上传、标注、质检等角色职责；待采购需求作为任务物料需求的后续动作由任务管理员和物料管理员共同处理。
 
 变化点：
 
 - 任务管理员入口明确为 `任务管理`
-- 任务管理员可进入 `task-intake`、`schedule-dispatch`、`issues`
-- 物料采购员只处理 `materials`、`issues`
+- 任务管理员可进入 `task-intake`、`material-purchase`、`schedule-dispatch`
+- 物料管理员只处理 `materials`、`issues`
 - 采集员不能跳入质检审核页，只查看提交回执和流转状态
 - 运营组长仍承担内部工位和外部供应商执行承接，但质检审核权限进一步区分
 
@@ -202,7 +203,7 @@ v2 测试从原版流程校验扩展到更细的角色和任务运营校验。
 - 每个项目都具备具体 demo 流程和引用完整性
 - 周计划聚合共享物料并支持部分发布
 - 采集员不能跳入质检审核
-- 物料采购员采购队列和照片上传
+- 物料管理员采购队列和照片上传
 - 运营组长按项目任务提交视频
 - 排期编辑可见，物料验收后自动刷新发布前检查
 - 任务管理模块包含完整任务运营中心 demo

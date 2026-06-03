@@ -56,6 +56,7 @@ const roleJourneys = {
   ],
   "task-admin": [
     ["处理任务管理", "task-intake", "批量导入、任务池和工位排期"],
+    ["处理待采购", "material-purchase", "为缺物料需求补购买链接或确认已采购"],
     ["安排排期", "schedule-dispatch", "按工位和日期批量排期"],
     ["处理任务异常", "task-intake", "补采、返工、暂停或关闭决策"],
   ],
@@ -78,6 +79,7 @@ const leadRoleIds = ["ops-lead"];
 const adminRoleIds = ["management", "task-admin"];
 const leadActionRoleIds = ["management", ...leadRoleIds];
 const materialLedgerRoleIds = ["management", "material"];
+const purchaseRequestRoleIds = ["management", "task-admin", "material"];
 const issueActionRoleIds = ["management", "task-admin", ...leadRoleIds, "material"];
 const leadModuleAccess = ["schedule-dispatch", "execution"];
 const TASK_LIST_PAGE_SIZE = 20;
@@ -91,7 +93,7 @@ const moduleRoleActions = {
   execution: leadActionRoleIds,
   materials: materialLedgerRoleIds,
   "material-station-check": materialLedgerRoleIds,
-  "material-purchase": materialLedgerRoleIds,
+  "material-purchase": purchaseRequestRoleIds,
   "material-inbound": ["material"],
   submissions: [],
   "annotation-review": [],
@@ -101,7 +103,7 @@ const moduleRoleActions = {
 
 const roleModuleAccess = {
   management: ["dashboard", "task-intake", "schedule-dispatch", "execution", "materials", "material-station-check", "material-purchase", "system"],
-  "task-admin": ["task-intake", "schedule-dispatch"],
+  "task-admin": ["task-intake", "material-purchase", "schedule-dispatch"],
   "ops-lead": leadModuleAccess,
   material: ["materials", "material-station-check", "material-purchase", "material-inbound"],
 };
@@ -148,23 +150,25 @@ const materialPurchaseRequestSeeds = [
     taskIds: ["task-vn-import-021", "task-vn-import-044"],
     status: "待采购",
     source: "批量导入未匹配",
-    owner: "物料采购员",
+    owner: "物料管理员",
     createdBy: "任务管理员",
     linkedMaterialId: "",
+    purchaseLink: "",
   },
   {
-    id: "mpr-vn-measuring-spoon",
+    id: "mpr-vn-storage-box",
     projectId: "vn-tabletop",
-    materialName: "金属量勺",
-    specification: "小号不锈钢量勺，需支持桌面抓取和倒取动作",
+    materialName: "透明收纳盒",
+    specification: "可反复开合，透明材质，尺寸满足手部抓取",
     requestedQuantity: 1,
     neededBy: "2026-05-24 14:00",
-    taskIds: ["task-vn-new-spoon"],
-    status: "采购中",
-    source: "单个任务新增",
-    owner: "物料采购员",
+    taskIds: ["task-vn-005"],
+    status: "待采购",
+    source: "已绑定物料缺口",
+    owner: "物料管理员",
     createdBy: "任务管理员",
-    linkedMaterialId: "",
+    linkedMaterialId: "mat-vn-004",
+    purchaseLink: "https://s.taobao.com/search?q=%E9%80%8F%E6%98%8E%E6%94%B6%E7%BA%B3%E7%9B%92",
   },
 ];
 
@@ -186,6 +190,7 @@ const actionPolicies = {
   reportIssue: { label: "登记问题", roles: issueActionRoleIds },
   submitMaterialInbound: { label: "提交拍照入库", roles: ["material"] },
   toggleMaterialAvailability: { label: "停用或恢复物料", roles: materialLedgerRoleIds },
+  managePurchaseRequest: { label: "处理待采购需求", roles: purchaseRequestRoleIds },
   claimCollectionTask: { label: "领取采集任务", roles: [] },
   configureCollectionTask: { label: "配置采集任务", roles: [] },
   startCollectionTask: { label: "开始采集任务", roles: [] },
@@ -207,7 +212,7 @@ const actionPolicies = {
 const issueStatusFlow = ["待分派", "处理中", "待补采/返工", "待复核", "已关闭"];
 const issueSources = ["运营登记", "现场问题", "物料未就绪", "上传问题", "质检驳回", "标注退回"];
 const issueSeverities = ["高", "中", "低"];
-const issueOwners = ["任务管理员", "运营组长", "物料采购员", "研发/产品", "指定兜底人"];
+const issueOwners = ["任务管理员", "运营组长", "物料管理员", "研发/产品", "指定兜底人"];
 const issueManagementCc = "运营管理层";
 
 const lightweightIssueRoutes = {
@@ -231,10 +236,10 @@ const lightweightIssueRoutes = {
   },
   "物料问题": {
     source: "物料准备",
-    owner: "物料采购员",
+    owner: "物料管理员",
     route: "物料/入库与绑定",
     severity: "高",
-    nextAction: "物料采购员补拍照入库、可用状态、待采购处理或风险说明。",
+    nextAction: "物料管理员补拍照入库、可用状态、待采购处理或风险说明。",
     dueAt: "发布前",
     hint: "关键物料缺库存、不可用、未绑定或规格不符。",
   },
@@ -250,7 +255,7 @@ const lightweightIssueRoutes = {
 };
 
 const lightweightIssueCategories = Object.keys(lightweightIssueRoutes);
-const lightweightIssueOwnerOptions = ["运营组长", "物料采购员", "研发/产品", "任务管理员", "指定兜底人"];
+const lightweightIssueOwnerOptions = ["运营组长", "物料管理员", "研发/产品", "任务管理员", "指定兜底人"];
 
 const issueSourceTemplates = {
   运营登记: {
@@ -279,11 +284,11 @@ const issueSourceTemplates = {
     source: "物料准备",
     type: "物料未就绪",
     severity: "高",
-    owner: "物料采购员",
+    owner: "物料管理员",
     summary: "物料缺口导致工单不能发布",
     impact: "影响发布前检查和工位排期。",
     evidence: "填写物料名称、规格、缺口数量、当前可用数量和入库照片。",
-    nextAction: "物料采购员补拍照入库、可用状态或待采购处理；系统自动刷新发布前检查，任务管理员再发布。",
+    nextAction: "物料管理员补拍照入库、可用状态或待采购处理；系统自动刷新发布前检查，任务管理员再发布。",
     dueAt: "发布前",
   },
   上传问题: {
@@ -2051,7 +2056,7 @@ function renderDashboard() {
       </article>
       <article class="panel-card">
         <h3>待处理风险</h3>
-        ${riskRow("物料未就绪", blocked, "material", "materials", "物料采购员处理拍照入库、可用数量和异常说明")}
+        ${riskRow("物料未就绪", blocked, "material", "materials", "物料管理员处理拍照入库、可用数量和异常说明")}
         ${riskRow("待审核积压", projects.filter((project) => project.pendingReview > 100).length, "task-admin", "issues", "任务管理员处理审核积压分流")}
         ${riskRow("开放问题", openIssueCount, "task-admin", "issues", "任务管理员做补采、返工、暂停或关闭")}
       </article>
@@ -2232,7 +2237,7 @@ function renderNewSingleTaskMaterialRequest(selection, errors, options = {}) {
       <div class="material-search-head">
         <div>
           <span>提交物料需求</span>
-          <small>任务可以先入池；物料采购员会在物料台账看到采购和入库截止时间。</small>
+          <small>任务可以先入池；物料管理员会在物料台账看到采购和入库截止时间。</small>
         </div>
         <button class="secondary" data-action="${escapeAttr(removeAction)}" data-key="${escapeAttr(selection.key)}">移除</button>
       </div>
@@ -2253,7 +2258,7 @@ function renderNewSingleTaskMaterialRequest(selection, errors, options = {}) {
           <input data-action="${escapeAttr(selectionAction)}" data-key="${escapeAttr(selection.key)}" data-field="spec" value="${escapeAttr(selection.spec ?? "")}" placeholder="颜色、尺寸、禁用材质、是否可替代" />
         </label>
       </div>
-      <div class="handoff-note">保存后生成“待采购物料”需求，物料采购员负责采购和拍照入库。</div>
+      <div class="handoff-note">保存后生成“待采购物料”需求，物料管理员负责采购和拍照入库。</div>
     </div>
 `;
 }
@@ -2895,7 +2900,7 @@ function renderBatchTaskNewMaterialRequest(selection, errors) {
       <div class="material-search-head">
         <div>
           <span>提交物料需求</span>
-          <small>保存后这条导入任务会带待采购物料，确认导入后交给物料采购员处理。</small>
+          <small>保存后这条导入任务会带待采购物料，确认导入后交给物料管理员处理。</small>
         </div>
         <button class="secondary" data-action="remove-batch-task-material-selection" data-key="${escapeAttr(selection.key)}">移除</button>
       </div>
@@ -4985,7 +4990,7 @@ function renderMaterialGate(ctx) {
         <div class="gate-card-head">
           <span class="${badgeClass("可发布")}">可发布</span>
           <strong>准备条件已通过，可由任务管理员发布</strong>
-          <small>${release.readyTaskCount}/${release.totalTaskCount} 个任务可发布，系统根据可用数量、占用和任务物料状态自动放行，物料采购员无需再回排期确认。</small>
+          <small>${release.readyTaskCount}/${release.totalTaskCount} 个任务可发布，系统根据可用数量、占用和任务物料状态自动放行，物料管理员无需再回排期确认。</small>
         </div>
         ${renderGateMetrics(release)}
         <div class="gate-note">下一步只看右侧工单是否发布；物料模块继续保留入库照片、数量和绑定留痕。</div>
@@ -5605,7 +5610,7 @@ function renderOpsTaskEditRequestPane(selected, selectedTask, taskEditDraft) {
           <strong>申请编辑现有任务内容</strong>
           <small>修改任务名称、描述、物料清单、SOP 或补充任务操作视频；提交后进入任务管理员的问题处理看板。</small>
         </div>
-        <span class="${badgeClass(materialChanged ? "待处理" : "草稿")}">${materialChanged ? "CC 物料采购员" : "任务管理员处理"}</span>
+        <span class="${badgeClass(materialChanged ? "待处理" : "草稿")}">${materialChanged ? "CC 物料管理员" : "任务管理员处理"}</span>
       </div>
       <div class="ops-task-edit-grid">
         <label>任务名称
@@ -7159,7 +7164,6 @@ function renderMaterialInboundPanel(ctx) {
       <div class="material-panel-head">
         <div>
           <h3>拍照入库</h3>
-          <small>搜索已有物料，找不到时按输入名称新建；提交后累加可用数量并刷新发布前检查。</small>
         </div>
         <span class="${badgeClass("待处理")}">${state.materialInboundPhotos.length} 张照片</span>
       </div>
@@ -7259,23 +7263,49 @@ function projectMaterialPurchaseRequests(ctx) {
 }
 
 function materialPurchaseRequestBadge(status) {
-  if (status === "已入库") return "已通过";
-  if (status === "不可采购") return "不可用";
-  if (status === "待任务补充") return "待处理";
-  return status || "待采购";
+  if (status === "已采购" || status === "已入库") return "已通过";
+  return "待采购";
+}
+
+function activeMaterialPurchaseRequests(ctx) {
+  return projectMaterialPurchaseRequests(ctx).filter((request) => request.status === "待采购");
+}
+
+function materialForPurchaseRequest(request) {
+  if (!request) return null;
+  return state.materials.find((material) => material.id === request.linkedMaterialId)
+    ?? state.materials.find((material) => material.projectId === request.projectId && material.name === request.materialName)
+    ?? null;
+}
+
+function purchaseLinkForRequest(request) {
+  const material = materialForPurchaseRequest(request);
+  return request.purchaseLink || material?.purchaseLink || "";
+}
+
+function renderPurchaseLinkAction(request) {
+  const purchaseLink = purchaseLinkForRequest(request);
+  if (purchaseLink) {
+    return `<a class="secondary purchase-request-link" href="${escapeAttr(purchaseLink)}" target="_blank" rel="noreferrer">去采购</a>`;
+  }
+  return actionButton({
+    label: "添加购买链接",
+    action: "add-purchase-link",
+    permission: "managePurchaseRequest",
+    className: "secondary",
+    attrs: { id: request.id },
+  });
 }
 
 function renderMaterialPurchaseRequests(ctx) {
-  const requests = projectMaterialPurchaseRequests(ctx);
-  const activeRequests = requests.filter((request) => request.status !== "已入库");
+  const requests = activeMaterialPurchaseRequests(ctx);
   return `
     <article class="panel-card material-purchase-panel">
       <div class="material-panel-head">
         <div>
           <h3>待采购需求</h3>
-          <small>来自任务新增、任务编辑或批量导入未匹配物料；规格、数量或到位时间不清楚时可退回任务管理员补充。</small>
         </div>
-        <span class="${badgeClass(activeRequests.length ? "待采购" : "已通过")}">${activeRequests.length} 项待处理</span>
+        <span class="${badgeClass(requests.length ? "待采购" : "已通过")}">${requests.length} 项待处理</span>
       </div>
       <div class="material-purchase-list">
         ${requests.map((request) => `
@@ -7291,15 +7321,13 @@ function renderMaterialPurchaseRequests(ctx) {
               <small>${escapeHtml(request.owner)}</small>
             </div>
             <div class="row-actions">
+              ${renderPurchaseLinkAction(request)}
               ${actionButton({
-                label: "拍照入库",
-                action: "use-purchase-request-for-inbound",
-                permission: "submitMaterialInbound",
-                className: "secondary",
+                label: "标为已采购",
+                action: "mark-purchase-request-purchased",
+                permission: "managePurchaseRequest",
                 attrs: { id: request.id },
-                disabledReason: request.status === "已入库" ? "该需求已入库。" : "",
               })}
-              <button class="secondary" data-action="mark-purchase-request-clarify" data-id="${escapeAttr(request.id)}" ${["已入库", "待任务补充"].includes(request.status) ? "disabled" : ""}>退回补充需求</button>
             </div>
           </div>
         `).join("") || empty("当前没有待采购需求")}
@@ -7480,7 +7508,7 @@ function materialStationVirtualMaterial(item) {
     remark: "由 mock/final_2000_tasks_v2.xlsx 的物料清单生成，用于每日物料盘点演示。",
     reuseRule: "同一工位同一班次顺序执行可复用，不同工位分别准备。",
     lossFactor: 1.05,
-    owner: "物料采购员",
+    owner: "物料管理员",
   };
 }
 
@@ -8165,9 +8193,9 @@ function issueStatusIndex(status) {
 }
 
 const roleIssueOwners = {
-  "task-admin": ["任务管理员", "运营组长", "物料采购员"],
+  "task-admin": ["任务管理员", "运营组长", "物料管理员"],
   "ops-lead": ["运营组长"],
-  material: ["物料采购员"],
+  material: ["物料管理员"],
   management: [],
 };
 
@@ -8666,10 +8694,10 @@ function roleIssueWorkspaceCopy() {
       submittedHint: "显示与运营组长相关的问题记录，便于跟踪处理状态。",
     },
     material: {
-      boardHint: "显示与物料采购员相关的开放问题，包括缺料、入库异常、待采购和抄送事项。",
-      boardEmpty: "当前没有与物料采购员相关的开放问题",
+      boardHint: "显示与物料管理员相关的开放问题，包括缺料、入库异常、待采购和抄送事项。",
+      boardEmpty: "当前没有与物料管理员相关的开放问题",
       submitHint: "物料缺口、规格不清或入库异常可以在这里提交并指定责任角色。",
-      submittedHint: "显示与物料采购员相关的问题记录，便于追踪入库和采购处理。",
+      submittedHint: "显示与物料管理员相关的问题记录，便于追踪入库和采购处理。",
     },
   };
   return copy[state.roleId] ?? copy["task-admin"];
@@ -8756,7 +8784,7 @@ function renderIssueSubmissionPanel(ctx) {
           <input data-action="issue-draft-input" data-field="assignee" value="${escapeAttr(draft.assignee || draft.owner || "")}" placeholder="输入处理人姓名或角色" />
         </label>
         <label>CC
-          <input data-action="issue-draft-input" data-field="cc" value="${escapeAttr(Array.isArray(draft.cc) ? draft.cc.join("、") : draft.cc || "")}" placeholder="例如 运营组长、物料采购员" />
+          <input data-action="issue-draft-input" data-field="cc" value="${escapeAttr(Array.isArray(draft.cc) ? draft.cc.join("、") : draft.cc || "")}" placeholder="例如 运营组长、物料管理员" />
         </label>
         <label class="wide">处理说明
           <textarea data-action="issue-draft-input" data-field="nextAction" placeholder="建议处理路径、截止要求或补充说明">${escapeHtml(draft.nextAction)}</textarea>
@@ -9297,7 +9325,7 @@ function renderReleaseGovernancePanel(ctx) {
       <div class="project-config-title">
         <div>
           <h3>发布与审批规则</h3>
-          <small>发布前检查、风险放行和管理层变更留痕放在同一处看；拍照入库仍只属于物料采购员。</small>
+          <small>发布前检查、风险放行和管理层变更留痕放在同一处看；拍照入库仍只属于物料管理员。</small>
         </div>
         <div class="settings-title-actions">
           <span class="${badgeClass(isEditing ? "处理中" : (settings.releaseGate.allowPartialRelease ? "部分可发布" : "待处理"))}">${isEditing ? "编辑中" : (settings.releaseGate.allowPartialRelease ? "支持部分发布" : "整包发布")}</span>
@@ -9753,18 +9781,50 @@ function createMaterialPurchaseRequest({ materialName, specification = "", reque
     id: `mpr-${Date.now()}`,
     projectId: state.projectId,
     materialName: materialName.trim(),
-    specification: specification.trim() || "待物料采购员确认规格",
+    specification: specification.trim() || "待物料管理员确认规格",
     requestedQuantity: Number.parseInt(requestedQuantity, 10) || 1,
     neededBy: displayDateTime(neededBy) || "待确认",
     taskIds: taskId ? [taskId] : [],
     status: "待采购",
     source,
-    owner: "物料采购员",
+    owner: "物料管理员",
     createdBy: "任务管理员",
     linkedMaterialId: "",
+    purchaseLink: "",
   };
   state.materialPurchaseRequests.unshift(request);
   return request;
+}
+
+function addPurchaseLinkToRequest(id) {
+  const request = state.materialPurchaseRequests.find((item) => item.id === id);
+  if (!request) return;
+  const currentLink = purchaseLinkForRequest(request);
+  const nextLink = window.prompt("输入该物料的购买链接", currentLink || "https://");
+  if (nextLink === null) return;
+  const normalizedLink = nextLink.trim();
+  if (!normalizedLink) {
+    log(`${request.materialName} 未填写购买链接。`);
+    return;
+  }
+  request.purchaseLink = normalizedLink;
+  const material = materialForPurchaseRequest(request);
+  if (material) material.purchaseLink = normalizedLink;
+  log(`${request.materialName} 已添加购买链接。`);
+}
+
+function markPurchaseRequestPurchased(id) {
+  const request = state.materialPurchaseRequests.find((item) => item.id === id);
+  if (!request) return;
+  request.status = "已采购";
+  request.purchasedAt = "刚刚";
+  request.purchasedBy = currentRole().name;
+  const material = materialForPurchaseRequest(request);
+  if (material) {
+    material.purchaseStatus = "已采购";
+    if (request.purchaseLink && !material.purchaseLink) material.purchaseLink = request.purchaseLink;
+  }
+  log(`${request.materialName} 已标为已采购，待采购需求列表不再展示。`);
 }
 
 function inputCompositionKey(target) {
@@ -9844,7 +9904,7 @@ function submitMaterialInbound() {
       latestPhotoUrl: "",
       remark: "",
       reuseRule: "新建单品物料，后续可绑定到任务。",
-      owner: "物料采购员",
+      owner: "物料管理员",
     };
     state.materials.push(material);
   }
@@ -9864,12 +9924,12 @@ function submitMaterialInbound() {
     inboundQuantity,
     photoUrls: state.materialInboundPhotos.map((file) => file.name),
     remark: state.materialInboundDraft.remark.trim(),
-    submittedBy: "物料采购员",
+    submittedBy: "物料管理员",
     submittedAt: "刚刚",
   });
   const purchaseRequest = state.materialPurchaseRequests.find((request) => request.id === state.materialInboundDraft.purchaseRequestId);
   if (purchaseRequest) {
-    purchaseRequest.status = "已入库";
+    purchaseRequest.status = "已采购";
     purchaseRequest.linkedMaterialId = material.id;
     purchaseRequest.taskIds.forEach((taskId) => {
       const task = tasks.find((item) => item.id === taskId);
@@ -9923,10 +9983,10 @@ function registerReleaseBlocker(order) {
   if (blockedRows.length) {
     const row = blockedRows[0];
     const material = row.material ?? { id: row.materialId, name: row.name, status: "unavailable", latestInboundAt: "" };
-    createIssue("物料未就绪", material.id, "物料采购员", {
+    createIssue("物料未就绪", material.id, "物料管理员", {
       summary: `${order.title} 因物料未就绪暂停发布`,
       evidence: `${material.name}：需求 ${row.requiredQuantity}${row.unit}，可用 ${row.availableQuantity}${row.unit}，状态 ${materialStatusLabel(material)}，最近入库 ${material.latestInboundAt || "待入库"}`,
-      nextAction: "物料采购员补拍照入库、可用状态或待采购处理；系统刷新发布前检查后由任务管理员发布。",
+      nextAction: "物料管理员补拍照入库、可用状态或待采购处理；系统刷新发布前检查后由任务管理员发布。",
     });
     return;
   }
@@ -10641,7 +10701,7 @@ function logOpsScheduleAdjustment(kind, assignmentId) {
       type: "运营登记",
       reporter: "运营组长",
       assignee: "任务管理员",
-      cc: materialChanged ? ["物料采购员"] : [],
+      cc: materialChanged ? ["物料管理员"] : [],
       summary: `任务内容编辑待确认：${editDraft.originalTitle || task.title}`,
       description: `${editDraft.reason || "运营组长申请修改任务内容，需要任务管理员审核后写回任务台账。"}\n变更内容：${changeText}`,
       impact: changeText,
@@ -10650,12 +10710,12 @@ function logOpsScheduleAdjustment(kind, assignmentId) {
         : "未上传新视频；按文字变更说明处理。",
       attachments: videoFiles,
       nextAction: materialChanged
-        ? "任务管理员审核任务名称、描述、SOP 和视频；物料采购员同步确认物料清单、库存、入库或替代规则。"
+        ? "任务管理员审核任务名称、描述、SOP 和视频；物料管理员同步确认物料清单、库存、入库或替代规则。"
         : "任务管理员审核任务名称、描述、SOP 和视频，确认后更新任务台账。",
     });
     state.selectedBoardIssueId = issue.id;
     state.selectedSubmittedIssueId = issue.id;
-    log(`已提交任务内容编辑申请：${editDraft.originalTitle || task.title}，等待任务管理员确认。${materialChanged ? " 已 CC 物料采购员。" : ""}`);
+    log(`已提交任务内容编辑申请：${editDraft.originalTitle || task.title}，等待任务管理员确认。${materialChanged ? " 已 CC 物料管理员。" : ""}`);
     return;
   }
   if (kind === "add") {
@@ -10698,7 +10758,7 @@ function logOpsScheduleAdjustment(kind, assignmentId) {
       : `拟从 ${originalText} 移出；影响物料：${materials}`,
     evidence: state.stationExecutionNotes[draftAssignment.id] || "运营组长从已发布排期发起单任务调整申请，需要检查物料补发、退回、换料或目标时长影响。",
     nextAction: kind === "move"
-      ? "任务管理员确认拖拽调整是否生效；如影响物料，物料采购员按工位/班次补发或回收。"
+      ? "任务管理员确认拖拽调整是否生效；如影响物料，物料管理员按工位/班次补发或回收。"
       : "任务管理员确认是否从已发布排期移出，并同步处理工位物料和采集目标。",
   });
   state.selectedBoardIssueId = issue.id;
@@ -10720,7 +10780,7 @@ function requestDispatchReplenishment(dispatchId) {
   const task = taskById(dispatch.taskId);
   state.materialReceiptStatus[materialReceiptKey(dispatch)] = "缺料";
   state.selectedExecutionDispatchId = dispatch.id;
-  createIssue("物料问题", dispatch.taskId, "物料采购员", {
+  createIssue("物料问题", dispatch.taskId, "物料管理员", {
     summary: `${dispatch.assignee} 发起补料请求：${task?.title ?? dispatch.taskId}`,
     impact: `${dispatch.team} · ${dispatch.assignee} 当前采集可能暂停。`,
     evidence: `${scheduleTaskMaterialNames(dispatch.taskId, projectContext().projectMaterials)}；${state.stationExecutionNotes[dispatch.id] || "现场反馈缺件、规格不符或物料损坏。"}`,
@@ -10829,11 +10889,11 @@ function submitStationReplenishment() {
     if (selection.type === "new") return selection.name;
     return ctx.projectMaterials.find((material) => material.id === selection.materialId)?.name ?? selection.materialId;
   });
-  const issue = createIssue("物料问题", draft.key, "物料采购员", {
+  const issue = createIssue("物料问题", draft.key, "物料管理员", {
     summary: `${summary.station} 提交补料申请：${materialNames.join("、")}`,
     impact: `${summary.date} ${summary.shift} 当前班次任务可能受影响。`,
     evidence: `${existingSelections.length ? `已有物料：${existingSelections.map((selection) => `${selection.materialId} x${selection.quantity}`).join("、")}` : ""}${newSelections.length ? ` 新物料：${newSelections.map((selection) => `${selection.name} x${selection.quantity}`).join("、")}` : ""}；${draft.note || "现场反馈缺件、规格不符或物料损坏。"}`,
-    nextAction: "物料采购员确认库存、采购或替代物料；到位后刷新工位物料状态。",
+    nextAction: "物料管理员确认库存、采购或替代物料；到位后刷新工位物料状态。",
   });
   state.stationReplenishmentRecords[draft.key] = {
     issueId: issue.id,
@@ -11939,18 +11999,8 @@ app.addEventListener("click", (event) => {
     }
   }
   if (action === "clear-purchase-request-inbound") state.materialInboundDraft.purchaseRequestId = "";
-  if (action === "mark-purchase-request-clarify") {
-    const request = state.materialPurchaseRequests.find((item) => item.id === id);
-    if (request) {
-      request.status = "待任务补充";
-      createIssue("物料未就绪", id, "任务管理员", {
-        summary: `${request.materialName} 需求已退回任务管理员补充`,
-        impact: `影响任务：${request.taskIds.join("、") || "未关联"}`,
-        evidence: `${request.specification || "缺少规格说明"}；需要入库时间 ${request.neededBy || "待确认"}`,
-        nextAction: "任务管理员在任务台账补充规格、数量、到位时间或替代规则后，物料采购员继续采购入库。",
-      });
-    }
-  }
+  if (action === "add-purchase-link") addPurchaseLinkToRequest(id);
+  if (action === "mark-purchase-request-purchased") markPurchaseRequestPurchased(id);
   if (action === "select-submission-task") state.selectedSubmissionTaskId = id;
   if (action === "toggle-collector-available") state.collectorOnlyAvailable = !state.collectorOnlyAvailable;
   if (action === "edit-schedule-plan") openScheduleEditor(id);
