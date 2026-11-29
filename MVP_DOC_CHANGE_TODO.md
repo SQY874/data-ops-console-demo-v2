@@ -1,279 +1,279 @@
-# 根据 MVP 设计文档需要调整的事项
+# Changes Needed to Align with the MVP Design Document
 
-来源文档：`https://psi-robot.feishu.cn/docx/UCIldOGLlondrrxtHKycNM3UnTg`  
-读取方式：`lark-cli docs +fetch --api-version v2`  
-文档标题：数据采集运营管理系统 MVP 设计文档（简版）  
-文档更新时间：2026-05-21
+Source document: `https://psi-robot.feishu.cn/docx/UCIldOGLlondrrxtHKycNM3UnTg`
+Retrieved with: `lark-cli docs +fetch --api-version v2`
+Document title: Data Collection Operations Management System MVP Design Document (Short Version) (数据采集运营管理系统 MVP 设计文档（简版）)
+Document updated: 2026-05-21
 
-## 总体结论
+## Overall Conclusion
 
-当前 `data-ops-console-demo-v2` 已经覆盖了很多任务运营链路，但范围比 MVP 文档更大。需要从“完整任务运营/提交/质检/异常 demo”收口为“VN/Tabletop 主链路 MVP”，并把 GoPro、Pico、问题流转、标注审核工作台降级到后置或轻量入口。
+The current `data-ops-console-demo-v2` already covers much of the task operations chain, but its scope is larger than the MVP document. It needs to be narrowed from a "full task operations / submission / QC / exception demo" to a "VN/Tabletop main-path MVP", with GoPro, Pico, issue routing and the annotation/review workbench downgraded to later phases or lightweight entry points.
 
-MVP 主线应调整为：
-
-```text
-任务提交/导入
-  -> 任务审核/查重
-  -> 可排期任务池
-  -> 长期排期
-  -> 短期/班次排期
-  -> 发布前自动检查
-  -> 工位执行
-  -> 结果回流/统计
-```
-
-## P0 必改
-
-### 1. 项目范围收口到 VN/Tabletop 主链路
-
-需要改：
-
-- 首页、任务管理、排期、执行、物料的主视角应以 VN/Tabletop 为默认和重点。
-- GoPro 只保留外采提交/上传/链接登记的轻量入口，完整能力放到 P1。
-- Pico 暂后置，不应在 MVP 主链路里出现完整排期、质检异常和问题闭环。
-- 文案中避免把 GoPro/Pico 表达成和 VN 同等优先级。
-
-当前不一致：
-
-- 当前 mock 中 Pico 有项目、任务、排期、工单、派工、提交、质检、异常。
-- 当前任务运营中心里 GoPro/Pico 参与导入、审核、质检和异常演示。
-
-### 2. 角色模型需要把“运营组长”调整为“小组长”
-
-文档角色是：
-
-- 运营管理层
-- 任务管理员
-- 小组长
-- 采集员
-- 物料/采购协同人员
-- 标注员
-- QC/审核人员
-
-需要改：
-
-- 将当前 `运营组长` 角色命名和职责调整为 `小组长`。
-- 小组长职责聚焦现场执行和短期调整：短期/班次排期、工位/采集员分配、进度登记、低风险现场问题处理。
-- 小组长不可审核任务入池、不可修改长期目标、不可关闭重大问题。
-- `ops-lead` 的权限需要拆/收：不能参与标注质检，不应拥有任务导入查重的同等入口。
-
-当前不一致：
-
-- 当前 `ops-lead` 能进入 `task-intake`、`schedule-dispatch`、`submissions`、`annotation-review`、`issues`。
-- 当前 `ops-lead` 可提交任务清单、参与标注质检、提交视频批次，权限偏宽。
-
-### 3. 团队与账号管理需要进入 MVP 最小版本
-
-文档明确“这部分需要进入 MVP，但只做最小版本”。
-
-需要新增：
-
-- 团队/账号管理页或在 `团队与规则` 中新增最小账号表。
-- 字段至少包括：
-  - 账号/编号
-  - 姓名
-  - 角色
-  - 所属团队
-  - 负责项目/工位
-  - 上级小组长
-- 登录方式展示：
-  - 任务管理员 / 小组长 / 管理层：飞书登录优先
-  - 采集员 / 标注员 / 审核员：平台账号密码
-  - 供应商负责人：飞书或平台账号，待 GoPro 设计时确认
-
-当前不一致：
-
-- 当前 `团队与规则` 主要是角色权限矩阵和项目阈值，没有账号、团队、工位范围、上级关系这些 MVP 字段。
-
-### 4. 排期要拆成长期排期和短期/班次排期
-
-需要改：
-
-- 任务管理员负责长期排期，粒度周/月。
-- 小组长负责短期排期，粒度日/班次/工位。
-- 页面需要支持：
-  - 任务池
-  - 周/月长期计划
-  - 日/班次短期计划
-  - 工位任务列表
-  - 拖拽调整短期排期
-  - 调整后自动触发发布前检查
-
-当前不一致：
-
-- 当前已有周计划、任务包和发布前检查，但短期/班次/工位级排期还不够明确。
-- 当前文案仍偏“任务管理员安排排期和发布”，小组长短期调整责任不突出。
-- 当前没有真正表达“班次刷新、未完成延续、调整后工位列表更新”的逻辑。
-
-### 5. 发布前检查要自动化，不做人工逐项确认
-
-需要改：
-
-- 发布前检查结果由系统自动生成。
-- 检查项包括：
-  - 任务是否已审核通过
-  - 是否有执行对象
-  - 物料是否可用
-  - 是否有重大异常
-  - 是否有轻微风险
-- 阻塞项不能发布；轻微风险可提示并允许有权限角色确认继续。
-
-当前状态：
-
-- 当前已有物料门禁和部分发布逻辑，但检查项还偏物料，缺少任务审核、执行对象、重大异常、轻微风险这些完整检查维度。
-
-### 6. 现场执行要按工位组织，采集员不应手动领任务
-
-文档明确：“现场执行按工位组织，不要求采集员手动领任务。”
-
-需要改：
-
-- 将采集员端从“领取采集任务”改成“查看当前工位/班次任务并执行”。
-- 工位网页应展示：
-  - 当前工位
-  - 当前班次任务列表
-  - 今日至少完成任务
-  - 当前正在采集任务
-  - 已采时长 / 进度
-  - 物料是否可用
-  - 物料找不到或任务不可采时向小组长申请处理
-- 班次逻辑需要表达：
-  - 按时间刷新
-  - 未完成延续
-  - 进度和采集时长有时间戳
-  - 小组长调整后通知相关工位
-
-当前不一致：
-
-- 当前有 `claimCollectionTask`、`领取采集任务`、采集任务卡片领取入口。
-- 当前派工中有采集员领取/认领心智，和文档要求不一致。
-
-### 7. 物料主数据应进入平台数据库，采购链接不能默认存在
-
-需要改：
-
-- 物料页面表达为平台内主数据，不以飞书多维表格作为主数据源。
-- 物料页面优先手机适配，支持拍照上传。
-- 采购链接不应一开始默认存在。
-- 物料流程应为：
+The MVP main path should become:
 
 ```text
-待确认需求 -> 待采购 -> 采购中 -> 已到货 -> 已验收
+Task submission/import
+  -> Task review/dedup
+  -> Schedulable task pool
+  -> Long-term scheduling
+  -> Short-term/shift scheduling
+  -> Automatic pre-release check
+  -> Workstation execution
+  -> Result return/statistics
 ```
 
-- 采购链接只在“采购中/已采购”阶段维护。
+## P0 Must-Fix
 
-当前不一致：
+### 1. Narrow project scope to the VN/Tabletop main path
 
-- 当前不少待采购样例已经带 `purchaseLink`。
-- 当前物料状态已较丰富，但“待确认需求”阶段和手机拍照优先的页面定位还不明确。
+Changes:
 
-### 8. VN/Tabletop 不需要独立数据提交页
+- The main views of the home page, Task Management, scheduling, execution and materials should default to and focus on VN/Tabletop.
+- GoPro keeps only a lightweight entry for outsourced submission/upload/link registration; full capability moves to P1.
+- Pico is deferred and should not appear in the MVP main path with full scheduling, QC exceptions and issue closure.
+- Copy should avoid presenting GoPro/Pico as equal priority to VN.
 
-文档明确：“VN/Tabletop 不需要独立数据提交页，结果从工位执行或现有数据平台回流。”
+Current inconsistencies:
 
-需要改：
+- In the current mock, Pico has projects, tasks, schedules, work orders, dispatches, submissions, QC and exceptions.
+- In the current task operations center, GoPro/Pico take part in the import, review, QC and exception demos.
 
-- 对 VN 隐藏或移除独立 `数据提交` 工作台。
-- VN 的结果回流应挂在工位执行或统计回流中。
-- GoPro 才保留提交/上传/链接登记。
-- Pico 暂后置。
+### 2. Role model: rename "Operations Team Lead" to "Group Lead"
 
-当前不一致：
+The roles in the document are:
 
-- README 写了“数据提交支持按 项目 -> 任务 选择，由运营组长拖拽视频提交到质检”。
-- 当前 `renderSubmissionUploadWorkbench` 是通用项目-任务视频提交逻辑，和 VN 不需要独立数据提交页冲突。
+- Operations management
+- Task administrator
+- Group lead (小组长)
+- Collector
+- Materials/purchasing coordinator
+- Annotator
+- QC/reviewer
 
-### 9. 标注与审核不能重建完整工作台
+Changes:
 
-文档要求优先复用现有数据平台。
+- Rename the current `Operations Team Lead (运营组长)` role and adjust its responsibilities to `Group Lead (小组长)`.
+- Group lead responsibilities focus on on-site execution and short-term adjustments: short-term/shift scheduling, workstation/collector assignment, progress logging, and handling low-risk on-site issues.
+- The group lead cannot approve tasks into the pool, cannot modify long-term targets, and cannot close major issues.
+- `ops-lead` permissions need to be split/narrowed: no participation in annotation QC, and no equal access to task import & dedup.
 
-需要改：
+Current inconsistencies:
 
-- 标注员只看待标注任务、历史标注任务、继续标注。
-- QC/审核人员只看待审核任务、历史审核任务、审核结果。
-- 任务级回流不给标注员/审核员操作，由任务管理员、研发或运营决策角色处理。
-- 当前 demo 中复杂质检、上传回传、异常重开等能力应降级为“跳转/查看/回流摘要”，不要像完整工作台。
+- Currently `ops-lead` can enter `task-intake`, `schedule-dispatch`, `submissions`, `annotation-review`, `issues`.
+- Currently `ops-lead` can submit task lists, participate in annotation QC and submit video batches — permissions are too broad.
 
-当前不一致：
+### 3. Team and account management must enter the MVP in minimal form
 
-- 当前 `任务管理` 中有 `上传回传`、`质检审核`、`异常闭环` tabs。
-- 当前 reviewer 可进入 `task-intake`，能处理上传校验、重开审核等操作，偏重建工作台。
+The document states clearly that "this part must be in the MVP, but only as a minimal version".
 
-## P1 需要改/补
+Add:
 
-### 10. GoPro 外采能力后置到 P1
+- A team/account management page, or a minimal account table inside **Team & Rules (团队与规则)**.
+- Fields at minimum:
+  - Account / ID
+  - Name
+  - Role
+  - Team
+  - Assigned projects/workstations
+  - Supervising group lead
+- Login method display:
+  - Task administrator / group lead / management: Feishu login preferred
+  - Collector / annotator / reviewer: platform username and password
+  - Vendor lead: Feishu or platform account, to be confirmed during GoPro design
 
-需要改：
+Current inconsistencies:
 
-- GoPro 保留外采提交/上传/链接登记入口。
-- 不要在 P0 里完善完整 GoPro 排期、质检、异常链路。
-- 供应商负责人登录方式待定，不要在当前 MVP 中定死。
+- **Team & Rules** currently mainly holds a role-permission matrix and project thresholds; it lacks the MVP fields for accounts, teams, workstation scope and reporting relationships.
 
-### 11. 手机端物料页面需要更明确
+### 4. Split scheduling into long-term and short-term/shift scheduling
 
-需要补：
+Changes:
 
-- 采购协同人员手机视图。
-- 到货/验收拍照上传优先。
-- 物料风险说明在小组长、采集员、任务管理员、管理层下都有不同可见视角。
+- The task administrator owns long-term scheduling at week/month granularity.
+- The group lead owns short-term scheduling at day/shift/workstation granularity.
+- Pages need to support:
+  - Task pool
+  - Weekly/monthly long-term plan
+  - Daily/shift short-term plan
+  - Workstation task list
+  - Drag-and-drop adjustment of short-term schedules
+  - Automatically triggering the pre-release check after adjustments
 
-### 12. 基础统计集成
+Current inconsistencies:
 
-需要补：
+- There are weekly plans, task bundles and a pre-release check, but short-term/shift/workstation-level scheduling is not explicit enough.
+- Copy still leans toward "the task administrator arranges scheduling and release"; the group lead's short-term adjustment responsibility is not prominent.
+- There is no real expression of "shift refresh, carry-over of unfinished work, and workstation list updates after adjustments".
 
-- 结果回流/统计作为主链路收尾。
-- VN 统计应来自工位执行或现有数据平台回流，而不是独立提交页。
-- 管理层看板应偏只读健康度、风险汇总和问题下钻。
+### 5. Pre-release check should be automated, not manual item-by-item confirmation
 
-## P2 后置
+Changes:
 
-### 13. 问题登记与飞书通知降级为轻量能力
+- Pre-release check results are generated automatically by the system.
+- Check items include:
+  - Whether the task has passed review
+  - Whether there is an executing party
+  - Whether materials are available
+  - Whether there are major exceptions
+  - Whether there are minor risks
+- Blocking items prevent release; minor risks can be shown as warnings and a role with permission can confirm to proceed.
 
-需要改：
+Current state:
 
-- 问题登记不作为 P0 主线。
-- 不做复杂问题流转系统。
-- 系统自动带出：
-  - 上报人
-  - 上报角色
-  - 来源环节
-  - 关联任务/工位/物料
-- 用户只填：
-  - 问题分类
-  - 问题说明
-  - 图片/证据
-  - 指定处理人
-- 飞书通知只用于推送责任人，不阻塞 P0 主流程。
+- Material gates and partial-release logic exist, but checks are still material-centric and lack task-review, executing-party, major-exception and minor-risk dimensions.
 
-当前不一致：
+### 6. On-site execution should be organized by workstation; collectors should not claim tasks manually
 
-- 当前问题处理已经比较完整，有状态流、历史、关闭、重开、异常闭环等，超出 P2 轻量设计。
+The document states clearly: "On-site execution is organized by workstation; collectors are not required to claim tasks manually."
 
-### 14. Pico 适配后置
+Changes:
 
-需要改：
+- Change the collector side from "claim collection task" to "view the current workstation/shift tasks and execute".
+- The workstation web page should show:
+  - Current workstation
+  - Current shift task list
+  - Minimum tasks to complete today
+  - Task currently being collected
+  - Collected duration / progress
+  - Whether materials are available
+  - Requesting the group lead's help when materials cannot be found or a task cannot be collected
+- Shift logic should express:
+  - Refresh by time
+  - Carry-over of unfinished work
+  - Timestamps for progress and collection duration
+  - Notifying affected workstations after group-lead adjustments
 
-- Pico 从 P0/P1 主流程中降级。
-- 当前 Pico 的排期、工单、派工、质检、问题数据应删除、隐藏或标记为“后续适配占位”。
+Current inconsistencies:
 
-## 明确暂不做
+- There is currently `claimCollectionTask`, a **Claim Collection Task (领取采集任务)** action, and claim entries on collection task cards.
+- Dispatches currently carry a "collector claims/takes" mental model, which conflicts with the document.
 
-以下内容不应在 MVP demo 中继续强化：
+### 7. Material master data should live in the platform database; purchase links should not exist by default
 
-- 完整标注系统
-- 完整审核系统
-- 复杂仓储系统
-- 全自动采购
-- 多项目产能自动优化
-- 把问题流转作为 P0 主线
-- 给 VN 强行保留独立数据提交页
+Changes:
 
-## 建议实施顺序
+- The materials page should present platform-internal master data, not use Feishu Bitable as the master data source.
+- The materials page should be mobile-first and support photo upload.
+- Purchase links should not exist from the start.
+- The material flow should be:
 
-1. 先改信息架构和角色：`运营组长 -> 小组长`，收窄权限，VN 默认优先。
-2. 再改主链路：任务池、审核、长期排期、短期/班次排期、发布前检查、工位执行、回流统计。
-3. 移除或隐藏冲突入口：VN 数据提交、Pico 完整链路、复杂质检/异常工作台。
-4. 补团队账号最小版本。
-5. 调整物料流程状态和采购链接逻辑。
-6. 最后更新 README、测试和截图，确保 demo 叙事与 MVP 文档一致。
+```text
+Pending confirmation -> Pending purchase -> Purchasing -> Arrived -> Accepted
+```
+
+- Purchase links are only maintained in the "Purchasing / Purchased" stages.
+
+Current inconsistencies:
+
+- Many current pending-purchase samples already carry a `purchaseLink`.
+- Material states are already rich, but the "pending confirmation" stage and the mobile, photo-first page positioning are not clear.
+
+### 8. VN/Tabletop does not need a separate data submission page
+
+The document states clearly: "VN/Tabletop does not need a separate data submission page; results flow back from workstation execution or the existing data platform."
+
+Changes:
+
+- Hide or remove the separate **Data Submission (数据提交)** workbench for VN.
+- VN result return should hang off workstation execution or statistics return.
+- Only GoPro keeps submission/upload/link registration.
+- Pico is deferred.
+
+Current inconsistencies:
+
+- The README says "data submission supports selecting project -> task, with the operations team lead dragging videos in to submit to QC".
+- The current `renderSubmissionUploadWorkbench` is generic project–task video submission logic, conflicting with VN not needing a separate data submission page.
+
+### 9. Do not rebuild a full annotation and review workbench
+
+The document requires reusing the existing data platform first.
+
+Changes:
+
+- Annotators only see pending annotation tasks, annotation history and continue-annotating.
+- QC/reviewers only see pending review tasks, review history and review results.
+- Task-level feedback is not operated by annotators/reviewers; it is handled by the task administrator, R&D or operations decision roles.
+- The complex QC, upload return and exception-reopen capabilities in the current demo should be downgraded to "jump to / view / return summary", not a full workbench.
+
+Current inconsistencies:
+
+- **Task Management** currently has **Upload Return (上传回传)**, **QC Review (质检审核)** and **Exception Closure (异常闭环)** tabs.
+- Reviewers can currently enter `task-intake` and handle upload validation, review reopening and other operations, which amounts to rebuilding a workbench.
+
+## P1 Changes / Additions
+
+### 10. Defer GoPro outsourcing capability to P1
+
+Changes:
+
+- GoPro keeps an entry for outsourced submission/upload/link registration.
+- Do not build out the full GoPro scheduling, QC and exception chain in P0.
+- The vendor lead's login method is undecided; do not hard-code it in the current MVP.
+
+### 11. Make the mobile materials page more explicit
+
+Add:
+
+- A mobile view for purchasing coordinators.
+- Prioritize photo upload for arrival/acceptance.
+- Material risk notes with different visible views for the group lead, collector, task administrator and management.
+
+### 12. Basic statistics integration
+
+Add:
+
+- Result return/statistics as the closing step of the main path.
+- VN statistics should come from workstation execution or the existing data platform's return, not a separate submission page.
+- The management dashboard should be read-only health, risk summaries and issue drill-down.
+
+## P2 Deferred
+
+### 13. Downgrade issue registration and Feishu notifications to lightweight features
+
+Changes:
+
+- Issue registration is not a P0 main path.
+- No complex issue-routing system.
+- The system automatically fills in:
+  - Reporter
+  - Reporter role
+  - Source stage
+  - Related task/workstation/material
+- Users only fill in:
+  - Issue category
+  - Issue description
+  - Images/evidence
+  - Assigned handler
+- Feishu notifications are only used to push to the responsible person and do not block the P0 main flow.
+
+Current inconsistencies:
+
+- Issue handling is already fairly complete, with state flows, history, close, reopen, exception closure, etc., exceeding the lightweight P2 design.
+
+### 14. Defer Pico adaptation
+
+Changes:
+
+- Downgrade Pico out of the P0/P1 main flow.
+- Current Pico scheduling, work-order, dispatch, QC and issue data should be deleted, hidden or marked as "placeholder for later adaptation".
+
+## Explicitly Out of Scope for Now
+
+The following should not be further strengthened in the MVP demo:
+
+- Full annotation system
+- Full review system
+- Complex warehousing system
+- Fully automated purchasing
+- Automatic multi-project capacity optimization
+- Making issue routing a P0 main path
+- Forcing VN to keep a separate data submission page
+
+## Suggested Implementation Order
+
+1. First change the information architecture and roles: `Operations Team Lead -> Group Lead`, narrow permissions, make VN the default priority.
+2. Then change the main path: task pool, review, long-term scheduling, short-term/shift scheduling, pre-release check, workstation execution, return statistics.
+3. Remove or hide conflicting entry points: VN data submission, Pico full chain, complex QC/exception workbench.
+4. Add the minimal team/account version.
+5. Adjust material flow states and purchase-link logic.
+6. Finally update the README, tests and screenshots so the demo narrative matches the MVP document.

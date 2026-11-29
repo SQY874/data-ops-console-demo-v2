@@ -1,46 +1,48 @@
-# 数据采集运营管理系统前端演示
+# Data Collection Operations Management System — Frontend Demo
 
-这是独立可启动的前端演示，不依赖登录、后端服务或数据库。适合给前端同事、运营同学、供应商负责人快速理解系统应该怎么用。
+> Originally created by [xuanyu-psi](https://github.com/xuanyu-psi); copied here with permission. Documentation translated to English. The demo UI itself is in Chinese, so UI labels below are given as English with the original Chinese in parentheses.
 
-## 启动
+This is a standalone, runnable frontend demo with no dependency on login, a backend service or a database. It is meant to help frontend colleagues, operations staff and vendor leads quickly understand how the system is supposed to be used.
+
+## Getting Started
 
 ```bash
 cd data-ops-console-demo-v2
 npm start
 ```
 
-打开：
+Open:
 
 ```text
 http://127.0.0.1:4174
 ```
 
-## 测试
+## Tests
 
 ```bash
 npm test
 ```
 
-测试覆盖：
+Test coverage:
 
-- 每个角色都有入口、必备功能和闭环标准。
-- 每个核心功能都有负责人、必备状态和完成标志。
-- 任务、排期、物料、发布、提交、质检、问题处理的演示数据能串起来。
-- 任务管理模块内包含 `总览 / 任务池 / 导入查重 / 任务审核 / 下发工单 / 异常闭环` 的任务管理员闭环；运营组长不进入任务管理，只看已发布排期和现场执行。
-- 运营组长负责现场接单、工位物料接收、进度反馈和补料/问题上报；采集、标注和质检专职角色不再作为独立后台视角展示。
-- 每周计划支持先选任务包，再自动汇总 `task <-> material` 多对多物料需求、库存占用和缺口。
-- 发布前检查支持部分发布：齐套 task 可以先生成工单，缺物料 task 留在计划里等待待采购需求处理和拍照入库；侧边栏拆分为 `物料台账 / 待采购需求 / 拍照入库`。
-- 本周执行快时，可以把物料齐套的下周候补 task 提到本周，并自动生成追加工单。
-- 工位型任务会因为物料未就绪暂停发布，外采型任务通过外部交付进入质检和问题反馈。
+- Every role has an entry point, required features and a closed-loop completion standard.
+- Every core feature has an owner, required states and a completion marker.
+- Demo data for tasks, scheduling, materials, release, submission, QC and issue handling is linked end to end.
+- The Task Management module contains the task administrator's closed loop: `Overview / Task Pool / Import & Dedup / Task Review / Dispatch Work Orders / Exception Closure` (`总览 / 任务池 / 导入查重 / 任务审核 / 下发工单 / 异常闭环`). The operations team lead does not enter Task Management and only sees published schedules and on-site execution.
+- The operations team lead handles on-site order intake, receiving materials at workstations, progress feedback, and reporting material top-ups and issues. Dedicated collection, annotation and QC roles are no longer shown as separate back-office views.
+- Weekly planning lets you pick task bundles first, then automatically aggregates `task <-> material` many-to-many material demand, inventory reservations and shortages.
+- The pre-release check supports partial release: fully-kitted tasks can generate work orders first, while tasks missing materials stay in the plan waiting for purchase-request handling and photo check-in. The sidebar is split into `Material Ledger / Pending Purchase Requests / Photo Check-in` (`物料台账 / 待采购需求 / 拍照入库`).
+- When this week's execution runs ahead, fully-kitted standby tasks from next week can be pulled into this week, automatically generating additional work orders.
+- Workstation-type tasks are held from release when materials are not ready; outsourced-type tasks go through external delivery into QC and issue feedback.
 
-## 页面原则
+## Page Principles
 
-- 左侧是当前角色可用的业务功能模块，不展示所有后台能力；任务管理员、运营组长、物料管理员和运营管理层各自只看到自己需要处理的入口。
-- `任务管理` 模块下面集中展示云平台任务运营中心：任务查重、导入入池、候选审核、正式任务、下发工单、异常闭环都在同一个模块里演示。
-- `排期与发布` 以任务包为主，不先按人排；人员和工位在工单发布和派工时再生成。
-- `待采购需求` 是任务管理员和物料管理员的共享处理入口：需求只有 `待采购 / 已采购` 两种状态；有历史购买链接时显示 `去采购`，没有链接时先 `添加购买链接`，采购完成后 `标为已采购` 并从待采购列表移除。`物料台账 / 拍照入库` 仍是物料管理员入口。
-- 顶部选择 `角色视角` 后，中间会出现该角色的操作流程。点击流程节点会跳到对应功能模块，并在模块内突出这个角色当前要做的动作。
-- 管理层查看经营和风险，也维护项目级设置；`团队与规则` 聚焦 `项目配置 / 任务限制标准 / 发布与审批规则` 三个工作区，默认展示已保存结果，进入编辑后才显示表单，包括总目标有效时长、单任务目标时长、单次采集时长、任务类型限制标准、发布门禁和审批规则。管理层可代办任务、排期、现场和物料台账动作，但拍照入库仍只属于物料管理员。任务管理员处理任务入池、查重审核、任务池、任务物料需求、待采购需求、排期下发和任务异常闭环，不直接进入物料台账、拍照入库或现场执行；运营组长只承接已发布排期和现场执行，能接收工单、确认工位物料、更新工位状态、发起补料和上报现场问题，不能管理任务或物料本身；物料管理员在物料模块维护单品台账、待采购需求并拍照入库，入库后系统自动刷新发布前检查，由任务管理员决定发布。
-- 复杂说明统一收到底部 `角色流程说明`，日常操作通过模块和流程跳转完成。
-- 不需要登录，不需要后端，所有状态来自本地演示数据。
-- 后续接真实后端时，优先替换演示数据源，不改变页面主流程。
+- The left side shows only the business modules available to the current role, not every back-office capability. The task administrator, operations team lead, materials administrator and operations management each see only the entry points they need.
+- The **Task Management (任务管理)** module hosts the cloud-platform task operations center: task dedup, import into the pool, candidate review, official tasks, work-order dispatch and exception closure are all demonstrated within this one module.
+- **Scheduling & Release (排期与发布)** is organized around task bundles rather than people; personnel and workstations are assigned only when work orders are released and dispatched.
+- **Pending Purchase Requests (待采购需求)** is a shared entry point for the task administrator and the materials administrator. A request has only two states, `Pending Purchase / Purchased` (`待采购 / 已采购`). If a historical purchase link exists it shows **Go Purchase (去采购)**; otherwise it first shows **Add Purchase Link (添加购买链接)**. After purchasing, **Mark as Purchased (标为已采购)** removes it from the pending list. `Material Ledger / Photo Check-in` remain materials-administrator entry points.
+- After choosing a **Role View (角色视角)** at the top, that role's workflow appears in the middle. Clicking a workflow node jumps to the corresponding module and highlights the action that role currently needs to take.
+- Management views business metrics and risks and also maintains project-level settings. **Team & Rules (团队与规则)** focuses on three workspaces, `Project Configuration / Task Limit Standards / Release & Approval Rules` (`项目配置 / 任务限制标准 / 发布与审批规则`). Saved results are shown by default and forms only appear in edit mode; they cover total target effective duration, per-task target duration, per-session collection duration, task-type limit standards, release gates and approval rules. Management can act on behalf of others for tasks, scheduling, on-site and material-ledger actions, but photo check-in belongs only to the materials administrator. The task administrator handles task intake, dedup review, the task pool, task material demand, pending purchase requests, schedule dispatch and task exception closure, and does not directly enter the material ledger, photo check-in or on-site execution. The operations team lead only takes over published schedules and on-site execution: they can receive work orders, confirm workstation materials, update workstation status, request material top-ups and report on-site issues, but cannot manage tasks or materials themselves. The materials administrator maintains the per-item ledger and pending purchase requests in the materials module and does photo check-in; after check-in the system automatically refreshes the pre-release check, and the task administrator decides whether to release.
+- Detailed explanations are collected in the **Role Workflow Guide (角色流程说明)** at the bottom; daily operations are done through modules and workflow jumps.
+- No login and no backend needed; all state comes from local demo data.
+- When connecting a real backend later, replace the demo data source first without changing the main page flows.

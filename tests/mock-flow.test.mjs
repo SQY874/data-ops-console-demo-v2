@@ -677,7 +677,7 @@ test("data submission upload code is retained but no longer assigned to a select
   assert.match(styles, /submission-task-item/);
   assert.match(styles, /submission-dropzone/);
   assert.match(styles, /submission-file-list/);
-  assert.match(readme, /采集、标注和质检专职角色不再作为独立后台视角展示/);
+  assert.match(readme, /Dedicated collection, annotation and QC roles are no longer shown as separate back-office views/);
 });
 
 test("module copy keeps role-specific surfaces discoverable inside the system", () => {

@@ -1,35 +1,35 @@
-# data-ops-console-demo-v2 改动报告
+# data-ops-console-demo-v2 Change Report
 
-基准目录：`/Users/psibot/Documents/data-ops-console-demo`  
-对比目录：`/Users/psibot/Documents/data-ops-console-demo-v2`  
-生成时间：2026-05-21
+Baseline directory: `/Users/psibot/Documents/data-ops-console-demo`
+Compared directory: `/Users/psibot/Documents/data-ops-console-demo-v2`
+Generated: 2026-05-21
 
-## 启动状态
+## Startup Status
 
-- v2 已启动：`http://127.0.0.1:4175`
-- `http://127.0.0.1:4175/` 返回 `HTTP/1.1 200 OK`
-- 当前 `4174` 端口也已有服务响应，为避免和既有实例混淆，本次明确使用 `4175` 启动 v2。
-- 测试命令：`node --test tests/*.test.mjs`
-- 测试结果：22 个测试全部通过。
+- v2 is running at `http://127.0.0.1:4175`
+- `http://127.0.0.1:4175/` returns `HTTP/1.1 200 OK`
+- Port `4174` already has a service responding, so to avoid confusion with the existing instance v2 was explicitly started on `4175`.
+- Test command: `node --test tests/*.test.mjs`
+- Test result: all 22 tests passed.
 
-## 总体差异
+## Overall Differences
 
-`git diff --no-index --stat` 统计：
+`git diff --no-index --stat` statistics:
 
-- 16 个文件或资产发生变化
-- 4340 行新增，436 行删除
-- 主要变化集中在：
-  - `src/app.mjs`：新增约 2536 行，前端功能面扩展最大
-  - `src/styles.css`：新增约 1246 行，新增模块和表格/工作台样式
-  - `mock/mockData.mjs`：新增约 500 行，补足任务、排期、物料、派工、提交、质检、异常数据
-  - `tests/mock-flow.test.mjs`：新增约 307 行，覆盖新流程
-  - `src/domain.mjs`：新增约 112 行，补充物料需求、局部发布和项目闭环计算
+- 16 files or assets changed
+- 4,340 lines added, 436 lines deleted
+- Main changes are concentrated in:
+  - `src/app.mjs`: ~2,536 lines added; the largest expansion of frontend functionality
+  - `src/styles.css`: ~1,246 lines added; styles for new modules and tables/workbenches
+  - `mock/mockData.mjs`: ~500 lines added; fills in task, scheduling, material, dispatch, submission, QC and exception data
+  - `tests/mock-flow.test.mjs`: ~307 lines added; covers the new flows
+  - `src/domain.mjs`: ~112 lines added; adds material demand, partial release and project closed-loop calculations
 
-文件级差异：
+File-level differences:
 
-- v2 新增：`PRODUCT_REVIEW_README.md`
-- v2 新增：`outputs-dispatch-flow-verified.png`
-- v2 新增截图：
+- New in v2: `PRODUCT_REVIEW_README.md`
+- New in v2: `outputs-dispatch-flow-verified.png`
+- New screenshots in v2:
   - `screenshots/material-procurement-v2.png`
   - `screenshots/schedule-dispatch-compact-table.png`
   - `screenshots/schedule-dispatch-gate-table-fixed.png`
@@ -37,119 +37,119 @@
   - `screenshots/schedule-task-picker-compact-focused.png`
   - `screenshots/schedule-task-picker-compact.png`
   - `screenshots/task-pool-layout-fixed.png`
-- 原版独有：`AGENTS.md`
-- 文本修改：`README.md`、`mock/mockData.mjs`、`src/app.mjs`、`src/domain.mjs`、`src/styles.css`、`tests/mock-flow.test.mjs`
+- Only in the original: `AGENTS.md`
+- Text modified: `README.md`, `mock/mockData.mjs`, `src/app.mjs`, `src/domain.mjs`, `src/styles.css`, `tests/mock-flow.test.mjs`
 
-## 核心功能变化
+## Core Functional Changes
 
-### 1. 任务管理从单点入口升级为完整任务运营中心
+### 1. Task Management upgraded from a single entry point to a full task operations center
 
-v2 在 `任务管理` 模块内新增完整 V1 demo 链路：
+v2 adds a complete V1 demo flow inside the **Task Management (任务管理)** module:
 
-- 总览
-- 任务池
-- 导入查重
-- 任务审核
-- 下发工单
-- 上传回传
-- 质检审核
-- 异常闭环
+- Overview
+- Task Pool
+- Import & Dedup
+- Task Review
+- Dispatch Work Orders
+- Upload Return
+- QC Review
+- Exception Closure
 
-相关代码入口：
+Related code entry points:
 
-- `src/app.mjs` 中新增 `taskOpsTabs`
-- 新增 `renderTaskOpsOverview`、`renderTaskOpsPool`、`renderTaskOpsImport`、`renderTaskOpsReview`、`renderTaskOpsDispatch`、`renderTaskOpsUploads`、`renderTaskOpsQuality`、`renderTaskOpsExceptions`
-- 新增候选任务决策、派工发布、工单确认、采集领取、上传重试、重开审核等交互处理
+- New `taskOpsTabs` in `src/app.mjs`
+- New `renderTaskOpsOverview`, `renderTaskOpsPool`, `renderTaskOpsImport`, `renderTaskOpsReview`, `renderTaskOpsDispatch`, `renderTaskOpsUploads`, `renderTaskOpsQuality`, `renderTaskOpsExceptions`
+- New interaction handlers for candidate-task decisions, dispatch release, work-order confirmation, collection claiming, upload retry, review reopening, etc.
 
-### 2. 排期与发布改为以任务包和物料门禁驱动
+### 2. Scheduling & Release now driven by task bundles and material gates
 
-原版排期更偏项目级计划和工单状态；v2 改为周计划里选择任务包，并按 task-material 多对多关系计算物料需求。
+The original scheduling leaned toward project-level plans and work-order status; v2 instead selects task bundles in the weekly plan and computes material demand from the task–material many-to-many relationship.
 
-新增能力：
+New capabilities:
 
-- 周计划任务明细
-- 任务包选择
-- 任务配额编辑
-- 下周候补任务提前提单
-- 发布前物料明细
-- 物料齐套 task 先发布
-- 缺物料 task 保留在计划中等待异步采购验收
+- Weekly plan task details
+- Task bundle selection
+- Task quota editing
+- Pulling next week's standby tasks forward
+- Pre-release material details
+- Releasing fully-kitted tasks first
+- Keeping tasks with missing materials in the plan while waiting for asynchronous purchase and acceptance
 
-相关代码入口：
+Related code entry points:
 
-- `src/app.mjs` 新增 `renderScheduleEditor`
-- `src/app.mjs` 新增 `renderSchedulePlanTaskTable`
-- `src/domain.mjs` 新增 `materialDemandForPlan`
-- `src/domain.mjs` 新增 `taskMaterialReady`
-- `src/domain.mjs` 新增 `planReleaseSummary`
-- `src/domain.mjs` 扩展 `canReleaseWorkOrder`
+- New `renderScheduleEditor` in `src/app.mjs`
+- New `renderSchedulePlanTaskTable` in `src/app.mjs`
+- New `materialDemandForPlan` in `src/domain.mjs`
+- New `taskMaterialReady` in `src/domain.mjs`
+- New `planReleaseSummary` in `src/domain.mjs`
+- Extended `canReleaseWorkOrder` in `src/domain.mjs`
 
-### 3. 物料模块从状态展示升级为采购处理工作台
+### 3. Materials module upgraded from status display to a purchasing workbench
 
-v2 增强物料准备视角，把物料准备拆成单品台账、待采购需求、拍照入库、每日盘点、复用规则、占用/缺口等更接近真实处理的队列。
+v2 strengthens the material-preparation view, splitting it into queues closer to real handling: per-item ledger, pending purchase requests, photo check-in, daily stocktake, reuse rules, and reservations/shortages.
 
-新增能力：
+New capabilities:
 
-- 待采购需求只保留 `待采购 / 已采购` 两种状态
-- 已有购买链接的物料显示 `去采购`，没有链接的物料显示 `添加购买链接`
-- 每条待采购需求支持 `标为已采购`，完成后从待采购列表移除
-- 拍照入库上传区
-- 历史购买链接复用提示
-- 周计划需求、库存占用、缺口计算
-- 物料复用规则展示
+- Pending purchase requests keep only two states: `Pending Purchase / Purchased` (`待采购 / 已采购`)
+- Materials with an existing purchase link show **Go Purchase (去采购)**; those without show **Add Purchase Link (添加购买链接)**
+- Each pending purchase request supports **Mark as Purchased (标为已采购)** and is removed from the pending list once done
+- Photo check-in upload area
+- Hints for reusing historical purchase links
+- Weekly plan demand, inventory reservation and shortage calculation
+- Display of material reuse rules
 
-相关代码入口：
+Related code entry points:
 
-- `src/app.mjs` 新增 `renderMaterialPurchaseRequests`
-- `src/app.mjs` 新增 `purchaseLinkForRequest`
-- `src/app.mjs` 新增 `markPurchaseRequestPurchased`
-- `src/styles.css` 新增 `material-purchase-panel`、`material-purchase-item`、`purchase-request-link` 等样式
+- New `renderMaterialPurchaseRequests` in `src/app.mjs`
+- New `purchaseLinkForRequest` in `src/app.mjs`
+- New `markPurchaseRequestPurchased` in `src/app.mjs`
+- New styles such as `material-purchase-panel`, `material-purchase-item`, `purchase-request-link` in `src/styles.css`
 
-### 4. 数据提交改为按项目和任务上传视频批次
+### 4. Data submission now uploads video batches by project and task
 
-原版已有提交和质检数据；v2 加了运营组长按 `项目 -> 任务` 选择后拖拽视频提交到质检的工作台。
+The original already had submission and QC data; v2 adds a workbench where the operations team lead selects `project -> task` and drags videos in to submit them to QC.
 
-新增能力：
+New capabilities:
 
-- 选择提交任务
-- 拖拽或文件选择视频
-- 生成本地视频批次
-- 自动进入质检队列
-- 标记关联派工状态为已提交
+- Select the task to submit
+- Drag-and-drop or file-picker video selection
+- Generate a local video batch
+- Automatically enter the QC queue
+- Mark the related dispatch status as submitted
 
-相关代码入口：
+Related code entry points:
 
-- `src/app.mjs` 新增 `renderSubmissionUploadWorkbench`
-- `src/app.mjs` 新增 `handleSubmissionVideoFiles`
-- `src/app.mjs` 新增 `submitTaskVideoBatch`
-- `src/app.mjs` 新增 `enqueueSubmissionReview`
-- `src/app.mjs` 新增 `markTaskDispatchesSubmitted`
+- New `renderSubmissionUploadWorkbench` in `src/app.mjs`
+- New `handleSubmissionVideoFiles` in `src/app.mjs`
+- New `submitTaskVideoBatch` in `src/app.mjs`
+- New `enqueueSubmissionReview` in `src/app.mjs`
+- New `markTaskDispatchesSubmitted` in `src/app.mjs`
 
-### 5. 角色边界重新收紧
+### 5. Role boundaries tightened again
 
-v2 明确把任务管理员限制在任务运营职责内，不再直接进入物料台账、拍照入库、采集、上传、标注、质检等角色职责；待采购需求作为任务物料需求的后续动作由任务管理员和物料管理员共同处理。
+v2 explicitly limits the task administrator to task-operations duties: they no longer directly enter the material ledger, photo check-in, collection, upload, annotation, QC or other role duties. Pending purchase requests, as a follow-up to task material demand, are handled jointly by the task administrator and the materials administrator.
 
-变化点：
+Changes:
 
-- 任务管理员入口明确为 `任务管理`
-- 任务管理员可进入 `task-intake`、`material-purchase`、`schedule-dispatch`
-- 物料管理员只处理 `materials`、`issues`
-- 采集员不能跳入质检审核页，只查看提交回执和流转状态
-- 运营组长仍承担内部工位和外部供应商执行承接，但质检审核权限进一步区分
+- The task administrator's entry point is explicitly **Task Management (任务管理)**
+- The task administrator can enter `task-intake`, `material-purchase`, `schedule-dispatch`
+- The materials administrator only handles `materials`, `issues`
+- Collectors cannot jump into the QC review page; they only see submission receipts and flow status
+- The operations team lead still takes over execution for internal workstations and external vendors, but QC review permissions are further separated
 
-相关代码入口：
+Related code entry points:
 
-- `src/app.mjs` 新增 `isCollectorReviewJump`
-- `src/app.mjs` 新增 `openRoleModule`
-- `tests/mock-flow.test.mjs` 新增角色边界测试
+- New `isCollectorReviewJump` in `src/app.mjs`
+- New `openRoleModule` in `src/app.mjs`
+- New role-boundary tests in `tests/mock-flow.test.mjs`
 
-## Mock 数据模型变化
+## Mock Data Model Changes
 
-数组规模对比：
+Array size comparison:
 
-| 数据集 | 原版 | v2 | 变化 |
+| Dataset | Original | v2 | Change |
 |---|---:|---:|---:|
-| projects | 3 | 3 | 不变 |
+| projects | 3 | 3 | unchanged |
 | tasks | 4 | 8 | +4 |
 | schedulePlans | 2 | 3 | +1 |
 | materials | 3 | 6 | +3 |
@@ -158,69 +158,69 @@ v2 明确把任务管理员限制在任务运营职责内，不再直接进入�
 | reviews | 2 | 3 | +1 |
 | annotationJobs | 2 | 3 | +1 |
 | issues | 2 | 3 | +1 |
-| taskImportBatches | 0 | 3 | 新增 |
-| taskCandidates | 0 | 5 | 新增 |
-| taskMaterialLinks | 0 | 8 | 新增 |
-| taskDispatches | 0 | 3 | 新增 |
+| taskImportBatches | 0 | 3 | new |
+| taskCandidates | 0 | 5 | new |
+| taskMaterialLinks | 0 | 8 | new |
+| taskDispatches | 0 | 3 | new |
 
-重点新增模型：
+Key new models:
 
-- `taskImportBatches`：任务导入批次
-- `taskCandidates`：待审核候选任务，包含重复风险、匹配任务、校验错误和决策状态
-- `taskMaterialLinks`：任务和物料多对多关系，支持按任务包汇总物料需求
-- `taskDispatches`：派工任务，连接工单、采集员、设备、完成量和异常
+- `taskImportBatches`: task import batches
+- `taskCandidates`: candidate tasks pending review, including duplicate risk, matched tasks, validation errors and decision status
+- `taskMaterialLinks`: task–material many-to-many relationship, supporting material-demand aggregation by task bundle
+- `taskDispatches`: dispatch tasks, linking work orders, collectors, devices, completed quantity and exceptions
 
-## 业务语义变化
+## Business Semantics Changes
 
-v2 的主线从“展示项目生产链路”升级为“演示任务运营中心如何闭环”：
+v2's main storyline upgrades from "showing the project production chain" to "demonstrating how the task operations center closes the loop":
 
-1. 任务从外部清单导入，先查重、校验、审核，再进入任务池。
-2. 排期按任务包选择，不先按人排。
-3. 物料按任务包自动汇总需求，齐套任务可部分发布。
-4. 工单发布后生成派工，采集员按派工领取和执行。
-5. 运营组长按项目和任务提交视频批次。
-6. 质检审核、驳回、异常闭环进入同一任务运营视图。
+1. Tasks are imported from external lists, deduplicated, validated and reviewed first, then enter the task pool.
+2. Scheduling selects task bundles rather than scheduling by person first.
+3. Materials automatically aggregate demand by task bundle; fully-kitted tasks can be partially released.
+4. After work-order release, dispatches are generated, and collectors claim and execute them.
+5. The operations team lead submits video batches by project and task.
+6. QC review, rejection and exception closure are in the same task operations view.
 
-## 文档变化
+## Documentation Changes
 
-`README.md` 更新了 demo 定位和页面原则：
+`README.md` updates the demo positioning and page principles:
 
-- 用“前端演示”替代“前端 mock”
-- 明确任务管理模块包含完整 V1 demo
-- 明确排期以任务包为主
-- 明确物料准备是独立异步队列
-- 明确数据提交按项目和任务组织
-- 明确任务管理员职责收口
+- "Frontend demo" replaces "frontend mock"
+- States that the Task Management module contains the full V1 demo
+- States that scheduling is centered on task bundles
+- States that material preparation is an independent asynchronous queue
+- States that data submission is organized by project and task
+- States the narrowed task-administrator responsibilities
 
-v2 还新增 `PRODUCT_REVIEW_README.md`，用于记录产品评审向说明。
+v2 also adds `PRODUCT_REVIEW_README.md` for product-review notes.
 
-## 测试变化
+## Test Changes
 
-v2 测试从原版流程校验扩展到更细的角色和任务运营校验。
+v2 tests expand from the original flow checks to more detailed role and task-operations checks.
 
-新增或强化测试覆盖：
+New or strengthened coverage:
 
-- 每个项目都具备具体 demo 流程和引用完整性
-- 周计划聚合共享物料并支持部分发布
-- 采集员不能跳入质检审核
-- 物料管理员采购队列和照片上传
-- 运营组长按项目任务提交视频
-- 排期编辑可见，物料验收后自动刷新发布前检查
-- 任务管理模块包含完整任务运营中心 demo
-- 任务管理员职责边界收紧
+- Every project has a concrete demo flow and referential integrity
+- Weekly plans aggregate shared materials and support partial release
+- Collectors cannot jump into QC review
+- Materials-administrator purchase queue and photo upload
+- Operations team lead submits videos by project and task
+- Schedule editing is visible, and the pre-release check refreshes automatically after material acceptance
+- The Task Management module contains the full task operations center demo
+- Task-administrator responsibility boundaries are tightened
 
-本次在 v2 目录执行：
+Run in the v2 directory:
 
 ```bash
 node --test tests/*.test.mjs
 ```
 
-结果：22 passed, 0 failed。
+Result: 22 passed, 0 failed.
 
-## 注意事项
+## Notes
 
-- 两个目录都不是 git 仓库，本报告基于 `git diff --no-index` 和目录级 `diff -qr`。
-- `package.json`、`index.html`、`scripts/serve.mjs` 没有实质差异，启动方式保持一致。
-- v2 的 `package.json` 名称仍是 `data-ops-console-demo`，不是 `data-ops-console-demo-v2`。
-- 原版目录中的 `AGENTS.md` 没有同步到 v2；如果 v2 也需要本地协作规则，应单独补齐。
-- v2 新增多张截图和验证图，属于演示/评审资产，不影响运行。
+- Neither directory is a git repository; this report is based on `git diff --no-index` and a directory-level `diff -qr`.
+- `package.json`, `index.html` and `scripts/serve.mjs` have no substantive differences; startup is unchanged.
+- The `package.json` name in v2 is still `data-ops-console-demo`, not `data-ops-console-demo-v2`.
+- `AGENTS.md` from the original directory was not synced to v2; if v2 also needs local collaboration rules, add it separately.
+- v2 adds several screenshots and verification images; they are demo/review assets and do not affect runtime.

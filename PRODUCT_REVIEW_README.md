@@ -1,53 +1,53 @@
-# 产品试用说明
+# Product Trial Guide
 
-这是一个纯前端演示包，不需要登录、后端服务或数据库。
+This is a pure frontend demo package; no login, backend service or database is required.
 
-## 启动方式
+## How to Start
 
-1. 解压压缩包。
-2. 进入项目目录：
+1. Unzip the archive.
+2. Enter the project directory:
 
 ```bash
 cd data-ops-console-demo
 ```
 
-3. 启动本地服务：
+3. Start the local server:
 
 ```bash
 npm start
 ```
 
-4. 浏览器打开：
+4. Open in a browser:
 
 ```text
 http://127.0.0.1:4174
 ```
 
-如果 4174 端口被占用，可以换端口启动：
+If port 4174 is in use, start on another port:
 
 ```bash
 node scripts/serve.mjs --host 127.0.0.1 --port 4175
 ```
 
-然后打开：
+Then open:
 
 ```text
 http://127.0.0.1:4175
 ```
 
-## 建议产品重点看
+## Suggested Areas for Product Review
 
-- 左侧模块导航：不同角色只看到自己要处理的业务入口。
-- 顶部「角色视角」：切换任务管理员、运营组长、采集员、物料管理员等角色，看各自流程。
-- 「任务管理」：任务池、导入查重、任务审核、下发工单、上传回传、质检审核、异常闭环。
-- 「排期与发布」：每周任务计划、发布前检查、工单发布、提前提单。当前版本已改成不用左右滑也能看到工单发布和提前提单。
-- 「物料台账 / 待采购需求 / 拍照入库」：侧边栏入口分别查看 mock 物料状态、处理购买链接和已采购标记、提交拍照入库。
-- 「现场执行 / 数据提交 / 质检审核 / 问题处理」：从执行到提交、审核、异常闭环的主流程。
+- Left module navigation: each role only sees the business entry points it needs to handle.
+- **Role View (角色视角)** at the top: switch between task administrator, operations team lead, collector, materials administrator and other roles to see each workflow.
+- **Task Management (任务管理)**: task pool, import & dedup, task review, work-order dispatch, upload return, QC review, exception closure.
+- **Scheduling & Release (排期与发布)**: weekly task plan, pre-release check, work-order release, early order submission. The current version no longer requires horizontal scrolling to see work-order release and early order submission.
+- **Material Ledger / Pending Purchase Requests / Photo Check-in (物料台账 / 待采购需求 / 拍照入库)**: sidebar entries for viewing mock material status, handling purchase links and purchased marks, and submitting photo check-ins.
+- **On-site Execution / Data Submission / QC Review / Issue Handling (现场执行 / 数据提交 / 质检审核 / 问题处理)**: the main flow from execution through submission, review and exception closure.
 
-## 验证命令
+## Verification Command
 
 ```bash
 npm test
 ```
 
-当前测试覆盖角色入口、任务运营、排期发布、物料检查、上传提交、质检和异常闭环。
+Current tests cover role entry points, task operations, scheduling and release, material checks, upload submission, QC and exception closure.
