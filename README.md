@@ -1,6 +1,6 @@
 # Data Collection Operations Management System — Frontend Demo
 
-> Originally created by [xuanyu-psi](https://github.com/xuanyu-psi); copied here with permission. Documentation translated to English. The demo UI itself is in Chinese, so UI labels below are given as English with the original Chinese in parentheses.
+> Documentation translated to English. The demo UI itself is in Chinese, so UI labels below are given as English with the original Chinese in parentheses.
 
 This is a standalone, runnable frontend demo with no dependency on login, a backend service or a database. It is meant to help frontend colleagues, operations staff and vendor leads quickly understand how the system is supposed to be used.
 
